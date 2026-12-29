@@ -1,4 +1,4 @@
-//! Fenêtre du plugin : réglages des deux oscillateurs, de l'enveloppe et du volume.
+//! Fenêtre du plugin : réglages des oscillateurs, du filtre, des enveloppes et du jeu.
 
 use std::sync::Arc;
 
@@ -13,8 +13,8 @@ use nice_plug_egui::{
 
 use crate::params::SynthParams;
 
-const WIDTH: f32 = 720.0;
-const HEIGHT: f32 = 260.0;
+const WIDTH: f32 = 960.0;
+const HEIGHT: f32 = 410.0;
 
 pub struct Gui {
     params: Arc<SynthParams>,
@@ -55,7 +55,7 @@ impl NiceEguiApp for Gui {
 fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter) {
     egui::CentralPanel::default().show(ui, |ui| {
         ui.spacing_mut().slider_width = 140.0;
-        ui.columns(3, |columns| {
+        ui.columns(4, |columns| {
             for (o, osc) in params.osc.iter().enumerate() {
                 let ui = &mut columns[o];
                 ui.heading(format!("Oscillateur {}", o + 1));
@@ -63,16 +63,35 @@ fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter) {
                 control(ui, setter, "Niveau", &osc.level);
                 control(ui, setter, "Demi-tons", &osc.semis);
                 control(ui, setter, "Accord fin", &osc.fine);
+                control(ui, setter, "Unisson", &osc.unison);
+                control(ui, setter, "Désaccord", &osc.detune);
+                control(ui, setter, "Largeur", &osc.width);
+                control(ui, setter, "Panoramique", &osc.pan);
+                control(ui, setter, "Phase de départ", &osc.phase);
             }
             let ui = &mut columns[2];
-            ui.heading("Enveloppe");
+            ui.heading("Filtre");
+            let f = &params.filter;
+            control(ui, setter, "Type", &f.kind);
+            control(ui, setter, "Coupure", &f.cutoff);
+            control(ui, setter, "Résonance", &f.resonance);
+            control(ui, setter, "Effet de l'enveloppe", &f.amount);
+            control(ui, setter, "Attaque", &f.attack);
+            control(ui, setter, "Déclin", &f.decay);
+            control(ui, setter, "Maintien", &f.sustain);
+            control(ui, setter, "Relâchement", &f.release);
+            let ui = &mut columns[3];
+            ui.heading("Volume et jeu");
             control(ui, setter, "Attaque", &params.attack);
             control(ui, setter, "Déclin", &params.decay);
             control(ui, setter, "Maintien", &params.sustain);
             control(ui, setter, "Relâchement", &params.release);
+            control(ui, setter, "Sub", &params.sub);
+            control(ui, setter, "Bruit", &params.noise);
+            control(ui, setter, "Mode", &params.mono);
+            control(ui, setter, "Glissando", &params.glide);
+            control(ui, setter, "Gain", &params.gain);
         });
-        ui.separator();
-        control(ui, setter, "Gain", &params.gain);
     });
 }
 
@@ -201,6 +220,22 @@ mod tests {
         for osc in &p.osc {
             clavier(&osc.semis);
             clavier(&osc.fine);
+            clavier(&osc.unison);
+            for param in [&osc.detune, &osc.width, &osc.pan, &osc.phase] {
+                clavier(param);
+            }
+        }
+        let f = &p.filter;
+        clavier(&f.kind);
+        for param in [&f.cutoff, &f.resonance, &f.amount] {
+            clavier(param);
+        }
+        for param in [&f.attack, &f.decay, &f.sustain, &f.release] {
+            clavier(param);
+        }
+        clavier(&p.mono);
+        for param in [&p.sub, &p.noise, &p.glide] {
+            clavier(param);
         }
         clavier(&p.osc[1].position);
         clavier(&p.osc[1].level);
