@@ -78,9 +78,11 @@ pub struct Cx<'a> {
 }
 
 impl Cx<'_> {
-    /// Ouvre l'éditeur de wavetable de l'oscillateur `o`, à partir de zéro.
+    /// Mène à la vue Tables, réglée sur l'oscillateur `o`.
     pub fn open_tables(&mut self, o: usize) {
-        self.state.tables.open(o, &self.params.osc[o].wavetable);
+        self.state.view = View::Tables;
+        self.state.message.clear();
+        self.state.tables.edit(o);
     }
 }
 
@@ -137,10 +139,6 @@ fn draw(ui: &mut Ui, params: &SynthParams, context: &GuiContext, state: &mut Sta
         state,
     };
     egui::CentralPanel::default().show(ui, |ui| {
-        // L'éditeur garde un dessin non enregistré : il se ferme par ses propres boutons.
-        if cx.state.tables.is_editing() {
-            return tables::show(ui, cx);
-        }
         cx.state.browser.ui(ui, context);
         ui.separator();
         ui.horizontal(|ui| {
@@ -224,7 +222,6 @@ mod tests {
     use super::testing::{Host, key};
     use super::*;
     use crate::dsp::FILTERS;
-    use crate::wavetables::FileSlot;
 
     /// Affiche la fenêtre, puis avance de `tabs` éléments et valide.
     fn choose(tabs: usize) -> State {
@@ -278,16 +275,12 @@ mod tests {
         let voices = voix::PAGES.map(|(page, name)| (View::Voix, page, name));
         let page = voix::Page::Oscillators;
         let views = VIEWS.map(|(view, name)| (view, page, name));
-        let editor = (View::Tables, page, "Éditeur");
-        for (view, page, name) in voices.into_iter().chain(views).chain([editor]) {
+        for (view, page, name) in voices.into_iter().chain(views) {
             let ctx = egui::Context::default();
             let mut state = State::new(Browser::new(None));
             state.view = view;
             state.voix.page = page;
             state.message = knob::FULL.into();
-            if name == editor.2 {
-                state.tables.open(0, &FileSlot::default());
-            }
             let mut bottom = 0.0f32;
             for _ in 0..3 {
                 let input = RawInput {
