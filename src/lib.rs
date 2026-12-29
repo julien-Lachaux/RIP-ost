@@ -2,9 +2,14 @@
 
 mod dsp;
 mod editor;
+mod effects;
+mod effects_params;
 mod envelope;
+mod filter;
 mod modulation;
 mod params;
+mod wav;
+mod wavetables;
 
 use std::sync::Arc;
 
@@ -12,16 +17,26 @@ use nice_plug::midi::{Channel, Key, VoiceID};
 use nice_plug::prelude::*;
 use nice_plug_egui::EguiEditor;
 
-use dsp::{Engine, MAX_VOICES, OscMix, Patch};
+use dsp::{Engine, MAX_VOICES, Mix, OscMix, OscPatch, Patch, Wavetable};
+use effects::Effects;
+use envelope::Adsr;
 use modulation::params::mono_offset;
 use modulation::{HostTarget, ModPatch};
 use params::SynthParams;
 
 const BEND_RANGE_SEMIS: f32 = 2.0;
 
+/// Travail fait hors du thread audio.
+enum Task {
+    LoadWavetable(usize),
+    /// Libère une table remplacée.
+    Discard(Box<Wavetable>),
+}
+
 struct RipOst {
     params: Arc<SynthParams>,
     engine: Engine,
+    effects: Effects,
     bend_semis: f32,
 }
 
@@ -33,6 +48,7 @@ impl Default for RipOst {
         Self {
             params,
             engine,
+            effects: Effects::new(44_100.0),
             bend_semis: 0.0,
         }
     }
@@ -41,14 +57,33 @@ impl Default for RipOst {
 impl RipOst {
     fn patch(&self) -> Patch {
         let p = &self.params;
+        let f = &p.filter;
         Patch {
-            semis: [0, 1].map(|o| {
-                p.osc[o].semis.value() as f32 + p.osc[o].fine.value() / 100.0 + self.bend_semis
+            osc: [0, 1].map(|o| {
+                let osc = &p.osc[o];
+                OscPatch {
+                    semis: osc.semis.value() as f32 + osc.fine.value() / 100.0 + self.bend_semis,
+                    phase: osc.phase.value(),
+                    unison: osc.unison.value() as usize,
+                    detune: osc.detune.value(),
+                }
             }),
-            attack: p.attack.value(),
-            decay: p.decay.value(),
-            sustain: p.sustain.value(),
-            release: p.release.value(),
+            bend: self.bend_semis,
+            amp: Adsr {
+                attack: p.attack.value(),
+                decay: p.decay.value(),
+                sustain: p.sustain.value(),
+                release: p.release.value(),
+            },
+            filter: f.kind.value(),
+            filter_env: Adsr {
+                attack: f.attack.value(),
+                decay: f.decay.value(),
+                sustain: f.sustain.value(),
+                release: f.release.value(),
+            },
+            mono: p.mono.value(),
+            glide: p.glide.value(),
         }
     }
 
@@ -82,6 +117,24 @@ impl RipOst {
                 channel: Channel::Number(note.channel),
                 key: Key::Number(note.key),
             });
+        }
+    }
+
+    /// Avance d'un échantillon les réglages lissés.
+    fn next_mix(&self) -> Mix {
+        let p = &self.params;
+        Mix {
+            osc: [0, 1].map(|o| OscMix {
+                position: p.osc[o].position.smoothed.next(),
+                level: p.osc[o].level.smoothed.next(),
+                pan: p.osc[o].pan.smoothed.next(),
+                width: p.osc[o].width.smoothed.next(),
+            }),
+            sub: p.sub.smoothed.next(),
+            noise: p.noise.smoothed.next(),
+            cutoff: p.filter.cutoff.smoothed.next(),
+            resonance: p.filter.resonance.smoothed.next(),
+            filter_amount: p.filter.amount.smoothed.next(),
         }
     }
 
@@ -147,11 +200,30 @@ impl RipOst {
             NoteEvent::MidiCC {
                 cc: control_change::ALL_SOUND_OFF,
                 ..
-            } => self.engine.choke(None, None, None),
+            } => {
+                self.engine.choke(None, None, None);
+                self.effects.cut();
+            }
             NoteEvent::MidiCC {
                 cc: control_change::ALL_NOTES_OFF,
                 ..
-            } => self.engine.note_off(None, None, None),
+            } => self.engine.all_notes_off(),
+            NoteEvent::MidiCC {
+                cc: control_change::DAMPER_PEDAL,
+                channel,
+                value,
+                ..
+            } => self.engine.set_pedal(channel, value >= 0.5),
+            NoteEvent::MidiCC {
+                cc: control_change::RESET_ALL_CONTROLLERS,
+                channel,
+                ..
+            } => {
+                self.engine.set_pedal(channel, false);
+                self.bend_semis = 0.0;
+                self.engine.modulation.wheel = 0.0;
+                self.engine.modulation.pressure = 0.0;
+            }
             _ => {}
         }
     }
@@ -174,7 +246,15 @@ impl Plugin for RipOst {
 
     type Editor = EguiEditor<editor::Gui>;
     type SysExMessage = ();
-    type BackgroundTask = ();
+    type BackgroundTask = Task;
+
+    fn task_executor(&mut self) -> TaskExecutor<Self> {
+        let params = self.params.clone();
+        Box::new(move |task| match task {
+            Task::LoadWavetable(osc) => params.osc[osc].wavetable.load(),
+            Task::Discard(table) => drop(table),
+        })
+    }
 
     fn params(&self) -> Arc<dyn Params> {
         self.params.clone()
@@ -188,14 +268,22 @@ impl Plugin for RipOst {
         &mut self,
         _layout: &AudioIOLayout,
         config: &BufferConfig,
-        _context: &mut impl ActivateContext<Self>,
+        context: &mut impl ActivateContext<Self>,
     ) -> bool {
+        // Chargement immédiat, pour qu'un rendu hors ligne commence avec les bonnes tables.
+        for (o, osc) in self.params.osc.iter().enumerate() {
+            if osc.wavetable.take_request() {
+                context.execute(Task::LoadWavetable(o));
+            }
+        }
         self.engine.set_sample_rate(config.sample_rate);
+        self.effects = Effects::new(config.sample_rate);
         true
     }
 
     fn reset(&mut self) {
         self.engine.reset();
+        self.effects.reset();
         self.bend_semis = 0.0;
         self.engine.modulation.wheel = 0.0;
         self.engine.modulation.pressure = 0.0;
@@ -207,11 +295,21 @@ impl Plugin for RipOst {
         _aux: &mut AuxiliaryBuffers,
         context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
+        for (o, osc) in self.params.osc.iter().enumerate() {
+            if osc.wavetable.take_request() {
+                context.execute_background(Task::LoadWavetable(o));
+            }
+            if let Some(table) = osc.wavetable.take_ready() {
+                let old = self.engine.swap_table(o, table);
+                context.execute_background(Task::Discard(old));
+            }
+        }
         let transport = context.transport();
         let beats = transport.playing.then(|| transport.pos_beats()).flatten();
         self.engine.modulation.set_transport(transport.tempo, beats);
         let mut next = context.next_event();
         self.prepare();
+        self.effects.prepare(&self.params.effects.settings());
         for (i, frame) in buffer.iter_samples().enumerate() {
             let mut changed = false;
             while let Some(event) = next.filter(|e| e.timing() as usize <= i) {
@@ -223,17 +321,14 @@ impl Plugin for RipOst {
             if changed {
                 self.prepare();
             }
-            let mix = [0, 1].map(|o| OscMix {
-                position: self.params.osc[o].position.smoothed.next(),
-                level: self.params.osc[o].level.smoothed.next(),
-            });
-            let out = self.engine.tick(mix) * self.params.gain.smoothed.next();
+            let out = self.effects.tick(self.engine.tick(&self.next_mix()));
             self.report_ended(i as u32, context);
-            for sample in frame {
-                *sample = out;
+            let gain = self.params.gain.smoothed.next();
+            for (sample, out) in frame.into_iter().zip(out) {
+                *sample = out * gain;
             }
         }
-        if self.engine.active_voices() > 0 {
+        if self.engine.active_voices() > 0 || self.effects.is_ringing() {
             ProcessStatus::KeepAlive
         } else {
             ProcessStatus::Normal
@@ -266,3 +361,68 @@ impl Vst3Plugin for RipOst {
 
 nice_export_clap!(RipOst);
 nice_export_vst3!(RipOst);
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use nice_plug::context::process::SendEventError;
+
+    use super::*;
+
+    /// Hôte factice qui garde les tâches demandées au lieu de les exécuter.
+    struct Host(RefCell<Vec<Task>>, Transport);
+
+    impl ProcessContext<RipOst> for Host {
+        fn plugin_api(&self) -> PluginApi {
+            PluginApi::Clap
+        }
+        fn execute_background(&self, task: Task) {
+            self.0.borrow_mut().push(task);
+        }
+        fn execute_gui(&self, _: Task) {}
+        fn transport(&self) -> &Transport {
+            &self.1
+        }
+        fn next_event(&mut self) -> Option<NoteEvent<()>> {
+            None
+        }
+        fn try_send_event(
+            &mut self,
+            event: NoteEvent<()>,
+        ) -> Result<(), (NoteEvent<()>, SendEventError)> {
+            Err((event, SendEventError::NoOutputBuffer))
+        }
+        fn set_latency_samples(&self, _: u32) {}
+        fn request_restart(&self) {}
+        fn set_current_voice_capacity(&self, _: u32) {}
+    }
+
+    #[test]
+    fn la_wavetable_choisie_est_chargee_hors_du_thread_audio() {
+        let mut plugin = RipOst::default();
+        let execute = plugin.task_executor();
+        let mut host = Host(RefCell::default(), Transport::new(44_100.0));
+        let mut run = |plugin: &mut RipOst| {
+            let mut aux = AuxiliaryBuffers {
+                inputs: &mut [],
+                outputs: &mut [],
+            };
+            plugin.process(&mut Buffer::default(), &mut aux, &mut host);
+            host.0.take()
+        };
+        assert!(run(&mut plugin).is_empty());
+
+        // Refusée sans accès disque : la table intégrée est livrée par le même chemin.
+        plugin.params.osc[1]
+            .wavetable
+            .select(Some("../refusee.wav".into()));
+        let mut tasks = run(&mut plugin);
+        assert!(matches!(tasks[..], [Task::LoadWavetable(1)]));
+        assert!(run(&mut plugin).is_empty(), "une seule demande");
+        execute(tasks.remove(0));
+        let tasks = run(&mut plugin);
+        assert!(matches!(tasks[..], [Task::Discard(_)]));
+        assert!(run(&mut plugin).is_empty());
+    }
+}

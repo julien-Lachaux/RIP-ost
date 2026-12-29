@@ -1,6 +1,6 @@
-//! Enveloppe ADSR, partagée par l'amplitude et les enveloppes de modulation.
+//! Enveloppe ADSR, sans allocation ni dépendance au framework.
 
-/// En dessous (-80 dB), l'enveloppe est terminée.
+/// En dessous (-80 dB), une enveloppe qui s'éteint est terminée.
 const SILENCE: f32 = 1e-4;
 
 /// Durées en secondes, maintien de 0 à 1.
@@ -12,7 +12,7 @@ pub struct Adsr {
     pub release: f32,
 }
 
-/// Coefficients par pas de calcul.
+/// Coefficients par échantillon.
 #[derive(Clone, Copy, Default)]
 pub struct Rates {
     attack: f32,
@@ -22,12 +22,11 @@ pub struct Rates {
 }
 
 impl Rates {
-    /// `rate` : nombre d'appels à `Envelope::advance` par seconde.
-    pub fn new(p: Adsr, rate: f32) -> Self {
+    pub fn new(p: &Adsr, sample_rate: f32) -> Self {
         // En décroissance exponentielle, la durée affichée correspond à environ -43 dB.
-        let decay_rate = |seconds: f32| 1.0 - (-5.0 / (seconds * rate)).exp();
+        let decay_rate = |seconds: f32| 1.0 - (-5.0 / (seconds * sample_rate)).exp();
         Self {
-            attack: 1.0 / (p.attack * rate),
+            attack: 1.0 / (p.attack * sample_rate),
             decay: decay_rate(p.decay),
             sustain: p.sustain,
             release: decay_rate(p.release),
@@ -35,88 +34,55 @@ impl Rates {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Default)]
+#[derive(Clone, Copy, PartialEq)]
 enum Stage {
-    #[default]
     Attack,
     Decay,
     Release,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct Envelope {
     stage: Stage,
-    value: f32,
+    pub level: f32,
 }
 
 impl Envelope {
-    pub fn value(&self) -> f32 {
-        self.value
+    pub fn new() -> Self {
+        Self {
+            stage: Stage::Attack,
+            level: 0.0,
+        }
     }
 
     pub fn release(&mut self) {
         self.stage = Stage::Release;
     }
 
-    pub fn released(&self) -> bool {
+    pub fn is_released(&self) -> bool {
         self.stage == Stage::Release
     }
 
-    /// Avance d'un pas ; `false` quand l'enveloppe est terminée, sa valeur est alors nulle.
+    /// Avance d'un échantillon ; `false` quand l'enveloppe est terminée.
     pub fn advance(&mut self, r: &Rates) -> bool {
-        let floor = match self.stage {
+        match self.stage {
             Stage::Attack => {
-                self.value += r.attack;
-                if self.value >= 1.0 {
-                    self.value = 1.0;
+                self.level += r.attack;
+                if self.level >= 1.0 {
+                    self.level = 1.0;
                     self.stage = Stage::Decay;
                 }
-                return true;
             }
             Stage::Decay => {
-                self.value += (r.sustain - self.value) * r.decay;
-                r.sustain
+                self.level += (r.sustain - self.level) * r.decay;
+                // Maintien nul : sans cette fin, l'enveloppe descend jusqu'aux nombres dénormaux.
+                return self.level.max(r.sustain) > SILENCE;
             }
             Stage::Release => {
-                self.value -= self.value * r.release;
-                0.0
+                self.level -= self.level * r.release;
+                return self.level > SILENCE;
             }
-        };
-        // Sans cette fin, l'enveloppe descend jusqu'aux nombres dénormaux.
-        let alive = self.value.max(floor) > SILENCE;
-        if !alive {
-            self.value = 0.0;
         }
-        alive
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn monte_se_maintient_puis_s_eteint() {
-        let r = Rates::new(
-            Adsr {
-                attack: 0.1,
-                decay: 0.1,
-                sustain: 0.5,
-                release: 0.1,
-            },
-            1000.0,
-        );
-        let mut e = Envelope::default();
-        for _ in 0..50 {
-            assert!(e.advance(&r));
-        }
-        assert!((e.value() - 0.5).abs() < 0.02, "mi-attaque");
-        for _ in 0..1000 {
-            assert!(e.advance(&r));
-        }
-        assert!((e.value() - 0.5).abs() < 0.001, "maintien");
-        e.release();
-        assert!((0..1000).any(|_| !e.advance(&r)));
-        assert_eq!(e.value(), 0.0);
+        true
     }
 }

@@ -16,6 +16,8 @@ const ENVS: usize = 2;
 const BLOCK: usize = 16;
 /// Hauteur à 100 %, en demi-tons.
 const PITCH_RANGE: f32 = 24.0;
+/// Coupure à 100 %, en demi-tons, comme « Filtre Modulation ».
+const CUTOFF_RANGE: f32 = 96.0;
 /// Lissage des contrôleurs MIDI et des macros, en secondes.
 const CONTROL_SMOOTHING: f32 = 0.005;
 
@@ -69,7 +71,7 @@ pub enum Source {
     Macro4,
 }
 
-/// À 100 %, une source parcourt toute la plage du réglage, ou `PITCH_RANGE` pour la hauteur.
+/// À 100 %, une source parcourt toute la plage du réglage, ou celle que donne `Dest::range`.
 #[derive(Enum, Clone, Copy, Debug, PartialEq)]
 pub enum Dest {
     #[id = "osc1_position"]
@@ -90,9 +92,26 @@ pub enum Dest {
     #[id = "osc2_pitch"]
     #[name = "Osc 2 Hauteur"]
     Osc2Pitch,
+    #[id = "filter_cutoff"]
+    #[name = "Filtre Coupure"]
+    FilterCutoff,
+    #[id = "filter_resonance"]
+    #[name = "Filtre Résonance"]
+    FilterResonance,
 }
 
-const DESTS: usize = Dest::Osc2Pitch as usize + 1;
+/// La dernière destination de la liste.
+const DESTS: usize = Dest::FilterResonance as usize + 1;
+
+impl Dest {
+    fn range(self) -> f32 {
+        match self {
+            Self::Osc1Pitch | Self::Osc2Pitch => PITCH_RANGE,
+            Self::FilterCutoff => CUTOFF_RANGE,
+            _ => 1.0,
+        }
+    }
+}
 
 /// Réglages que l'hôte peut moduler note par note (CLAP), avec l'index de l'oscillateur ou de la macro.
 #[derive(Clone, Copy)]
@@ -137,7 +156,7 @@ pub struct ModPatch {
 }
 
 /// État de modulation d'une voix.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct VoiceMod {
     envs: [Envelope; ENVS],
     lfo_phase: [f32; LFOS],
@@ -149,6 +168,18 @@ pub struct VoiceMod {
 }
 
 impl VoiceMod {
+    pub fn new() -> Self {
+        Self {
+            envs: [Envelope::new(); ENVS],
+            lfo_phase: [0.0; LFOS],
+            pressure: 0.0,
+            host: [None; HostTarget::COUNT],
+            value: [0.0; DESTS],
+            step: [0.0; DESTS],
+            started: false,
+        }
+    }
+
     pub fn release(&mut self) {
         for e in &mut self.envs {
             e.release();
@@ -162,6 +193,11 @@ impl VoiceMod {
         {
             *slot = Some(offset);
         }
+    }
+
+    /// La voix change de note : les réglages de l'hôte visaient l'ancienne.
+    pub fn clear_host_offsets(&mut self) {
+        self.host = [None; HostTarget::COUNT];
     }
 
     pub fn started(&self) -> bool {
@@ -188,6 +224,16 @@ impl VoiceMod {
     /// À ajouter à la hauteur de l'oscillateur, en demi-tons.
     pub fn semis(&self, osc: usize) -> f32 {
         self.value[Dest::Osc1Pitch as usize + osc]
+    }
+
+    /// À ajouter à la coupure du filtre, en demi-tons.
+    pub fn cutoff(&self) -> f32 {
+        self.value[Dest::FilterCutoff as usize]
+    }
+
+    /// À ajouter à la résonance du filtre.
+    pub fn resonance(&self) -> f32 {
+        self.value[Dest::FilterResonance as usize]
     }
 }
 
@@ -257,7 +303,7 @@ impl Modulator {
         if self.patch.is_none() {
             self.macros_now = patch.macros;
         }
-        self.rates = patch.envs.map(|e| Rates::new(e, self.control_rate()));
+        self.rates = patch.envs.map(|e| Rates::new(&e, self.control_rate()));
         self.patch = Some(*patch);
     }
 
@@ -286,7 +332,9 @@ impl Modulator {
     pub fn update(&self, v: &mut VoiceMod, env1: f32, velocity: f32) {
         let Some(patch) = &self.patch else { return };
         for (env, rates) in v.envs.iter_mut().zip(&self.rates) {
-            env.advance(rates);
+            if !env.advance(rates) {
+                env.level = 0.0;
+            }
         }
         let lfos: [f32; LFOS] = std::array::from_fn(|i| {
             let lfo = patch.lfos[i];
@@ -314,8 +362,8 @@ impl Modulator {
             let source = match r.source {
                 Source::None => continue,
                 Source::Env1 => env1,
-                Source::Env2 => v.envs[0].value(),
-                Source::Env3 => v.envs[1].value(),
+                Source::Env2 => v.envs[0].level,
+                Source::Env3 => v.envs[1].level,
                 Source::Lfo1 => lfos[0],
                 Source::Lfo2 => lfos[1],
                 Source::Lfo3 => lfos[2],
@@ -328,11 +376,7 @@ impl Modulator {
                 Source::Macro3 => macro_value(2),
                 Source::Macro4 => macro_value(3),
             };
-            let range = match r.dest {
-                Dest::Osc1Pitch | Dest::Osc2Pitch => PITCH_RANGE,
-                _ => 1.0,
-            };
-            target[r.dest as usize] += source * r.amount * range;
+            target[r.dest as usize] += source * r.amount * r.dest.range();
         }
         for o in 0..2 {
             target[Dest::Osc1Position as usize + o] += host(HostTarget::Position(o));
@@ -427,7 +471,7 @@ mod tests {
             };
             let mut m = modulator(&p);
             (m.wheel, m.pressure) = (0.9, 0.8);
-            let mut v = VoiceMod::default();
+            let mut v = VoiceMod::new();
             run(&mut m, &mut v, SR as usize);
             assert!(close(v.level(1), want * -0.5), "{source:?} {}", v.level(1));
             assert_eq!((v.level(0), v.position(1), v.semis(1)), (0.0, 0.0, 0.0));
@@ -440,7 +484,7 @@ mod tests {
             (Source::Velocity, Dest::Osc1Pitch, 1.0),
             (Source::Env1, Dest::Osc1Pitch, 0.5),
         ]);
-        let mut v = VoiceMod::default();
+        let mut v = VoiceMod::new();
         run(&mut modulator(&p), &mut v, 1);
         assert!(close(v.semis(0), 12.0));
     }
@@ -454,7 +498,7 @@ mod tests {
         // Relancé par la note : une noire à 60 dure une seconde.
         let mut m = modulator(&p);
         m.set_transport(Some(60.0), Some(0.5));
-        let mut v = VoiceMod::default();
+        let mut v = VoiceMod::new();
         run(&mut m, &mut v, SR as usize / 4);
         assert!(close(v.position(0), -0.5), "{}", v.position(0));
 
@@ -463,7 +507,7 @@ mod tests {
         for beats in [8.75, -0.25] {
             let mut m = modulator(&p);
             m.set_transport(Some(60.0), Some(beats));
-            let mut v = VoiceMod::default();
+            let mut v = VoiceMod::new();
             run(&mut m, &mut v, 1);
             assert!(close(v.position(0), 0.5), "{}", v.position(0));
         }
@@ -478,7 +522,7 @@ mod tests {
                 p.lfos[0].retrigger = retrigger;
                 let mut m = modulator(&p);
                 m.set_transport(Some(tempo), Some(tempo));
-                let mut v = VoiceMod::default();
+                let mut v = VoiceMod::new();
                 run(&mut m, &mut v, 1000);
                 assert!(v.position(0).abs() <= 1.01, "{tempo}");
             }
@@ -491,7 +535,7 @@ mod tests {
         p.macros[0] = 0.5;
         p.host_mono[HostTarget::Position(0).id() as usize] = 0.1;
         let mut m = modulator(&p);
-        let (mut modulated, mut other) = (VoiceMod::default(), VoiceMod::default());
+        let (mut modulated, mut other) = (VoiceMod::new(), VoiceMod::new());
         modulated.set_host_offset(HostTarget::Position(0).id(), 0.3);
         modulated.set_host_offset(HostTarget::Macro(0).id(), 0.25);
         modulated.set_host_offset(HostTarget::Semis(1).id(), 0.25);
@@ -513,7 +557,7 @@ mod tests {
     fn un_saut_est_interpole() {
         let p = patch(&[(Source::Pressure, Dest::Osc1Level, 1.0)]);
         let mut m = modulator(&p);
-        let mut v = VoiceMod::default();
+        let mut v = VoiceMod::new();
         run(&mut m, &mut v, BLOCK);
         v.pressure = 1.0;
         let mut last = v.level(0);

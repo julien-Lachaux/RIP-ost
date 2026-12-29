@@ -7,16 +7,17 @@ Chaque jalon donne un plugin jouable dans Lemon Studio. Vital sert de référenc
 - [x] Projet Rust avec nice-plug, export VST3 et CLAP
 - [x] Deux oscillateurs wavetable limités en bande, 16 voix, ADSR, pitch bend
 - [x] Tests unitaires du moteur
-- [ ] CI : tests, clippy, clap-validator et pluginval
+- [x] CI : tests, clippy, clap-validator et pluginval
 - [ ] Essai à l'oreille dans Lemon Studio sur la machine de Julien
 
 ## Jalon 1 : un son utilisable
 
-- [ ] Filtre par voix (passe-bas, passe-bande, passe-haut) avec résonance et sa propre enveloppe
-- [ ] Unisson par oscillateur : nombre de voix, désaccord, largeur stéréo
-- [ ] Panoramique, phase de départ, sub et bruit
-- [ ] Fondu court quand une voix est volée, pour supprimer le clic
-- [ ] Pédale de maintien, mode mono et glissando
+- [x] Filtre par voix (passe-bas, passe-bande, passe-haut) avec résonance et sa propre enveloppe
+- [x] Unisson par oscillateur : nombre de voix, désaccord, largeur stéréo
+- [x] Panoramique, phase de départ, sub et bruit
+- [x] Fondu court quand une voix est volée, pour supprimer le clic
+- [x] Pédale de maintien, mode mono et glissando
+- [ ] Essai à l'oreille d'une basse, d'un lead et d'une nappe dans Lemon Studio
 
 Terminé quand une basse, un lead et une nappe se jouent sans clic ni repliement audible.
 
@@ -32,16 +33,16 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 ## Jalon 3 : modulation
 
 - [x] Moteur : trois enveloppes, quatre LFO dessinables et synchronisables au tempo
-- [x] Moteur : matrice de 16 connexions vers la position, le niveau et la hauteur des oscillateurs
+- [x] Moteur : matrice de 16 connexions vers la position, le niveau et la hauteur des oscillateurs, la coupure et la résonance du filtre
 - [x] Vélocité, aftertouch, molette et quatre macros comme sources
 - [x] Modulation par note en CLAP : position, niveau, accord et macros
 - [ ] Essai de la modulation par note dans un hôte CLAP qui la gère
 - [ ] Interface : dessin des LFO, matrice, glisser-déposer d'une source sur un réglage comme dans Vital
-- [ ] Coupure et résonance du filtre comme destinations, une fois le filtre fusionné
 
 ## Jalon 4 : wavetables et presets
 
-- [ ] Import de wavetables WAV, dont le découpage en trames de 2048 échantillons utilisé par Serum
+- [x] Import de wavetables WAV, dont le découpage en trames de 2048 échantillons utilisé par Serum
+- [ ] Fuzzing du lecteur WAV avec `cargo-fuzz` (en attendant, un test abîme l'en-tête au hasard)
 - [ ] Modes de déformation (sync, bend, FM entre oscillateurs)
 - [ ] Navigateur de presets et banque d'origine
 - [ ] Éditeur de wavetables
@@ -50,7 +51,9 @@ Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taill
 
 ## Jalon 5 : effets et version 1.0
 
-- [ ] Distorsion, chorus, delay, réverbération, égaliseur, compresseur
+- [x] Distorsion, chorus, delay, réverbération, égaliseur, compresseur
+- [ ] Réglages des effets dans la fenêtre du plugin
+- [ ] Delay synchronisé au tempo
 - [ ] Mesure du coût processeur à 16 voix avec unisson, SIMD si la mesure le justifie
 - [ ] Archive Linux publiée avec ses sommes de contrôle, `cargo audit` en CI
 

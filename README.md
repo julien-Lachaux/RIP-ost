@@ -2,7 +2,7 @@
 
 Synthétiseur wavetable polyphonique pour Linux, en VST3 et CLAP. Il vise [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
-État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), une enveloppe ADSR, le pitch bend, une matrice de modulation et une fenêtre de réglages simple. La suite est dans [ROADMAP.md](ROADMAP.md).
+État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), l'import de wavetables WAV, unisson jusqu'à 8 voix, sub et bruit, un filtre par voix (passe-bas, passe-bande, passe-haut) avec sa propre enveloppe, une enveloppe de volume, le pitch bend, la pédale de maintien, un mode mono, le glissando, une matrice de modulation, six effets (distorsion, chorus, delay, réverbération, égaliseur, compresseur) et une fenêtre de réglages simple. Les effets sont coupés par défaut et ne sont pas encore dans la fenêtre : ils se règlent depuis l'hôte, dans Lemon Studio par le menu « Browse parameters » du canal. La suite est dans [ROADMAP.md](ROADMAP.md).
 
 ## Compiler et installer
 
@@ -16,6 +16,22 @@ cp -r --remove-destination target/bundled/RIP-ost.vst3 ~/.vst3/
 ```
 
 Redémarre ensuite Lemon Studio et relance la recherche de plugins. `--remove-destination` évite de faire planter un hôte ouvert qui utilise encore l'ancienne version.
+
+## Wavetables
+
+Dépose tes fichiers WAV dans `~/.local/share/rip-ost/wavetables` (ou `$XDG_DATA_HOME/rip-ost/wavetables`), sous-dossiers compris, puis choisis-les dans le menu « Wavetable » de chaque oscillateur.
+
+- Trames de 2048 échantillons bout à bout, comme dans Serum, 256 au plus.
+- PCM 16, 24 ou 32 bits, ou flottant 32 bits. D'un fichier stéréo, seul le canal gauche est lu.
+- Un fichier dont la longueur n'est pas un multiple de 2048, de plus de 8 Mio, avec des valeurs non finies ou situé hors du dossier (liens symboliques compris) est refusé, et la raison s'affiche.
+
+Le projet enregistre le nom du fichier, pas son contenu : pour ouvrir le projet ailleurs, copie aussi la wavetable. Changer de wavetable ne signale pas à l'hôte que le projet est modifié (limite de nice-plug) : pense à enregistrer.
+
+## Jeu
+
+- Mono : la dernière touche enfoncée sonne. En jeu lié, la hauteur change sans relancer les enveloppes ; au relâchement, la touche encore enfoncée la plus récente reprend.
+- Glissando : il part de la note précédente, en mono comme en poly. À 0, il est coupé.
+- Le filtre est désactivé par défaut.
 
 ## Interface
 
@@ -32,7 +48,7 @@ Limites connues :
 Seize connexions relient chacune une source à un réglage, avec une quantité de -100 à 100 %. Elles n'ont pas encore d'écran : elles se règlent dans la liste des paramètres de l'hôte (« Mod 1 Source », « Mod 1 Destination », « Mod 1 Quantité »).
 
 - Sources : enveloppes 1 à 3 (la première est celle de l'amplitude), LFO 1 à 4, vélocité, aftertouch, molette, macros 1 à 4.
-- Destinations : position, niveau et hauteur de chaque oscillateur. À 100 %, la hauteur bouge de 24 demi-tons.
+- Destinations : position, niveau et hauteur de chaque oscillateur, coupure et résonance du filtre. À 100 %, la hauteur bouge de 24 demi-tons et la coupure de 96.
 - Un LFO repart à chaque note, ou suit la position du morceau si « Relance par note » est désactivé. La forme « Dessin » reste un triangle tant que l'interface ne permet pas de la dessiner.
 
 ## Tester
@@ -42,16 +58,25 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
-Les plugins compilés se valident avec [clap-validator](https://github.com/free-audio/clap-validator) et [pluginval](https://github.com/Tracktion/pluginval).
+La CI valide aussi les plugins compilés avec [clap-validator](https://github.com/free-audio/clap-validator) et [pluginval](https://github.com/Tracktion/pluginval).
+
+## Branches
+
+Le développement se fait sur `develop` : chaque branche en part et y revient par une pull request. `main` ne reçoit que les releases.
 
 ## Code
 
 | Fichier | Rôle |
 |---|---|
-| `src/dsp.rs` | Moteur audio (wavetable, voix) |
+| `src/dsp.rs` | Moteur audio (wavetable, voix, jeu des notes), sans dépendance directe au framework |
 | `src/envelope.rs` | Enveloppe ADSR |
+| `src/filter.rs` | Filtre d'état variable stéréo |
 | `src/modulation/` | Sources, LFO, matrice et leurs paramètres |
+| `src/wav.rs` | Lecture et contrôle des fichiers WAV, sans dépendance |
+| `src/wavetables.rs` | Dossier de l'utilisateur, préparation des tables, passage au thread audio |
 | `src/params.rs` | Paramètres vus par l'hôte |
+| `src/effects.rs` | Chaîne d'effets, sans dépendance au framework |
+| `src/effects_params.rs` | Paramètres des effets |
 | `src/editor.rs` | Fenêtre de réglages (egui) |
 | `src/lib.rs` | Lien entre l'hôte et le moteur, export CLAP et VST3 |
 | `xtask/` | Commande `cargo xtask bundle` |

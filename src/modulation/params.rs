@@ -67,10 +67,10 @@ struct RouteParams {
 impl EnvParams {
     fn new(n: usize) -> Self {
         Self {
-            attack: seconds(format!("Env {n} Attaque"), 0.005),
-            decay: seconds(format!("Env {n} Déclin"), 0.3),
+            attack: seconds(&format!("Env {n} Attaque"), 0.005, 0.001, 10.0),
+            decay: seconds(&format!("Env {n} Déclin"), 0.3, 0.001, 10.0),
             sustain: percent(format!("Env {n} Maintien"), 0.0),
-            release: seconds(format!("Env {n} Relâchement"), 0.2),
+            release: seconds(&format!("Env {n} Relâchement"), 0.2, 0.001, 10.0),
         }
     }
 
