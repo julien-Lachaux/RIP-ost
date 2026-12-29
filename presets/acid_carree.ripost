@@ -10,6 +10,27 @@
   "chain_present_1": {
    "bool": true
   },
+  "comp_attack_1": {
+   "f32": 0.004
+  },
+  "comp_chain_1": {
+   "i32": 1
+  },
+  "comp_makeup_1": {
+   "f32": 0
+  },
+  "comp_position_1": {
+   "i32": 5
+  },
+  "comp_ratio_1": {
+   "f32": 4
+  },
+  "comp_release_1": {
+   "f32": 0.06
+  },
+  "comp_threshold_1": {
+   "f32": -12
+  },
   "decay": {
    "f32": 0.5
   },
@@ -23,7 +44,7 @@
    "f32": 0.15
   },
   "delay_position_1": {
-   "i32": 3
+   "i32": 6
   },
   "delay_time_1": {
    "f32": 0.255
@@ -34,29 +55,41 @@
   "dist_chain_1": {
    "i32": 1
   },
+  "dist_chain_2": {
+   "i32": 1
+  },
   "dist_drive_1": {
-   "f32": 14.0
+   "f32": 30
+  },
+  "dist_drive_2": {
+   "f32": 20
   },
   "dist_mix_1": {
-   "f32": 0.65
+   "f32": 1
+  },
+  "dist_mix_2": {
+   "f32": 1
   },
   "dist_position_1": {
    "i32": 1
+  },
+  "dist_position_2": {
+   "i32": 3
   },
   "eq_chain_1": {
    "i32": 1
   },
   "eq_freq_1": {
-   "f32": 800.0
+   "f32": 1000
   },
   "eq_high_1": {
-   "f32": 0.0
+   "f32": 1
   },
   "eq_low_1": {
-   "f32": 2.0
+   "f32": -4
   },
   "eq_mid_1": {
-   "f32": 3.0
+   "f32": 8
   },
   "eq_position_1": {
    "i32": 2
@@ -94,8 +127,26 @@
   "fine_1": {
    "f32": 0.0
   },
+  "fxfilter_chain_1": {
+   "i32": 1
+  },
+  "fxfilter_cutoff_1": {
+   "f32": 6000
+  },
+  "fxfilter_mix_1": {
+   "f32": 1
+  },
+  "fxfilter_position_1": {
+   "i32": 4
+  },
+  "fxfilter_resonance_1": {
+   "f32": 0.2
+  },
+  "fxfilter_type_1": {
+   "string": "low"
+  },
   "gain": {
-   "f32": 0.103
+   "f32": 0.576
   },
   "glide": {
    "f32": 0.07
@@ -112,6 +163,9 @@
   "mod_amount_3": {
    "f32": 0.1
   },
+  "mod_amount_4": {
+   "f32": 0.2
+  },
   "mod_dest_1": {
    "string": "filter1_cutoff"
   },
@@ -121,6 +175,9 @@
   "mod_dest_3": {
    "string": "filter1_resonance"
   },
+  "mod_dest_4": {
+   "string": "fxfilter1_cutoff"
+  },
   "mod_source_1": {
    "string": "velocity"
   },
@@ -129,6 +186,9 @@
   },
   "mod_source_3": {
    "string": "macro2"
+  },
+  "mod_source_4": {
+   "string": "macro3"
   },
   "mono": {
    "bool": true

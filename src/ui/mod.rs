@@ -260,7 +260,7 @@ fn header(ui: &mut Ui, cx: &mut Cx, context: &GuiContext) {
         let State {
             browser, message, ..
         } = &mut *cx.state;
-        browser.ui(ui, context, message);
+        browser.ui(ui, cx.params, context, message);
         ui.add_space(12.0);
         let mut choice = |ui: &mut Ui, (view, name)| {
             if tab(ui, cx.state.view == view, name).clicked() {

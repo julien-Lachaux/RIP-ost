@@ -17,19 +17,19 @@
    "i32": 1
   },
   "comp_makeup_1": {
-   "f32": 1.0
+   "f32": 1
   },
   "comp_position_1": {
-   "i32": 3
+   "i32": 5
   },
   "comp_ratio_1": {
-   "f32": 3.0
+   "f32": 3
   },
   "comp_release_1": {
    "f32": 0.08
   },
   "comp_threshold_1": {
-   "f32": -12.0
+   "f32": -12
   },
   "decay": {
    "f32": 0.38
@@ -40,14 +40,26 @@
   "dist_chain_1": {
    "i32": 1
   },
+  "dist_chain_2": {
+   "i32": 1
+  },
   "dist_drive_1": {
-   "f32": 14.0
+   "f32": 28
+  },
+  "dist_drive_2": {
+   "f32": 10
   },
   "dist_mix_1": {
-   "f32": 0.7
+   "f32": 0.9
+  },
+  "dist_mix_2": {
+   "f32": 1
   },
   "dist_position_1": {
    "i32": 1
+  },
+  "dist_position_2": {
+   "i32": 4
   },
   "env2_attack": {
    "f32": 0.001
@@ -77,19 +89,19 @@
    "i32": 1
   },
   "eq_freq_1": {
-   "f32": 250.0
+   "f32": 450
   },
   "eq_high_1": {
-   "f32": -2.0
+   "f32": 0
   },
   "eq_low_1": {
-   "f32": 3.0
+   "f32": 0
   },
   "eq_mid_1": {
-   "f32": 2.0
+   "f32": 7
   },
   "eq_position_1": {
-   "i32": 2
+   "i32": 3
   },
   "filter_1": {
    "string": "none"
@@ -124,8 +136,26 @@
   "fine_1": {
    "f32": 0.0
   },
+  "fxfilter_chain_1": {
+   "i32": 1
+  },
+  "fxfilter_cutoff_1": {
+   "f32": 3000
+  },
+  "fxfilter_mix_1": {
+   "f32": 1
+  },
+  "fxfilter_position_1": {
+   "i32": 2
+  },
+  "fxfilter_resonance_1": {
+   "f32": 0.15
+  },
+  "fxfilter_type_1": {
+   "string": "low"
+  },
   "gain": {
-   "f32": 0.649
+   "f32": 0.593
   },
   "glide": {
    "f32": 0.0
@@ -145,6 +175,12 @@
   "mod_amount_4": {
    "f32": 0.5
   },
+  "mod_amount_5": {
+   "f32": 0.25
+  },
+  "mod_amount_6": {
+   "f32": 0.2
+  },
   "mod_dest_1": {
    "string": "osc1_pitch"
   },
@@ -157,6 +193,12 @@
   "mod_dest_4": {
    "string": "noise1_level"
   },
+  "mod_dest_5": {
+   "string": "fxfilter1_cutoff"
+  },
+  "mod_dest_6": {
+   "string": "fxfilter1_cutoff"
+  },
   "mod_source_1": {
    "string": "env2"
   },
@@ -168,6 +210,12 @@
   },
   "mod_source_4": {
    "string": "macro2"
+  },
+  "mod_source_5": {
+   "string": "env2"
+  },
+  "mod_source_6": {
+   "string": "macro3"
   },
   "mono": {
    "bool": true
