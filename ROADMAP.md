@@ -48,9 +48,9 @@ Vue Voix :
 
 Vue Effets :
 
-- [ ] Chaînes : ajout, suppression, volume, chaîne de chaque source
-- [ ] Effets d'une chaîne : ajout, suppression, ordre, marche ou arrêt
-- [ ] Réglages et courbe de chaque effet
+- [x] Chaînes : ajout, suppression, volume, chaîne de chaque source
+- [x] Effets d'une chaîne : ajout, suppression, ordre, marche ou arrêt
+- [x] Réglages et courbe de chaque effet
 
 Vue Modulation :
 

@@ -2,7 +2,6 @@
 //!
 //! Les chaînes sont numérotées à partir de 1, comme les paramètres. L'hôte peut appliquer un changement après l'image en
 //! cours : chaque action lit donc tout ce qu'il lui faut avant d'écrire.
-#![allow(dead_code)] // En attendant la vue.
 
 use nice_plug::prelude::*;
 

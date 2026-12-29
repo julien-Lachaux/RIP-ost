@@ -51,6 +51,7 @@ pub struct State {
     /// Message affiché dans l'en-tête, effacé au changement de vue.
     pub message: String,
     pub voix: voix::State,
+    pub effets: effets::State,
     pub tables: tables::State,
 }
 
@@ -61,6 +62,7 @@ impl State {
             browser,
             message: String::new(),
             voix: voix::State::default(),
+            effets: effets::State::default(),
             tables: tables::State::default(),
         }
     }
