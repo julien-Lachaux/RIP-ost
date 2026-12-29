@@ -12,6 +12,7 @@ mod modulation;
 mod noise;
 mod params;
 mod presets;
+mod theme;
 mod warp;
 mod wav;
 mod wave_edit;

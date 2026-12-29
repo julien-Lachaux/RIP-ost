@@ -136,6 +136,7 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/effects_params.rs` | Paramètres des effets |
 | `src/editor.rs` | Fenêtre de réglages (egui) |
 | `src/browser.rs` | Barre de presets dans la fenêtre |
+| `src/theme.rs` | Couleurs des douze thèmes, thème courant et choix gardé dans `~/.config/rip-ost/theme` |
 | `src/presets.rs` | Lecture, contrôle et enregistrement des presets |
 | `presets/` | Presets d'origine, compilés dans le plugin |
 | `src/lib.rs` | Lien entre l'hôte et le moteur, export CLAP et VST3 |
