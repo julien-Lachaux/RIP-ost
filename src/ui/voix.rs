@@ -10,7 +10,7 @@ use egui::{
 use nice_plug::prelude::*;
 
 use super::Cx;
-use super::controls::{at_right, focus_ring, menu_item, panel_at, send, set};
+use super::controls::{at_right, focus_ring, menu_item, panel_at, send, set, subtitle};
 use super::knob::Knob;
 use crate::banks::{self, BANKS};
 use crate::curves::{self, Envelope, Handle, Point};
@@ -109,7 +109,7 @@ fn line(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
 }
 
 fn title(ui: &mut Ui, text: &str, color: Color32) {
-    ui.label(RichText::new(text).size(19.0).strong().color(color));
+    ui.label(RichText::new(text).heading().color(color));
 }
 
 /// Une source coupée s'estompe, mais reste réglable.
@@ -746,9 +746,14 @@ fn filter(ui: &mut Ui, cx: &mut Cx) {
     };
     line(ui, |ui| {
         title(ui, "Filtre", theme.ink);
-        let width = ui.available_width() - 2.0 * (LINE + 8.0);
+        // Au-delà de trois numéros, il faut la place des pointes.
+        let margin = if all.len() > 3 { 6.0 } else { 0.0 };
+        ui.add_space(margin);
+        let width = ui.available_width() - 2.0 * (LINE + 8.0) - margin;
+        // La molette suffit, sans Maj.
+        ui.style_mut().always_scroll_the_only_direction = true;
         let tabs = ScrollArea::horizontal().max_width(width);
-        tabs.show(ui, |ui| {
+        let shown = tabs.show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             for &i in &all {
                 let label = format!("Filtre {}", i + 1);
@@ -759,11 +764,30 @@ fn filter(ui: &mut Ui, cx: &mut Cx) {
                 }
                 // Les six numéros ne tiennent pas ensemble.
                 if i == f && cx.state.voix.revealed != f {
-                    ui.scroll_to_rect(Rect::from_min_size(left, Vec2::splat(LINE)), None);
+                    // Un bout des voisins reste visible, à portée de clic.
+                    let tab = Rect::from_min_size(left, Vec2::splat(LINE));
+                    ui.scroll_to_rect(tab.expand2(vec2(LINE / 2.0, 0.0)), None);
                     cx.state.voix.revealed = f;
                 }
             }
         });
+        // Une pointe de chaque côté où des numéros sont cachés.
+        let (view, offset) = (shown.inner_rect, shown.state.clamped_offset().x);
+        let hidden = shown.content_size.x - view.width() - offset;
+        for (more, x, out) in [
+            (offset > 1.0, view.left() - 5.0, -4.0),
+            (hidden > 1.0, view.right() + 5.0, 4.0),
+        ] {
+            if more {
+                let tip = Pos2::new(x + out, view.center().y);
+                let points = [-5.0, 0.0, 5.0].map(|y: f32| {
+                    let back = if y == 0.0 { 0.0 } else { out };
+                    tip + vec2(-back, y)
+                });
+                let stroke = Stroke::new(1.8, theme.ink);
+                ui.painter().line(points.to_vec(), stroke);
+            }
+        }
         at_right(ui, |ui| {
             const CROSS: [[[f32; 2]; 2]; 2] =
                 [[[3.5, 3.5], [12.5, 12.5]], [[12.5, 3.5], [3.5, 12.5]]];
@@ -854,7 +878,7 @@ fn filter(ui: &mut Ui, cx: &mut Cx) {
         });
     });
 
-    ui.strong("Filtre de chaque source");
+    subtitle(ui, "Filtre de chaque source");
     ui.spacing_mut().interact_size.y = 28.0;
     ui.spacing_mut().item_spacing.y = 4.0;
     let mut used = false;

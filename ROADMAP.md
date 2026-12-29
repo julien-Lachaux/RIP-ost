@@ -36,8 +36,8 @@ Base commune :
 
 - [x] Fenêtre de 1280 × 820, redimensionnable, ouverte dans Lemon Studio sous KDE avec un écran à 120 %
 - [ ] Passage de la fenêtre d'un écran à l'autre
-- [ ] Taille de la fenêtre gardée avec le projet (en cours)
-- [ ] Police de la maquette (en cours)
+- [x] Taille de la fenêtre gardée avec le projet
+- [x] Police de la maquette
 - [x] Boutons rotatifs : souris, clavier, saisie de la valeur, retour au défaut, part de la modulation visible
 - [x] Couleurs prises dans un thème, jamais écrites en dur
 - [x] En-tête : presets, choix de la vue, gain

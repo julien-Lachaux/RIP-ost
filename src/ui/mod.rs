@@ -13,8 +13,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use egui::{
-    Align, CursorIcon, Event, EventFilter, Key, Layout, Pos2, Rect, RichText, Sense, Stroke,
-    StrokeKind, Ui, UiBuilder, ViewportCommand, WidgetInfo, pos2, vec2,
+    CursorIcon, Event, EventFilter, FontData, FontDefinitions, FontFamily, FontId, Key, Pos2, Rect,
+    Sense, Stroke, StrokeKind, TextStyle, Ui, UiBuilder, ViewportCommand, WidgetInfo, pos2, vec2,
 };
 use nice_plug::context::gui::GuiContext;
 use nice_plug::prelude::*;
@@ -27,7 +27,7 @@ use crate::browser::Browser;
 use crate::modulation::Source;
 use crate::params::SynthParams;
 use crate::{presets, theme};
-use controls::{control, tab};
+use controls::{at_right, control, tab};
 pub use controls::{focus_ring, menu_item, menu_row};
 use footer::Look;
 
@@ -155,9 +155,13 @@ impl NiceEguiApp for Gui {
     ) -> Result<(), HandlerError> {
         // Les thèmes clairs de RIP-ost passent aussi par là : egui ne doit pas suivre celui du bureau.
         egui_ctx.set_theme(egui::Theme::Dark);
+        dress(&egui_ctx);
         self.context = Some(context);
         // L'horloge d'egui repart de zéro à chaque ouverture.
-        self.state.resize = Resize::default();
+        self.state.resize = Resize {
+            restore: self.params.zoom.load(),
+            ..Resize::default()
+        };
         self.state.voix.refresh();
         self.state.browser.refresh();
         Ok(())
@@ -168,6 +172,32 @@ impl NiceEguiApp for Gui {
             draw(ui, &self.params, context, &mut self.state);
         }
     }
+}
+
+/// Police de la maquette. Celles d'egui restent derrière, pour les signes qu'elle n'a pas.
+fn dress(ctx: &egui::Context) {
+    const MEDIUM: &[u8] = include_bytes!("../../fonts/BarlowSemiCondensed-Medium.ttf");
+    const SEMI_BOLD: &[u8] = include_bytes!("../../fonts/BarlowSemiCondensed-SemiBold.ttf");
+    let titles = FontFamily::Name("titres".into());
+    let mut fonts = FontDefinitions::default();
+    let fallback = fonts.families[&FontFamily::Proportional].clone();
+    for (family, name, bytes) in [
+        (FontFamily::Proportional, "Barlow Medium", MEDIUM),
+        (titles.clone(), "Barlow SemiBold", SEMI_BOLD),
+    ] {
+        let data = FontData::from_static(bytes);
+        fonts.font_data.insert(name.into(), data.into());
+        let names = [name.to_owned()].into_iter().chain(fallback.clone());
+        fonts.families.insert(family, names.collect());
+    }
+    ctx.set_fonts(fonts);
+    ctx.all_styles_mut(|style| {
+        style.text_styles.extend([
+            (TextStyle::Body, FontId::proportional(14.0)),
+            (TextStyle::Button, FontId::proportional(14.0)),
+            (TextStyle::Heading, FontId::new(19.0, titles.clone())),
+        ]);
+    });
 }
 
 fn draw(ui: &mut Ui, params: &SynthParams, context: &GuiContext, state: &mut State) {
@@ -203,6 +233,9 @@ fn draw(ui: &mut Ui, params: &SynthParams, context: &GuiContext, state: &mut Sta
         footer::show(ui, cx);
     });
     resize_corner(ui, &mut cx.state.resize);
+    if let Some(zoom) = cx.state.resize.chosen.take() {
+        params.zoom.store(Some(zoom));
+    }
 }
 
 fn area(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui)) {
@@ -222,7 +255,7 @@ fn show_view(ui: &mut Ui, cx: &mut Cx) {
 fn header(ui: &mut Ui, cx: &mut Cx, context: &GuiContext) {
     ui.horizontal_centered(|ui| {
         ui.spacing_mut().interact_size.y = 32.0;
-        ui.label(RichText::new("RIP-ost").size(28.0).italics().strong());
+        ui.label(controls::title("RIP-ost", ui).size(28.0).italics());
         ui.add_space(12.0);
         let State {
             browser, message, ..
@@ -239,28 +272,29 @@ fn header(ui: &mut Ui, cx: &mut Cx, context: &GuiContext) {
         for view in views {
             choice(ui, *view);
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            // Placé à droite, mais après le gain au clavier comme à l'écran.
-            let width = ui.available_width();
-            ui.allocate_ui_with_layout(
-                vec2(width, HEADER),
-                Layout::left_to_right(Align::Center),
-                |ui| {
-                    ui.add_space((width - 336.0).max(0.0));
-                    ui.spacing_mut().slider_width = 150.0;
-                    control(ui, cx.setter, "Gain", &cx.params.gain);
-                    choice(ui, *settings);
-                },
-            );
+        at_right(ui, |ui| {
+            ui.spacing_mut().slider_width = 150.0;
+            control(ui, cx.setter, "Gain", &cx.params.gain);
+            choice(ui, *settings);
         });
     });
 }
 
-/// Suivi du redimensionnement : zoom de l'image précédente et instant de la dernière demande.
+/// Suivi du redimensionnement.
 #[derive(Default)]
 struct Resize {
+    /// Zoom de l'image précédente.
     zoom: Option<f32>,
+    /// Instant de la dernière demande.
     asked: Option<f64>,
+    /// Zoom du projet, à redemander à l'ouverture. L'échelle de l'écran n'y entre pas : la fenêtre garde sa taille
+    /// apparente sur un autre écran.
+    /// shortcut: la taille de l'écran est inconnue ici ; la borner si une fenêtre dépasse d'un écran plus petit.
+    restore: Option<f32>,
+    /// Dernier zoom accepté par l'hôte.
+    settled: Option<f32>,
+    /// Zoom à garder dans le projet : changé depuis l'ouverture, et accepté.
+    chosen: Option<f32>,
 }
 
 /// Coin de redimensionnement. La fenêtre garde ses proportions : tout son contenu grandit avec elle.
@@ -272,6 +306,7 @@ fn resize_corner(ui: &mut Ui, last: &mut Resize) {
     let zoom = ui.ctx().zoom_factor();
     let now = ui.input(|i| i.time);
     let mut wanted = zoom;
+    let mut restored = false;
     // egui ne convertit pas la position de la souris au nouveau zoom : elle date de l'image précédente.
     let moved = ui.input(|i| {
         i.events.iter().rev().find_map(|event| match event {
@@ -300,10 +335,17 @@ fn resize_corner(ui: &mut Ui, last: &mut Resize) {
     } else if last.zoom.is_none() {
         // À la première image, egui remplace la taille de la fenêtre par 10 000 points si un zoom était gardé.
         ui.ctx().request_repaint();
+    } else if let Some(saved) = last.restore.take() {
+        (wanted, restored) = (saved, true);
+        last.asked = Some(now);
+        ui.ctx().request_repaint();
     } else if !response.dragged() && last.asked.is_none_or(|t| now - t >= RESIZE_DELAY) {
         // L'hôte a choisi une autre taille, ou refusé celle demandée : le contenu suit la fenêtre.
         let window = ui.ctx().content_rect();
         wanted = zoom * (window.width() / WIDTH).min(window.height() / HEIGHT);
+        if (wanted - zoom).abs() <= 0.001 && last.settled != Some(zoom) {
+            last.chosen = last.settled.replace(zoom).map(|_| zoom);
+        }
     } else {
         ui.ctx()
             .request_repaint_after(Duration::from_secs_f64(RESIZE_DELAY));
@@ -311,11 +353,14 @@ fn resize_corner(ui: &mut Ui, last: &mut Resize) {
     // Le zoom d'egui s'ajoute à l'échelle de l'écran.
     let scale = ui.ctx().native_pixels_per_point().unwrap_or(1.0);
     let wanted = wanted.clamp(ZOOM.0 / scale, ZOOM.1 / scale);
-    if (wanted - zoom).abs() > 0.001 {
+    let changed = (wanted - zoom).abs() > 0.001;
+    if changed {
         // Appliqué à l'image suivante.
         ui.ctx().set_zoom_factor(wanted);
     }
-    if last.zoom.replace(zoom).is_some_and(|z| z != zoom) {
+    // Le bon zoom ne garantit pas la bonne taille à l'ouverture : elle dépend de l'échelle de l'écran.
+    let reopened = restored && !changed;
+    if last.zoom.replace(zoom).is_some_and(|z| z != zoom) || reopened {
         // Sans cette taille, egui-baseview agrandit la fenêtre actuelle au lieu de viser 1280 × 820.
         let size = ViewportCommand::InnerSize(vec2(WIDTH, HEIGHT));
         ui.ctx().send_viewport_cmd(size);
@@ -500,6 +545,97 @@ mod tests {
         }
     }
 
+    /// Ouvre la fenêtre, puis rend le zoom et ce que le projet doit garder. `host` décide des pixels réels selon ceux
+    /// demandés.
+    fn open(
+        restore: Option<f32>,
+        scale: f32,
+        host: impl Fn(egui::Vec2) -> egui::Vec2,
+    ) -> (f32, Resize, Rect) {
+        let ctx = egui::Context::default();
+        let mut last = Resize {
+            restore,
+            ..Resize::default()
+        };
+        let mut pixels = vec2(WIDTH, HEIGHT);
+        let mut content = Rect::NOTHING;
+        for time in 0..20 {
+            let mut input = RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    Pos2::ZERO,
+                    pixels / (scale * ctx.zoom_factor()),
+                )),
+                time: Some(0.1 * f64::from(time)),
+                ..Default::default()
+            };
+            let viewport = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            viewport.native_pixels_per_point = Some(scale);
+            let mut output = ctx.run_ui(input, |ui| {
+                resize_corner(ui, &mut last);
+                content = ui.ctx().content_rect();
+            });
+            output.textures_delta.clear();
+            let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
+            for command in commands {
+                if let ViewportCommand::InnerSize(size) = command {
+                    pixels = host(*size * scale * ctx.zoom_factor());
+                }
+            }
+        }
+        (ctx.zoom_factor(), last, content)
+    }
+
+    #[test]
+    fn un_projet_retrouve_sa_taille_sur_tout_ecran_sans_etre_coupe() {
+        for scale in [1.0, 115.0 / 96.0, 1.5, 2.0, 3.0] {
+            for saved in [0.5, 0.8, 1.3, 2.0, f32::INFINITY, -1.0] {
+                let (zoom, last, content) = open(Some(saved), scale, |asked| asked);
+                let expected = saved.clamp(ZOOM.0 / scale, ZOOM.1 / scale);
+                let name = format!("{saved} à l'échelle {scale}");
+                assert!((zoom - expected).abs() < 0.002, "{name} : {zoom}");
+                assert!((content.width() - WIDTH).abs() < 3.0, "{name} : {content}");
+                assert!(
+                    (content.height() - HEIGHT).abs() < 3.0,
+                    "{name} : {content}"
+                );
+                assert_eq!(last.chosen, None, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn une_taille_refusee_par_l_hote_ne_remplace_pas_celle_du_projet() {
+        let (zoom, last, content) = open(Some(1.5), 1.0, |_| vec2(WIDTH, HEIGHT));
+        assert!((zoom - 1.0).abs() < 0.002, "{zoom}");
+        assert!((content.width() - WIDTH).abs() < 3.0, "{content}");
+        assert_eq!(last.chosen, None);
+    }
+
+    #[test]
+    fn une_taille_changee_apres_l_ouverture_est_gardee() {
+        let ctx = egui::Context::default();
+        let mut last = Resize::default();
+        let mut pixels = vec2(WIDTH, HEIGHT);
+        for time in 0..12 {
+            if time == 6 {
+                assert_eq!(
+                    last.chosen, None,
+                    "la taille d'ouverture n'est pas un choix"
+                );
+                pixels *= 1.25;
+            }
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, pixels / ctx.zoom_factor())),
+                time: Some(f64::from(time)),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| resize_corner(ui, &mut last));
+            output.textures_delta.clear();
+        }
+        let chosen = last.chosen.unwrap();
+        assert!((chosen - 1.25).abs() < 0.002, "{chosen}");
+    }
+
     #[test]
     fn le_coin_suit_la_souris_meme_si_l_hote_tarde() {
         let ctx = egui::Context::default();
@@ -560,6 +696,7 @@ mod tests {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(WIDTH, 4.0 * HEIGHT));
         for (view, name) in VIEWS {
             let ctx = egui::Context::default();
+            dress(&ctx);
             let mut state = State::new(Browser::new(None));
             state.view = view;
             state.message = knob::FULL.into();
@@ -595,6 +732,42 @@ mod tests {
         }
     }
 
+    #[test]
+    fn des_pointes_signalent_les_filtres_caches() {
+        let context = GuiContext::new(Arc::new(Host::default()));
+        let p = SynthParams::default();
+        // Traits en pointe, hauts de 10, dans la ligne des numéros de filtre.
+        let tips = |count: usize| {
+            for f in 1..count {
+                voix::add_filter(&p, &context.param_setter(), f);
+            }
+            let ctx = egui::Context::default();
+            dress(&ctx);
+            let mut state = State::new(Browser::new(None));
+            let mut shapes = Vec::new();
+            for _ in 0..3 {
+                let input = RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, HEIGHT))),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| draw(ui, &p, &context, &mut state));
+                output.textures_delta.clear();
+                shapes = output.shapes;
+            }
+            let row = Rect::from_min_max(pos2(1000.0, HEADER), pos2(WIDTH, HEADER + 44.0));
+            let tip = |s: &&egui::epaint::ClippedShape| match &s.shape {
+                egui::Shape::Path(path) => {
+                    path.points.len() == 3 && path.points.iter().all(|p| row.contains(*p))
+                }
+                _ => false,
+            };
+            shapes.iter().filter(tip).count()
+        };
+        assert_eq!(tips(3), 0);
+        // Le premier filtre est affiché : les autres sont à droite.
+        assert_eq!(tips(FILTERS), 1);
+    }
+
     /// Couleur unie dessinée en dernier sous le point `at`, avant la forme `before`.
     fn ground(shapes: &[egui::epaint::ClippedShape], before: usize, at: Pos2) -> egui::Color32 {
         let filled = shapes[..before].iter().rev().find_map(|s| match &s.shape {
@@ -628,6 +801,7 @@ mod tests {
         for (view, view_name, open) in views.into_iter().chain([browser]) {
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
+            dress(&ctx);
             let mut state = State::new(Browser::new(None));
             state.view = view;
             state.browser.open = open;
