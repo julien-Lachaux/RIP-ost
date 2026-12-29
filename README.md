@@ -2,7 +2,7 @@
 
 Synthétiseur wavetable polyphonique pour Linux, en VST3 et CLAP. Il vise [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
-État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), 54 tables d'ondes sous CC0 en deux banques, l'import de wavetables WAV, unisson jusqu'à 8 voix, sub et bruit, un filtre par voix (passe-bas, passe-bande, passe-haut) avec sa propre enveloppe, une enveloppe de volume, le pitch bend, la pédale de maintien, un mode mono, le glissando, une matrice de modulation, huit chaînes d'effets en parallèle (distorsion, chorus, delay, réverbération, égaliseur, compresseur, jusqu'à 8 de chaque, dans l'ordre voulu) et une fenêtre de réglages simple. Les chaînes sont vides par défaut et ne sont pas encore dans la fenêtre : dans Lemon Studio, le menu « Browse parameters » du canal donne à chaque effet sa chaîne et sa position, 0 pour un effet absent. La suite est dans [ROADMAP.md](ROADMAP.md).
+État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), une déformation par oscillateur (sync, bend, FM par l'autre oscillateur), 54 tables d'ondes sous CC0 en deux banques, l'import de wavetables WAV, unisson jusqu'à 8 voix, sub et bruit, un filtre par voix (passe-bas, passe-bande, passe-haut) avec sa propre enveloppe, une enveloppe de volume, le pitch bend, la pédale de maintien, un mode mono, le glissando, une matrice de modulation, huit chaînes d'effets en parallèle (distorsion, chorus, delay, réverbération, égaliseur, compresseur, jusqu'à 8 de chaque, dans l'ordre voulu) et une fenêtre de réglages simple. Les chaînes sont vides par défaut et ne sont pas encore dans la fenêtre : dans Lemon Studio, le menu « Browse parameters » du canal donne à chaque effet sa chaîne et sa position, 0 pour un effet absent. La suite est dans [ROADMAP.md](ROADMAP.md).
 
 ## Compiler et installer
 
@@ -77,6 +77,7 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/wav.rs` | Lecture et contrôle des fichiers WAV, sans dépendance |
 | `src/banks.rs` | Banques de tables livrées avec le plugin, lues dans `wavetables/` |
 | `src/wavetables.rs` | Dossier de l'utilisateur, préparation des tables, passage au thread audio |
+| `src/warp.rs` | Déformation des oscillateurs : sync, bend, FM |
 | `src/params.rs` | Paramètres vus par l'hôte |
 | `src/effects.rs` | Chaîne d'effets, sans dépendance au framework |
 | `src/effects_params.rs` | Paramètres des effets |
