@@ -267,7 +267,7 @@ mod tests {
         assert_eq!(crate::params::hertz()(0.5), "0.50 Hz", "vitesse du chorus");
         assert_eq!(hz(999.9), "1,00 kHz");
         assert_eq!(hz(12_340.0), "12,34 kHz");
-        assert_eq!(text(&p.gain, p.gain.default_normalized_value()), "−12,0 dB");
+        assert_eq!(text(&p.gain, p.gain.default_normalized_value()), "−14,0 dB");
         assert_eq!(text(&p.gain, 0.0), "−∞ dB");
         for (typed, hz) in [
             ("1,5k", 1500.0),

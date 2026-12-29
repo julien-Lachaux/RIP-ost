@@ -7,6 +7,12 @@
   "chain_1": {
    "i32": 1
   },
+  "chain_present_1": {
+   "bool": true
+  },
+  "chain_present_2": {
+   "bool": true
+  },
   "chain_volume_1": {
    "f32": 1.0
   },

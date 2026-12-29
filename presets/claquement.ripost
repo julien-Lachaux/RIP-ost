@@ -4,6 +4,9 @@
   "attack": {
    "f32": 0.001
   },
+  "chain_present_1": {
+   "bool": true
+  },
   "decay": {
    "f32": 0.1
   },

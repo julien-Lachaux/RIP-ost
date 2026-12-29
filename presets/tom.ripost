@@ -10,6 +10,9 @@
   "chain_2": {
    "i32": 1
   },
+  "chain_present_1": {
+   "bool": true
+  },
   "comp_attack_1": {
    "f32": 0.006
   },
