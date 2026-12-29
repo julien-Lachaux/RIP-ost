@@ -23,7 +23,7 @@ Depuis l'archive `rip-ost-…-linux-x86_64.tar.gz`, vérifie-la avec `sha256sum 
 
 Le menu « Wavetable » de chaque oscillateur propose la table intégrée, tes fichiers, puis deux banques livrées avec le plugin : Adventure Kid (34 tables) et WaveEdit (20 tables). Sources et licences : [wavetables/README.md](wavetables/README.md).
 
-Pour ajouter les tiennes, dépose tes fichiers WAV dans `~/.local/share/rip-ost/wavetables` (ou `$XDG_DATA_HOME/rip-ost/wavetables`), sous-dossiers compris, puis choisis-les dans le même menu.
+Pour ajouter les tiennes, clique sur « Importer un WAV » dans la vue « Tables » : le fichier est copié dans ton dossier et chargé dans l'oscillateur choisi. Tu peux aussi déposer tes fichiers WAV dans `~/.local/share/rip-ost/wavetables` (ou `$XDG_DATA_HOME/rip-ost/wavetables`), sous-dossiers compris, puis les choisir dans le même menu.
 
 - Trames de 2048 échantillons bout à bout, comme dans Serum, 256 au plus.
 - PCM 16, 24 ou 32 bits, ou flottant 32 bits. D'un fichier stéréo, seul le canal gauche est lu.
@@ -42,7 +42,7 @@ La vue « Tables » montre les banques à gauche et l'éditeur à droite, pour l
 - Chaque table garde 50 annulations.
 - « Enregistrer » écrit un WAV flottant 32 bits dans le dossier ci-dessus et le choisit pour l'oscillateur. Un autre fichier du même nom n'est remplacé qu'après confirmation.
 
-Les retouches s'entendent tout de suite, mais ni le projet ni les presets ne les gardent avant l'enregistrement : enregistre avant de fermer la fenêtre. Le moteur retire la composante continue et l'harmonique 1024 : l'onde affichée ensuite peut différer un peu du dessin. L'onde affichée ne tient pas compte des modulations ni de la déformation.
+Les retouches s'entendent tout de suite, mais ni le projet ni les presets ne les gardent avant l'enregistrement : la vue rappelle combien de tables ne sont pas enregistrées. Le moteur retire la composante continue et l'harmonique 1024 : l'onde affichée ensuite peut différer un peu du dessin. L'onde affichée ne tient pas compte des modulations ni de la déformation.
 
 ## Samples
 
