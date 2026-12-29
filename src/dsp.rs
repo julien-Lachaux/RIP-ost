@@ -1,7 +1,9 @@
-//! Moteur audio : wavetable, enveloppe, voix. Aucune dépendance au framework de plugin, aucune allocation après
-//! `Engine::new`.
+//! Moteur audio : wavetable et voix. Aucune allocation après `Engine::new`.
 
 use std::f32::consts::TAU;
+
+use crate::envelope::{Adsr, Envelope, Rates};
+use crate::modulation::{Modulator, VoiceMod};
 
 pub const MAX_VOICES: usize = 16;
 
@@ -9,8 +11,6 @@ const TABLE_LEN: usize = 2048;
 /// Le niveau `l` contient 2^l harmoniques, jusqu'à 1024.
 const MIP_LEVELS: usize = 11;
 const FRAMES: usize = 4;
-/// En dessous (-80 dB), une voix qui s'éteint est terminée.
-const SILENCE: f32 = 1e-4;
 
 /// Table d'ondes intégrée : sinus, triangle, dent de scie, carré. Chaque trame existe en versions limitées en bande
 /// pour éviter le repliement dans l'aigu.
@@ -101,20 +101,12 @@ pub struct OscMix {
     pub level: f32,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Stage {
-    Attack,
-    Decay,
-    Release,
-}
-
-/// Coefficients de l'enveloppe par échantillon.
-#[derive(Clone, Copy, Default)]
-struct Rates {
-    attack: f32,
-    decay: f32,
-    sustain: f32,
-    release: f32,
+/// Note d'une voix terminée, à signaler à l'hôte.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EndedNote {
+    pub key: u8,
+    pub channel: u8,
+    pub host_id: Option<i32>,
 }
 
 #[derive(Clone, Copy)]
@@ -126,8 +118,8 @@ struct Voice {
     phase: [f32; 2],
     inc: [f32; 2],
     mip: [usize; 2],
-    stage: Stage,
-    env: f32,
+    env: Envelope,
+    modulation: VoiceMod,
     /// Ordre d'arrivée, pour voler la plus ancienne.
     age: u64,
 }
@@ -135,33 +127,19 @@ struct Voice {
 impl Voice {
     fn tune(&mut self, semis: [f32; 2], sample_rate: f32) {
         for (o, semis) in semis.into_iter().enumerate() {
-            let hz = 440.0 * ((f32::from(self.key) - 69.0 + semis) / 12.0).exp2();
+            let hz = 440.0
+                * ((f32::from(self.key) - 69.0 + semis + self.modulation.semis(o)) / 12.0).exp2();
             self.inc[o] = hz / sample_rate;
             self.mip[o] = Wavetable::mip_level(self.inc[o]);
         }
     }
 
-    /// Avance l'enveloppe ; `false` quand la voix est terminée.
-    fn advance_env(&mut self, r: &Rates) -> bool {
-        match self.stage {
-            Stage::Attack => {
-                self.env += r.attack;
-                if self.env >= 1.0 {
-                    self.env = 1.0;
-                    self.stage = Stage::Decay;
-                }
-            }
-            Stage::Decay => {
-                self.env += (r.sustain - self.env) * r.decay;
-                // Maintien nul : sans cette fin, l'enveloppe descend jusqu'aux nombres dénormaux.
-                return self.env.max(r.sustain) > SILENCE;
-            }
-            Stage::Release => {
-                self.env -= self.env * r.release;
-                return self.env > SILENCE;
-            }
+    fn ended(&self) -> EndedNote {
+        EndedNote {
+            key: self.key,
+            channel: self.channel,
+            host_id: self.host_id,
         }
-        true
     }
 }
 
@@ -170,7 +148,11 @@ pub struct Engine {
     voices: [Option<Voice>; MAX_VOICES],
     sample_rate: f32,
     rates: Rates,
+    semis: [f32; 2],
     next_age: u64,
+    /// Rangées par emplacement de voix : à vider après chaque événement et chaque échantillon.
+    ended: [Option<EndedNote>; MAX_VOICES],
+    pub modulation: Modulator,
 }
 
 impl Engine {
@@ -180,16 +162,25 @@ impl Engine {
             voices: [None; MAX_VOICES],
             sample_rate: 44_100.0,
             rates: Rates::default(),
+            semis: [0.0; 2],
             next_age: 0,
+            ended: [None; MAX_VOICES],
+            modulation: Modulator::default(),
         }
     }
 
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         self.sample_rate = sample_rate;
+        self.modulation.set_sample_rate(sample_rate);
     }
 
     pub fn reset(&mut self) {
         self.voices = [None; MAX_VOICES];
+    }
+
+    /// Une note terminée depuis le dernier appel, `None` quand toutes ont été lues.
+    pub fn take_ended(&mut self) -> Option<EndedNote> {
+        self.ended.iter_mut().find_map(Option::take)
     }
 
     pub fn active_voices(&self) -> usize {
@@ -200,11 +191,10 @@ impl Engine {
         // shortcut: une voix volée est coupée net (clic possible), à remplacer par un fondu court au jalon 1.
         let slot = (0..MAX_VOICES)
             .min_by_key(|&i| {
-                self.voices[i].map_or((0, 0), |v| {
-                    (if v.stage == Stage::Release { 1 } else { 2 }, v.age)
-                })
+                self.voices[i].map_or((0, 0), |v| (if v.env.released() { 1 } else { 2 }, v.age))
             })
             .unwrap_or(0);
+        self.ended[slot] = self.voices[slot].map(|v| v.ended());
         self.voices[slot] = Some(Voice {
             key,
             channel,
@@ -213,8 +203,8 @@ impl Engine {
             phase: [0.0; 2],
             inc: [0.0; 2],
             mip: [0; 2],
-            stage: Stage::Attack,
-            env: 0.0,
+            env: Envelope::default(),
+            modulation: VoiceMod::default(),
             age: self.next_age,
         });
         self.next_age += 1;
@@ -224,54 +214,83 @@ impl Engine {
     pub fn note_off(&mut self, key: Option<u8>, channel: Option<u8>, host_id: Option<i32>) {
         for v in self.voices.iter_mut().flatten() {
             if matches(v, key, channel, host_id) {
-                v.stage = Stage::Release;
+                v.env.release();
+                v.modulation.release();
             }
         }
     }
 
     /// Coupe immédiatement.
     pub fn choke(&mut self, key: Option<u8>, channel: Option<u8>, host_id: Option<i32>) {
-        for slot in &mut self.voices {
-            if slot
-                .as_ref()
-                .is_some_and(|v| matches(v, key, channel, host_id))
-            {
-                *slot = None;
+        for (slot, ended) in self.voices.iter_mut().zip(&mut self.ended) {
+            if let Some(v) = slot.take_if(|v| matches(v, key, channel, host_id)) {
+                *ended = Some(v.ended());
+            }
+        }
+    }
+
+    /// Aftertouch polyphonique, de 0 à 1.
+    pub fn pressure(
+        &mut self,
+        key: Option<u8>,
+        channel: Option<u8>,
+        host_id: Option<i32>,
+        pressure: f32,
+    ) {
+        for v in self.voices.iter_mut().flatten() {
+            if matches(v, key, channel, host_id) {
+                v.modulation.pressure = pressure;
+            }
+        }
+    }
+
+    /// Modulation d'un réglage par l'hôte pour une seule note, voir `HostTarget`.
+    pub fn host_modulation(&mut self, host_id: i32, target: u32, offset: f32) {
+        for v in self.voices.iter_mut().flatten() {
+            if v.host_id == Some(host_id) {
+                v.modulation.set_host_offset(target, offset);
             }
         }
     }
 
     /// À appeler avant de rendre un segment, donc après chaque événement.
     pub fn prepare(&mut self, p: &Patch) {
-        // En décroissance exponentielle, la durée affichée correspond à environ -43 dB.
-        let decay_rate = |seconds: f32| 1.0 - (-5.0 / (seconds * self.sample_rate)).exp();
-        self.rates = Rates {
-            attack: 1.0 / (p.attack * self.sample_rate),
-            decay: decay_rate(p.decay),
+        let adsr = Adsr {
+            attack: p.attack,
+            decay: p.decay,
             sustain: p.sustain,
-            release: decay_rate(p.release),
+            release: p.release,
         };
-        for v in self.voices.iter_mut().flatten() {
-            v.tune(p.semis, self.sample_rate);
-        }
+        self.rates = Rates::new(adsr, self.sample_rate);
+        self.semis = p.semis;
     }
 
     /// Rend un échantillon mono.
     pub fn tick(&mut self, mix: [OscMix; 2]) -> f32 {
         let mut out = 0.0;
-        for slot in &mut self.voices {
+        let update = self.modulation.tick();
+        for (slot, ended) in self.voices.iter_mut().zip(&mut self.ended) {
             let Some(v) = slot else { continue };
+            if update || !v.modulation.started() {
+                self.modulation
+                    .update(&mut v.modulation, v.env.value(), v.velocity);
+                v.tune(self.semis, self.sample_rate);
+            }
+            v.modulation.advance();
             let mut sum = 0.0;
             for (o, m) in mix.iter().enumerate() {
                 // Au-dessus de Nyquist même la fondamentale se replierait.
                 if v.inc[o] < 0.5 {
-                    sum += m.level * self.table.sample(m.position, v.mip[o], v.phase[o]);
+                    let level = (m.level + v.modulation.level(o)).clamp(0.0, 1.0);
+                    let position = m.position + v.modulation.position(o);
+                    sum += level * self.table.sample(position, v.mip[o], v.phase[o]);
                     v.phase[o] = (v.phase[o] + v.inc[o]).fract();
                 }
             }
-            let alive = v.advance_env(&self.rates);
-            out += sum * v.env * v.velocity;
+            let alive = v.env.advance(&self.rates);
+            out += sum * v.env.value() * v.velocity;
             if !alive {
+                *ended = Some(v.ended());
                 *slot = None;
             }
         }
@@ -289,6 +308,8 @@ fn matches(v: &Voice, key: Option<u8>, channel: Option<u8>, host_id: Option<i32>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modulation::HostTarget;
+    use crate::modulation::params::ModParams;
 
     const SR: f32 = 48_000.0;
     const PATCH: Patch = Patch {
@@ -426,5 +447,45 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn la_hauteur_se_module_note_par_note() {
+        let mut e = engine();
+        e.note_on(69, 0, Some(1), 1.0);
+        e.note_on(57, 0, Some(2), 1.0);
+        // Un quart de la plage de 48 demi-tons : une octave, pour la première note seulement.
+        e.host_modulation(1, HostTarget::Semis(0).id(), 0.25);
+        e.modulation.prepare(&ModParams::default().patch());
+        let x = render(&mut e, &PATCH, SINE, SR as usize);
+        assert!(magnitude(&x, 880.0) > 0.98);
+        assert!(magnitude(&x, 220.0) > 0.98);
+        assert!(magnitude(&x, 440.0) < 0.01);
+    }
+
+    #[test]
+    fn chaque_voix_terminee_est_signalee_une_fois() {
+        let mut e = engine();
+        let ended = |e: &mut Engine| std::iter::from_fn(|| e.take_ended()).count();
+        for id in 0..=MAX_VOICES as i32 {
+            e.note_on(60, 0, Some(id), 1.0);
+        }
+        assert_eq!(
+            e.take_ended(),
+            Some(EndedNote {
+                key: 60,
+                channel: 0,
+                host_id: Some(0)
+            }),
+            "voix volée"
+        );
+        assert_eq!(ended(&mut e), 0);
+        e.choke(None, None, Some(1));
+        assert_eq!(ended(&mut e), 1, "voix coupée");
+        e.note_off(None, None, Some(2));
+        render(&mut e, &PATCH, SINE, SR as usize);
+        assert_eq!(ended(&mut e), 1, "voix éteinte");
+        e.choke(None, None, None);
+        assert_eq!(ended(&mut e), MAX_VOICES - 2);
     }
 }

@@ -2,14 +2,19 @@
 
 mod dsp;
 mod editor;
+mod envelope;
+mod modulation;
 mod params;
 
 use std::sync::Arc;
 
+use nice_plug::midi::{Channel, Key, VoiceID};
 use nice_plug::prelude::*;
 use nice_plug_egui::EguiEditor;
 
-use dsp::{Engine, OscMix, Patch};
+use dsp::{Engine, MAX_VOICES, OscMix, Patch};
+use modulation::params::mono_offset;
+use modulation::{HostTarget, ModPatch};
 use params::SynthParams;
 
 const BEND_RANGE_SEMIS: f32 = 2.0;
@@ -22,9 +27,12 @@ struct RipOst {
 
 impl Default for RipOst {
     fn default() -> Self {
+        let params = Arc::new(SynthParams::default());
+        let mut engine = Engine::new();
+        engine.modulation.drawings = params.modulation.drawings.clone();
         Self {
-            params: Arc::new(SynthParams::default()),
-            engine: Engine::new(),
+            params,
+            engine,
             bend_semis: 0.0,
         }
     }
@@ -41,6 +49,39 @@ impl RipOst {
             decay: p.decay.value(),
             sustain: p.sustain.value(),
             release: p.release.value(),
+        }
+    }
+
+    fn mod_patch(&self) -> ModPatch {
+        let mut patch = self.params.modulation.patch();
+        for (i, o) in self.params.osc.iter().enumerate() {
+            for (target, offset) in [
+                (HostTarget::Position(i), mono_offset(&o.position)),
+                (HostTarget::Level(i), mono_offset(&o.level)),
+                (HostTarget::Semis(i), mono_offset(&o.semis)),
+                (HostTarget::Fine(i), mono_offset(&o.fine)),
+            ] {
+                patch.host_mono[target.id() as usize] = offset;
+            }
+        }
+        patch
+    }
+
+    fn prepare(&mut self) {
+        self.engine.prepare(&self.patch());
+        self.engine.modulation.prepare(&self.mod_patch());
+    }
+
+    /// Signale à l'hôte les voix terminées : il en a besoin pour la modulation par note.
+    fn report_ended(&mut self, timing: u32, context: &mut impl ProcessContext<Self>) {
+        while let Some(note) = self.engine.take_ended() {
+            // Tampon de l'hôte plein ou absent : rien à faire ici, le son n'en dépend pas.
+            let _ = context.try_send_event(NoteEvent::VoiceTerminated {
+                timing,
+                voice_id: note.host_id.map_or(VoiceID::Wildcard, VoiceID::ID),
+                channel: Channel::Number(note.channel),
+                key: Key::Number(note.key),
+            });
         }
     }
 
@@ -74,13 +115,39 @@ impl RipOst {
             } => self
                 .engine
                 .choke(key.number(), channel.number(), voice_id.id()),
+            NoteEvent::PolyPressure {
+                voice_id,
+                channel,
+                key,
+                pressure,
+                ..
+            } => {
+                self.engine
+                    .pressure(key.number(), channel.number(), voice_id.id(), pressure);
+            }
+            NoteEvent::MidiChannelPressure { pressure, .. } => {
+                self.engine.modulation.pressure = pressure;
+            }
+            NoteEvent::MidiCC {
+                cc: control_change::MODULATION_MSB,
+                value,
+                ..
+            } => self.engine.modulation.wheel = value,
+            NoteEvent::PolyModulation {
+                voice_id,
+                poly_modulation_id,
+                normalized_offset,
+                ..
+            } => self
+                .engine
+                .host_modulation(voice_id, poly_modulation_id, normalized_offset),
             NoteEvent::MidiPitchBend { value, .. } => {
                 self.bend_semis = (value * 2.0 - 1.0) * BEND_RANGE_SEMIS;
             }
             NoteEvent::MidiCC {
                 cc: control_change::ALL_SOUND_OFF,
                 ..
-            } => self.engine.reset(),
+            } => self.engine.choke(None, None, None),
             NoteEvent::MidiCC {
                 cc: control_change::ALL_NOTES_OFF,
                 ..
@@ -130,6 +197,8 @@ impl Plugin for RipOst {
     fn reset(&mut self) {
         self.engine.reset();
         self.bend_semis = 0.0;
+        self.engine.modulation.wheel = 0.0;
+        self.engine.modulation.pressure = 0.0;
     }
 
     fn process(
@@ -138,23 +207,28 @@ impl Plugin for RipOst {
         _aux: &mut AuxiliaryBuffers,
         context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
+        let transport = context.transport();
+        let beats = transport.playing.then(|| transport.pos_beats()).flatten();
+        self.engine.modulation.set_transport(transport.tempo, beats);
         let mut next = context.next_event();
-        self.engine.prepare(&self.patch());
+        self.prepare();
         for (i, frame) in buffer.iter_samples().enumerate() {
             let mut changed = false;
             while let Some(event) = next.filter(|e| e.timing() as usize <= i) {
                 self.handle(event);
+                self.report_ended(i as u32, context);
                 next = context.next_event();
                 changed = true;
             }
             if changed {
-                self.engine.prepare(&self.patch());
+                self.prepare();
             }
             let mix = [0, 1].map(|o| OscMix {
                 position: self.params.osc[o].position.smoothed.next(),
                 level: self.params.osc[o].level.smoothed.next(),
             });
             let out = self.engine.tick(mix) * self.params.gain.smoothed.next();
+            self.report_ended(i as u32, context);
             for sample in frame {
                 *sample = out;
             }
@@ -178,6 +252,10 @@ impl ClapPlugin for RipOst {
         ClapFeature::Synthesizer,
         ClapFeature::Stereo,
     ];
+    const CLAP_POLY_MODULATION_CONFIG: Option<PolyModulationConfig> = Some(PolyModulationConfig {
+        max_voice_capacity: MAX_VOICES as u32,
+        supports_overlapping_voices: true,
+    });
 }
 
 impl Vst3Plugin for RipOst {
