@@ -2,7 +2,7 @@
 
 Synthétiseur wavetable polyphonique pour Linux, en VST3 et CLAP. Il vise [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
-État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), l'import de wavetables WAV, une enveloppe ADSR, le pitch bend et une fenêtre de réglages simple. La suite est dans [ROADMAP.md](ROADMAP.md).
+État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), l'import de wavetables WAV, unisson jusqu'à 8 voix, sub et bruit, un filtre par voix (passe-bas, passe-bande, passe-haut) avec sa propre enveloppe, une enveloppe de volume, le pitch bend, la pédale de maintien, un mode mono, le glissando, six effets (distorsion, chorus, delay, réverbération, égaliseur, compresseur) et une fenêtre de réglages simple. Les effets sont coupés par défaut et ne sont pas encore dans la fenêtre : ils se règlent depuis l'hôte, dans Lemon Studio par le menu « Browse parameters » du canal. La suite est dans [ROADMAP.md](ROADMAP.md).
 
 ## Compiler et installer
 
@@ -27,6 +27,12 @@ Dépose tes fichiers WAV dans `~/.local/share/rip-ost/wavetables` (ou `$XDG_DATA
 
 Le projet enregistre le nom du fichier, pas son contenu : pour ouvrir le projet ailleurs, copie aussi la wavetable. Changer de wavetable ne signale pas à l'hôte que le projet est modifié (limite de nice-plug) : pense à enregistrer.
 
+## Jeu
+
+- Mono : la dernière touche enfoncée sonne. En jeu lié, la hauteur change sans relancer les enveloppes ; au relâchement, la touche encore enfoncée la plus récente reprend.
+- Glissando : il part de la note précédente, en mono comme en poly. À 0, il est coupé.
+- Le filtre est désactivé par défaut.
+
 ## Interface
 
 Chaque réglage a un curseur et un champ de saisie. Au clavier : Tab pour changer de réglage, flèches gauche et droite pour bouger le curseur, ou saisie d'une valeur puis Entrée.
@@ -44,16 +50,24 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
-Les plugins compilés se valident avec [clap-validator](https://github.com/free-audio/clap-validator) et [pluginval](https://github.com/Tracktion/pluginval).
+La CI valide aussi les plugins compilés avec [clap-validator](https://github.com/free-audio/clap-validator) et [pluginval](https://github.com/Tracktion/pluginval).
+
+## Branches
+
+Le développement se fait sur `develop` : chaque branche en part et y revient par une pull request. `main` ne reçoit que les releases.
 
 ## Code
 
 | Fichier | Rôle |
 |---|---|
-| `src/dsp.rs` | Moteur audio (wavetable, enveloppe, voix), sans dépendance au framework |
+| `src/dsp.rs` | Moteur audio (wavetable, voix, jeu des notes), sans dépendance directe au framework |
+| `src/envelope.rs` | Enveloppe ADSR |
+| `src/filter.rs` | Filtre d'état variable stéréo |
 | `src/wav.rs` | Lecture et contrôle des fichiers WAV, sans dépendance |
 | `src/wavetables.rs` | Dossier de l'utilisateur, préparation des tables, passage au thread audio |
 | `src/params.rs` | Paramètres vus par l'hôte |
+| `src/effects.rs` | Chaîne d'effets, sans dépendance au framework |
+| `src/effects_params.rs` | Paramètres des effets |
 | `src/editor.rs` | Fenêtre de réglages (egui) |
 | `src/lib.rs` | Lien entre l'hôte et le moteur, export CLAP et VST3 |
 | `xtask/` | Commande `cargo xtask bundle` |

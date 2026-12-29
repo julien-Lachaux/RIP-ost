@@ -7,16 +7,17 @@ Chaque jalon donne un plugin jouable dans Lemon Studio. Vital sert de référenc
 - [x] Projet Rust avec nice-plug, export VST3 et CLAP
 - [x] Deux oscillateurs wavetable limités en bande, 16 voix, ADSR, pitch bend
 - [x] Tests unitaires du moteur
-- [ ] CI : tests, clippy, clap-validator et pluginval
+- [x] CI : tests, clippy, clap-validator et pluginval
 - [ ] Essai à l'oreille dans Lemon Studio sur la machine de Julien
 
 ## Jalon 1 : un son utilisable
 
-- [ ] Filtre par voix (passe-bas, passe-bande, passe-haut) avec résonance et sa propre enveloppe
-- [ ] Unisson par oscillateur : nombre de voix, désaccord, largeur stéréo
-- [ ] Panoramique, phase de départ, sub et bruit
-- [ ] Fondu court quand une voix est volée, pour supprimer le clic
-- [ ] Pédale de maintien, mode mono et glissando
+- [x] Filtre par voix (passe-bas, passe-bande, passe-haut) avec résonance et sa propre enveloppe
+- [x] Unisson par oscillateur : nombre de voix, désaccord, largeur stéréo
+- [x] Panoramique, phase de départ, sub et bruit
+- [x] Fondu court quand une voix est volée, pour supprimer le clic
+- [x] Pédale de maintien, mode mono et glissando
+- [ ] Essai à l'oreille d'une basse, d'un lead et d'une nappe dans Lemon Studio
 
 Terminé quand une basse, un lead et une nappe se jouent sans clic ni repliement audible.
 
@@ -48,7 +49,9 @@ Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taill
 
 ## Jalon 5 : effets et version 1.0
 
-- [ ] Distorsion, chorus, delay, réverbération, égaliseur, compresseur
+- [x] Distorsion, chorus, delay, réverbération, égaliseur, compresseur
+- [ ] Réglages des effets dans la fenêtre du plugin
+- [ ] Delay synchronisé au tempo
 - [ ] Mesure du coût processeur à 16 voix avec unisson, SIMD si la mesure le justifie
 - [ ] Archive Linux publiée avec ses sommes de contrôle, `cargo audit` en CI
 
