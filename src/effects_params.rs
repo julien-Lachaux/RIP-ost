@@ -6,14 +6,14 @@ use std::sync::Arc;
 use nice_plug::prelude::*;
 
 use crate::effects::{
-    COPIES, ChorusSettings, CompSettings, DelaySettings, DistortionSettings, EqSettings, Kind,
-    MAX_DELAY, ReverbSettings, SLOTS, Settings,
+    CHAINS, COPIES, ChorusSettings, CompSettings, DelaySettings, DistortionSettings, EqSettings,
+    Kind, MAX_DELAY, ReverbSettings, SLOTS, Settings,
 };
 use crate::params::{percent, seconds};
 
 /// `COPIES` exemplaires de chaque effet, tous absents au départ.
 ///
-/// `position` donne la place dans la chaîne : 0 pour un effet absent, sinon l'ordre croissant, trous permis. Ajouter un
+/// Les chaînes se partagent ces exemplaires : `chain` donne celle de l'effet, `position` sa place dedans : 0 pour un effet absent, sinon l'ordre croissant, trous permis. Ajouter un
 /// effet revient à donner à un exemplaire libre une place après les autres, le retirer à la remettre à 0. Comme ses
 /// réglages ne changent pas de paramètre, son automation le suit quand on le déplace.
 #[derive(Params)]
@@ -36,6 +36,8 @@ pub struct EffectsParams {
 pub struct DistortionParams {
     #[id = "dist_position"]
     pub position: IntParam,
+    #[id = "dist_chain"]
+    pub chain: IntParam,
     #[id = "dist_on"]
     pub on: BoolParam,
     #[id = "dist_drive"]
@@ -48,6 +50,8 @@ pub struct DistortionParams {
 pub struct ChorusParams {
     #[id = "chorus_position"]
     pub position: IntParam,
+    #[id = "chorus_chain"]
+    pub chain: IntParam,
     #[id = "chorus_on"]
     pub on: BoolParam,
     #[id = "chorus_rate"]
@@ -62,6 +66,8 @@ pub struct ChorusParams {
 pub struct DelayParams {
     #[id = "delay_position"]
     pub position: IntParam,
+    #[id = "delay_chain"]
+    pub chain: IntParam,
     #[id = "delay_on"]
     pub on: BoolParam,
     #[id = "delay_time"]
@@ -76,6 +82,8 @@ pub struct DelayParams {
 pub struct ReverbParams {
     #[id = "reverb_position"]
     pub position: IntParam,
+    #[id = "reverb_chain"]
+    pub chain: IntParam,
     #[id = "reverb_on"]
     pub on: BoolParam,
     #[id = "reverb_decay"]
@@ -90,6 +98,8 @@ pub struct ReverbParams {
 pub struct EqParams {
     #[id = "eq_position"]
     pub position: IntParam,
+    #[id = "eq_chain"]
+    pub chain: IntParam,
     #[id = "eq_on"]
     pub on: BoolParam,
     #[id = "eq_low"]
@@ -106,6 +116,8 @@ pub struct EqParams {
 pub struct CompParams {
     #[id = "comp_position"]
     pub position: IntParam,
+    #[id = "comp_chain"]
+    pub chain: IntParam,
     #[id = "comp_on"]
     pub on: BoolParam,
     #[id = "comp_threshold"]
@@ -123,21 +135,24 @@ pub struct CompParams {
 impl Default for EffectsParams {
     fn default() -> Self {
         Self {
-            distortion: copies("Distorsion", |name, position, on| DistortionParams {
+            distortion: copies("Distorsion", |name, position, chain, on| DistortionParams {
                 position,
+                chain,
                 on,
                 drive: decibels(format!("{name} Gain"), 12.0, 0.0, 36.0),
                 mix: percent(format!("{name} Dosage"), 1.0),
             }),
-            chorus: copies("Chorus", |name, position, on| ChorusParams {
+            chorus: copies("Chorus", |name, position, chain, on| ChorusParams {
                 position,
+                chain,
                 on,
                 rate: hertz(format!("{name} Vitesse"), 0.5, 0.05, 5.0),
                 depth: percent(format!("{name} Profondeur"), 0.5),
                 mix: percent(format!("{name} Dosage"), 0.5),
             }),
-            delay: copies("Delay", |name, position, on| DelayParams {
+            delay: copies("Delay", |name, position, chain, on| DelayParams {
                 position,
+                chain,
                 on,
                 time: seconds(&format!("{name} Durée"), 0.375, 0.001, MAX_DELAY),
                 feedback: FloatParam::new(
@@ -153,23 +168,28 @@ impl Default for EffectsParams {
                 .with_string_to_value(formatters::s2v_f32_percentage()),
                 mix: percent(format!("{name} Dosage"), 0.3),
             }),
-            reverb: copies("Réverbération", |name, position, on| ReverbParams {
-                position,
-                on,
-                decay: seconds(&format!("{name} Durée"), 2.0, 0.2, 20.0),
-                damping: percent(format!("{name} Amortissement"), 0.5),
-                mix: percent(format!("{name} Dosage"), 0.25),
+            reverb: copies("Réverbération", |name, position, chain, on| {
+                ReverbParams {
+                    position,
+                    chain,
+                    on,
+                    decay: seconds(&format!("{name} Durée"), 2.0, 0.2, 20.0),
+                    damping: percent(format!("{name} Amortissement"), 0.5),
+                    mix: percent(format!("{name} Dosage"), 0.25),
+                }
             }),
-            eq: copies("Égaliseur", |name, position, on| EqParams {
+            eq: copies("Égaliseur", |name, position, chain, on| EqParams {
                 position,
+                chain,
                 on,
                 low: decibels(format!("{name} Grave (200 Hz)"), 0.0, -18.0, 18.0),
                 freq: hertz(format!("{name} Fréquence médium"), 1000.0, 20.0, 18_000.0),
                 mid: decibels(format!("{name} Médium"), 0.0, -18.0, 18.0),
                 high: decibels(format!("{name} Aigu (5 kHz)"), 0.0, -18.0, 18.0),
             }),
-            comp: copies("Compresseur", |name, position, on| CompParams {
+            comp: copies("Compresseur", |name, position, chain, on| CompParams {
                 position,
+                chain,
                 on,
                 threshold: decibels(format!("{name} Seuil"), -18.0, -60.0, 0.0),
                 ratio: FloatParam::new(
@@ -192,7 +212,7 @@ impl Default for EffectsParams {
 }
 
 /// Construit les exemplaires d'un type, nommés « Delay 1 », « Delay 2 »…
-fn copies<T>(kind: &str, build: impl Fn(&str, IntParam, BoolParam) -> T) -> [T; COPIES] {
+fn copies<T>(kind: &str, build: impl Fn(&str, IntParam, IntParam, BoolParam) -> T) -> [T; COPIES] {
     from_fn(|n| {
         let name = format!("{kind} {}", n + 1);
         let position = IntParam::new(
@@ -212,35 +232,55 @@ fn copies<T>(kind: &str, build: impl Fn(&str, IntParam, BoolParam) -> T) -> [T; 
             text => text.parse().ok(),
         }))
         .non_automatable();
+        let chain = IntParam::new(
+            format!("{name} Chaîne"),
+            1,
+            IntRange::Linear {
+                min: 1,
+                max: CHAINS as i32,
+            },
+        )
+        .non_automatable();
         let on = BoolParam::new(format!("{name} Actif"), true);
-        build(&name, position, on)
+        build(&name, position, chain, on)
     })
 }
 
 impl EffectsParams {
     /// Le lissage est fait par les effets.
     pub fn settings(&self) -> Settings {
+        let mut chains = [0; SLOTS];
         let mut position = [0; SLOTS];
         let mut mix = [0.0; SLOTS];
-        let mut place = |kind: Kind, n: usize, p: &IntParam, on: &BoolParam, amount: f32| {
-            position[kind.slot(n)] = p.value() as u8;
-            mix[kind.slot(n)] = if on.value() { amount } else { 0.0 };
-        };
+        let mut place =
+            |kind: Kind, n: usize, p: &IntParam, chain: &IntParam, on: &BoolParam, amount: f32| {
+                position[kind.slot(n)] = p.value() as u8;
+                chains[kind.slot(n)] = chain.value() as u8 - 1;
+                mix[kind.slot(n)] = if on.value() { amount } else { 0.0 };
+            };
         for n in 0..COPIES {
             let p = &self.distortion[n];
-            place(Kind::Distortion, n, &p.position, &p.on, p.mix.value());
+            place(
+                Kind::Distortion,
+                n,
+                &p.position,
+                &p.chain,
+                &p.on,
+                p.mix.value(),
+            );
             let p = &self.chorus[n];
-            place(Kind::Chorus, n, &p.position, &p.on, p.mix.value());
+            place(Kind::Chorus, n, &p.position, &p.chain, &p.on, p.mix.value());
             let p = &self.delay[n];
-            place(Kind::Delay, n, &p.position, &p.on, p.mix.value());
+            place(Kind::Delay, n, &p.position, &p.chain, &p.on, p.mix.value());
             let p = &self.reverb[n];
-            place(Kind::Reverb, n, &p.position, &p.on, p.mix.value());
+            place(Kind::Reverb, n, &p.position, &p.chain, &p.on, p.mix.value());
             let p = &self.eq[n];
-            place(Kind::Equalizer, n, &p.position, &p.on, 1.0);
+            place(Kind::Equalizer, n, &p.position, &p.chain, &p.on, 1.0);
             let p = &self.comp[n];
-            place(Kind::Compressor, n, &p.position, &p.on, 1.0);
+            place(Kind::Compressor, n, &p.position, &p.chain, &p.on, 1.0);
         }
         Settings {
+            chain: chains,
             position,
             mix,
             distortion: from_fn(|n| DistortionSettings {
@@ -319,6 +359,7 @@ mod tests {
     fn la_chaine_est_vide_par_defaut() {
         let params = SynthParams::default().effects;
         assert_eq!(params.settings().position, [0; SLOTS]);
+        assert_eq!(params.settings().chain, [0; SLOTS]);
         let position = &params.delay[1].position;
         assert!(position.flags().contains(ParamFlags::NON_AUTOMATABLE));
         assert_eq!(position.to_string(), "Absent");

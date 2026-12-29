@@ -1,5 +1,5 @@
-//! Chaîne d'effets après le mélange des voix : distorsion, chorus, delay, réverbération, égaliseur, compresseur, dans
-//! un ordre libre et en plusieurs exemplaires. Aucune dépendance au framework de plugin, aucune allocation après
+//! Chaînes d'effets après le mélange des voix : distorsion, chorus, delay, réverbération, égaliseur, compresseur, dans
+//! un ordre libre et en plusieurs exemplaires. Les chaînes marchent en parallèle et leurs sorties s'ajoutent. Aucune dépendance au framework de plugin, aucune allocation après
 //! `Effects::new`.
 //!
 //! Écrit d'après des méthodes publiées : anticrénelage par primitive (Parker, Zavalishin, Le Bivic, 2016), réseau de
@@ -19,7 +19,9 @@ const HIGH_SHELF_HZ: f64 = 5000.0;
 
 /// Exemplaires de chaque type d'effet. Ce nombre fixe la liste des paramètres vus par l'hôte.
 pub const COPIES: usize = 8;
-/// Tous les exemplaires de tous les types.
+/// Chaînes en parallèle.
+pub const CHAINS: usize = 8;
+/// Tous les exemplaires de tous les types, partagés entre les chaînes.
 pub const SLOTS: usize = 6 * COPIES;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,10 +54,12 @@ impl Kind {
     }
 }
 
-/// Réglages de la chaîne.
+/// Réglages des chaînes.
 #[derive(Clone, Copy)]
 pub struct Settings {
-    /// Place dans la chaîne, de la plus petite à la plus grande ; 0 pour un effet absent. Les trous sont permis.
+    /// Chaîne de chaque effet, à partir de 0.
+    pub chain: [u8; SLOTS],
+    /// Place dans sa chaîne, de la plus petite à la plus grande ; 0 pour un effet absent. Les trous sont permis.
     pub position: [u8; SLOTS],
     /// Dosage. Un effet absent ou de dosage nul ne coûte rien.
     pub mix: [f32; SLOTS],
@@ -500,26 +504,33 @@ impl Effect for Compressor {
     }
 }
 
-/// Effets à parcourir, dans l'ordre.
+/// Un effet et la chaîne où il se trouve.
+#[derive(Clone, Copy, PartialEq)]
+struct Place {
+    slot: usize,
+    chain: usize,
+}
+
+/// Effets à parcourir, chaîne par chaîne et dans l'ordre.
 #[derive(Clone, Copy)]
 struct Order {
-    slots: [usize; SLOTS],
+    places: [Place; SLOTS],
     len: usize,
 }
 
 impl Order {
     const EMPTY: Self = Self {
-        slots: [0; SLOTS],
+        places: [Place { slot: 0, chain: 0 }; SLOTS],
         len: 0,
     };
 
-    fn push(&mut self, slot: usize) {
-        self.slots[self.len] = slot;
+    fn push(&mut self, place: Place) {
+        self.places[self.len] = place;
         self.len += 1;
     }
 
-    fn slots(&self) -> &[usize] {
-        &self.slots[..self.len]
+    fn places(&self) -> &[Place] {
+        &self.places[..self.len]
     }
 }
 
@@ -532,8 +543,8 @@ pub struct Effects {
     comp: [Compressor; COPIES],
     mix: [Smooth; SLOTS],
     clean: [bool; SLOTS],
-    /// Dernière place connue, gardée pendant le fondu d'un effet qu'on retire.
-    rank: [u8; SLOTS],
+    /// Dernières chaîne et position connues, gardées pendant le fondu d'un effet qu'on retire.
+    rank: [(u8, u8); SLOTS],
     order: Order,
     /// Ordre à prendre quand la sortie sera descendue à zéro.
     pending: Option<Order>,
@@ -595,7 +606,7 @@ impl Effects {
             }),
             mix: [Smooth::new(0.005, sr); SLOTS],
             clean: [true; SLOTS],
-            rank: [0; SLOTS],
+            rank: [(0, 0); SLOTS],
             order: Order::EMPTY,
             pending: None,
             cutting: false,
@@ -645,34 +656,36 @@ impl Effects {
         for slot in 0..SLOTS {
             let present = s.position[slot] > 0;
             if present {
-                self.rank[slot] = s.position[slot];
+                self.rank[slot] = (s.chain[slot], s.position[slot]);
             }
             let mix = &mut self.mix[slot];
             mix.set(if present { s.mix[slot].into() } else { 0.0 });
             if mix.target != 0.0 || mix.value != 0.0 {
-                wanted.push(slot);
+                let chain = usize::from(self.rank[slot].0).min(CHAINS - 1);
+                wanted.push(Place { slot, chain });
                 self.set(slot, s);
                 delays += usize::from(Kind::of(slot).0 == Kind::Delay);
             }
         }
         let rank = &self.rank;
-        wanted.slots[..wanted.len].sort_unstable_by_key(|&slot| (rank[slot], slot));
+        wanted.places[..wanted.len].sort_unstable_by_key(|p| (rank[p.slot], p.slot));
         // Les delays en série ajoutent leurs durées.
         self.hold = ((f64::from(MAX_DELAY) * delays as f64 + 0.1) * self.sample_rate) as usize;
 
-        // Un ajout ou un retrait passe par le fondu du dosage. Seul un échange entre effets audibles demande de baisser
-        // la sortie.
+        // Un ajout ou un retrait passe par le fondu du dosage. Seul un effet audible qui change de place ou de chaîne
+        // demande de baisser la sortie.
         let (now, next) = (self.order, wanted);
         let common = |a: &Order, b: &Order| {
             let mut kept = Order::EMPTY;
-            for &slot in a.slots() {
-                if self.mix[slot].value != 0.0 && b.slots().contains(&slot) {
-                    kept.push(slot);
+            for &place in a.places() {
+                let slot = place.slot;
+                if self.mix[slot].value != 0.0 && b.places().iter().any(|p| p.slot == slot) {
+                    kept.push(place);
                 }
             }
             kept
         };
-        if common(&now, &next).slots() == common(&next, &now).slots() {
+        if common(&now, &next).places() == common(&next, &now).places() {
             self.order = wanted;
             self.pending = None;
         } else {
@@ -721,22 +734,29 @@ impl Effects {
         }
     }
 
-    pub fn tick(&mut self, mut x: Stereo) -> Stereo {
+    /// Reçoit le son envoyé à chaque chaîne, rend leur somme. Une chaîne vide le laisse passer tel quel.
+    pub fn tick(&mut self, mut chains: [Stereo; CHAINS]) -> Stereo {
         // L'entrée compte aussi : un delay sans son direct la garde avant de sortir quoi que ce soit.
-        let entered = x[0].abs().max(x[1].abs());
+        let entered = chains
+            .iter()
+            .flatten()
+            .fold(0.0, |m: f32, s| m.max(s.abs()));
         for i in 0..self.order.len {
-            let slot = self.order.slots[i];
+            let Place { slot, chain } = self.order.places[i];
             let mix = self.mix[slot].next() as f32;
             if mix != 0.0 {
                 self.clean[slot] = false;
-                let wet = self.effect(slot).tick(x);
+                let x = &mut chains[chain];
+                let wet = self.effect(slot).tick(*x);
                 // Borné : huit égaliseurs à fond en série dépasseraient sinon la capacité d'un f32.
-                x = [0, 1].map(|c| (x[c] + (wet[c] - x[c]) * mix).clamp(-1e6, 1e6));
+                *x = [0, 1].map(|c| (x[c] + (wet[c] - x[c]) * mix).clamp(-1e6, 1e6));
             } else if !self.clean[slot] {
                 self.effect(slot).clear();
                 self.clean[slot] = true;
             }
         }
+
+        let x = [0, 1].map(|c| chains.iter().map(|x| x[c]).sum::<f32>());
 
         let step = 1.0 / (FADE_SECONDS * self.sample_rate as f32);
         if self.cutting || self.pending.is_some() {
@@ -779,6 +799,7 @@ mod tests {
     /// Chaîne dans l'ordre donné, dosages à fond.
     fn chain(effects: &[(Kind, usize)]) -> Settings {
         let mut s = Settings {
+            chain: [0; SLOTS],
             position: [0; SLOTS],
             mix: [1.0; SLOTS],
             distortion: [DistortionSettings { drive_db: 24.0 }; COPIES],
@@ -826,6 +847,13 @@ mod tests {
         fx
     }
 
+    /// Envoie le même son à gauche et à droite de la première chaîne.
+    fn first(s: f32) -> [Stereo; CHAINS] {
+        let mut chains = [[0.0; 2]; CHAINS];
+        chains[0] = [s; 2];
+        chains
+    }
+
     fn sine(hz: f32, samples: usize) -> Vec<f32> {
         (0..samples)
             .map(|i| (TAU * f64::from(hz) * i as f64 / f64::from(SR)).sin() as f32)
@@ -833,7 +861,7 @@ mod tests {
     }
 
     fn run(fx: &mut Effects, x: &[f32]) -> Vec<Stereo> {
-        x.iter().map(|&s| fx.tick([s; 2])).collect()
+        x.iter().map(|&s| fx.tick(first(s))).collect()
     }
 
     /// Comme l'hôte : les réglages sont relus à chaque bloc.
@@ -938,8 +966,8 @@ mod tests {
         let mut x = vec![0.0; 48_000];
         x[0] = 1.0;
         let y = run(&mut effects(&s), &x);
-        let first = y.iter().position(|s| s[0].abs() > 1e-3);
-        assert_eq!(first, Some(COPIES * 4800));
+        let heard = y.iter().position(|s| s[0].abs() > 1e-3);
+        assert_eq!(heard, Some(COPIES * 4800));
         assert!((y[COPIES * 4800][0] - 1.0).abs() < 1e-3);
     }
 
@@ -957,6 +985,40 @@ mod tests {
         let tanh_db = db(1f32.tanh());
         let expected = 10f32.powf((-20.0 + (tanh_db + 20.0) / 4.0) / 20.0);
         assert!((level(&[dist, comp]) - expected).abs() < 1e-3);
+    }
+
+    #[test]
+    fn les_chaines_sont_separees_puis_additionnees() {
+        // Chaîne 1 : distorsion. Chaîne 3 : delay. Chaîne 8 : vide.
+        let mut s = chain(&[(Kind::Distortion, 0), (Kind::Delay, 0)]);
+        s.distortion[0].drive_db = 0.0;
+        s.chain[Kind::Delay.slot(0)] = 2;
+        let mut fx = effects(&s);
+        let mut input = [[0.0; 2]; CHAINS];
+        (input[0], input[2], input[7]) = ([1.0; 2], [0.01; 2], [0.1, 0.2]);
+        let y = (0..4800).map(|_| fx.tick(input)).last().unwrap();
+        let dry = 1f32.tanh();
+        assert!((y[0] - dry - 0.1).abs() < 1e-5 && (y[1] - dry - 0.2).abs() < 1e-5);
+        let y = fx.tick(input);
+        assert!((y[0] - dry - 0.11).abs() < 1e-5, "le delay de la chaîne 3");
+    }
+
+    #[test]
+    fn changer_un_effet_de_chaine_ne_claque_pas() {
+        let mut s = chain(&[(Kind::Distortion, 0)]);
+        let mut fx = effects(&s);
+        let mut y = Vec::new();
+        for (i, x) in sine(50.0, 28_800).chunks(64).enumerate() {
+            s.chain[0] = u8::from((150..300).contains(&i));
+            fx.prepare(&s);
+            for x in x {
+                let mut input = first(0.05 * x);
+                input[1] = [0.05 * x; 2];
+                y.push(fx.tick(input));
+            }
+        }
+        let step = largest_step(&y);
+        assert!(step < 0.02, "saut de {step}");
     }
 
     #[test]
@@ -1058,12 +1120,12 @@ mod tests {
         }
         let mut fx = effects(&on);
         assert!(!fx.is_ringing());
-        fx.tick([1.0; 2]);
+        fx.tick(first(1.0));
         run(&mut fx, &vec![0.0; (3.9 * SR) as usize]);
         assert!(fx.is_ringing(), "le premier écho n'est pas encore sorti");
         run(&mut fx, &vec![0.0; (90.0 * SR) as usize]);
         assert!(!fx.is_ringing());
-        fx.tick([1.0; 2]);
+        fx.tick(first(1.0));
         fx.reset();
         assert!(!fx.is_ringing());
         assert_eq!(energy(&run(&mut fx, &vec![0.0; 5 * SR as usize])), 0.0);
@@ -1077,8 +1139,8 @@ mod tests {
         // Entre deux échos, pour ne mesurer que la coupure.
         let before = *run(&mut fx, &[0.5; 12_000]).last().unwrap();
         fx.cut();
-        let first = fx.tick([0.5; 2]);
-        assert!((first[0] - before[0]).abs() < 0.05, "clic");
+        let after = fx.tick(first(0.5));
+        assert!((after[0] - before[0]).abs() < 0.05, "clic");
         // Les voix finissent leur propre fondu pendant ce temps.
         run(&mut fx, &[0.5; 240]);
         run(&mut fx, &[0.0; 480]);
@@ -1119,6 +1181,7 @@ mod tests {
         // L'autre extrême, dans l'ordre inverse.
         let mut min = max;
         min.position.reverse();
+        min.chain = std::array::from_fn(|slot| (slot % CHAINS) as u8);
         for n in 0..COPIES {
             min.delay[n].seconds = 0.001;
             min.eq[n].mid_hz = 20.0;
@@ -1133,8 +1196,8 @@ mod tests {
                 for _ in 0..256 {
                     seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                     let x = seed as f32 / u32::MAX as f32 * 32.0 - 16.0;
-                    let y = fx.tick([x, -x]);
-                    assert!(y.iter().all(|s| s.abs() <= 1e6), "{sample_rate} : {y:?}");
+                    let y = fx.tick([[x, -x]; CHAINS]);
+                    assert!(y.iter().all(|s| s.abs() <= 1e7), "{sample_rate} : {y:?}");
                 }
             }
             // Le son redevient normal une fois la chaîne vidée.
@@ -1142,7 +1205,7 @@ mod tests {
                 fx.prepare(&chain(&[]));
                 run(&mut fx, &[0.25; 256]);
             }
-            assert_eq!(fx.tick([0.25; 2]), [0.25; 2]);
+            assert_eq!(fx.tick(first(0.25)), [0.25; 2]);
         }
     }
 }
