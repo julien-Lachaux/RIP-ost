@@ -244,7 +244,7 @@ mod tests {
         e.smooth();
         assert!(jump(e.frame()) < before / 4.0, "la couture est lissée");
 
-        e.draw((0.0, 0.2), (0.499, 0.2));
+        e.draw((0.0, 0.2), (0.4999, 0.2));
         e.draw((0.5, 0.6), (1.0, 0.6));
         e.normalize();
         assert!((e.frame()[0] + 1.0).abs() < 0.01 && (e.frame()[2047] - 1.0).abs() < 0.01);

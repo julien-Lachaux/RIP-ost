@@ -351,7 +351,7 @@ mod tests {
             osc.wavetable.load();
         }
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(WIDTH, HEIGHT));
-        let mut editor = WaveEditor::new(0, &p.osc[0].wavetable);
+        let mut editor = WaveEditor::new(0, &WavetableSlot::default());
         for pass in 0..6 {
             let input = RawInput {
                 screen_rect: Some(screen),

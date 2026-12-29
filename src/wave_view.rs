@@ -1,8 +1,8 @@
 //! Dessin de l'onde d'un oscillateur, et écran d'édition de sa wavetable.
 
 use egui::{
-    Button, CornerRadius, EventFilter, Key, Painter, Rect, Response, Sense, Slider, Stroke,
-    StrokeKind, TextEdit, Ui, WidgetInfo, WidgetType, pos2, vec2,
+    Button, CornerRadius, EventFilter, Key, Painter, Rect, Response, Role, Sense, Slider, Stroke,
+    StrokeKind, TextEdit, Ui, WidgetInfo, pos2, vec2,
 };
 
 use crate::dsp::{TABLE_LEN, Wavetable};
@@ -18,7 +18,7 @@ const KEY_STEP: f32 = 0.05;
 pub fn waveform(ui: &mut Ui, table: &Wavetable, position: f32) {
     let size = vec2(ui.available_width(), VIEW_HEIGHT);
     let (response, painter) = ui.allocate_painter(size, Sense::hover());
-    describe(&response, "Forme de l'onde");
+    describe(&response, Role::Image, "Forme de l'onde");
     background(ui, &painter, response.rect, false);
     let points = response.rect.width().max(1.0) as usize;
     let wave = (0..=points).map(|i| {
@@ -28,8 +28,8 @@ pub fn waveform(ui: &mut Ui, table: &Wavetable, position: f32) {
     curve(ui, &painter, response.rect, wave);
 }
 
-fn describe(response: &Response, label: &str) {
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, label));
+fn describe(response: &Response, role: Role, label: &str) {
+    response.widget_info(|| WidgetInfo::labeled(role, true, label));
 }
 
 fn background(ui: &Ui, painter: &Painter, rect: Rect, focused: bool) {
@@ -151,7 +151,7 @@ impl WaveEditor {
     fn canvas(&mut self, ui: &mut Ui) -> Response {
         let size = vec2(ui.available_width(), CANVAS_HEIGHT);
         let (response, painter) = ui.allocate_painter(size, Sense::click_and_drag());
-        describe(&response, "Dessin de la trame");
+        describe(&response, Role::Canvas, "Dessin de la trame");
         let rect = response.rect;
 
         let pointer = response
