@@ -65,8 +65,8 @@ Vue Tables :
 
 Vue Réglages :
 
-- [ ] 12 thèmes, contraste vérifié pour chacun
-- [ ] Thème gardé d'une session à l'autre, hors du projet et des presets
+- [x] 12 thèmes, contraste vérifié pour chacun
+- [x] Thème gardé d'une session à l'autre, hors du projet et des presets
 
 Vérification finale :
 

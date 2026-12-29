@@ -63,6 +63,8 @@ Chaque réglage a un curseur et un champ de saisie. Au clavier : Tab pour change
 
 Les oscillateurs ont des boutons rotatifs. À la souris : glisser vers le haut ou le bas (Maj pour affiner), double-cliquer pour la valeur par défaut, cliquer sur la valeur pour la saisir. Au clavier : flèches, Page préc. et Page suiv., Début, Fin, Suppr pour la valeur par défaut, Entrée pour saisir, Échap pour annuler. L'arc extérieur montre la somme des modulations.
 
+La vue « Réglages » propose douze thèmes, dont dix inspirés de thèmes FL Studio de la communauté, crédités sur leur carte. Le choix vaut pour toutes les fenêtres RIP-ost du même hôte et reste d'une session à l'autre. C'est une préférence, enregistrée dans `~/.config/rip-ost/theme` (ou `$XDG_CONFIG_HOME/rip-ost/theme`), jamais dans un preset ni dans le projet. Si ce fichier est absent ou abîmé, le thème sombre revient.
+
 Limites connues :
 
 - La fenêtre a une taille fixe.
