@@ -75,7 +75,7 @@ pub enum Source {
 /// À 100 %, une source parcourt toute la plage du réglage, ou celle que donne `Dest::range`.
 #[derive(Enum, Clone, Copy, Debug, PartialEq)]
 pub enum Dest {
-    // Les variantes d'un même réglage se suivent, dans l'ordre des sources de `dsp`.
+    // Les variantes d'un même réglage se suivent, dans l'ordre des sources ou des filtres de `dsp`.
     #[id = "osc1_position"]
     #[name = "Osc 1 Position"]
     Osc1Position,
@@ -121,53 +121,59 @@ pub enum Dest {
     #[id = "noise2_pitch"]
     #[name = "Bruit 2 Hauteur"]
     Noise2Pitch,
-    #[id = "osc1_cutoff"]
-    #[name = "Osc 1 Coupure"]
-    Osc1Cutoff,
-    #[id = "osc2_cutoff"]
-    #[name = "Osc 2 Coupure"]
-    Osc2Cutoff,
-    #[id = "osc3_cutoff"]
-    #[name = "Osc 3 Coupure"]
-    Osc3Cutoff,
-    #[id = "sub_cutoff"]
-    #[name = "Sub Coupure"]
-    SubCutoff,
-    #[id = "noise1_cutoff"]
-    #[name = "Bruit 1 Coupure"]
-    Noise1Cutoff,
-    #[id = "noise2_cutoff"]
-    #[name = "Bruit 2 Coupure"]
-    Noise2Cutoff,
-    #[id = "osc1_resonance"]
-    #[name = "Osc 1 Résonance"]
-    Osc1Resonance,
-    #[id = "osc2_resonance"]
-    #[name = "Osc 2 Résonance"]
-    Osc2Resonance,
-    #[id = "osc3_resonance"]
-    #[name = "Osc 3 Résonance"]
-    Osc3Resonance,
-    #[id = "sub_resonance"]
-    #[name = "Sub Résonance"]
-    SubResonance,
-    #[id = "noise1_resonance"]
-    #[name = "Bruit 1 Résonance"]
-    Noise1Resonance,
-    #[id = "noise2_resonance"]
-    #[name = "Bruit 2 Résonance"]
-    Noise2Resonance,
+    #[id = "filter1_cutoff"]
+    #[name = "Filtre 1 Coupure"]
+    Filter1Cutoff,
+    #[id = "filter2_cutoff"]
+    #[name = "Filtre 2 Coupure"]
+    Filter2Cutoff,
+    #[id = "filter3_cutoff"]
+    #[name = "Filtre 3 Coupure"]
+    Filter3Cutoff,
+    #[id = "filter4_cutoff"]
+    #[name = "Filtre 4 Coupure"]
+    Filter4Cutoff,
+    #[id = "filter5_cutoff"]
+    #[name = "Filtre 5 Coupure"]
+    Filter5Cutoff,
+    #[id = "filter6_cutoff"]
+    #[name = "Filtre 6 Coupure"]
+    Filter6Cutoff,
+    #[id = "filter1_resonance"]
+    #[name = "Filtre 1 Résonance"]
+    Filter1Resonance,
+    #[id = "filter2_resonance"]
+    #[name = "Filtre 2 Résonance"]
+    Filter2Resonance,
+    #[id = "filter3_resonance"]
+    #[name = "Filtre 3 Résonance"]
+    Filter3Resonance,
+    #[id = "filter4_resonance"]
+    #[name = "Filtre 4 Résonance"]
+    Filter4Resonance,
+    #[id = "filter5_resonance"]
+    #[name = "Filtre 5 Résonance"]
+    Filter5Resonance,
+    #[id = "filter6_resonance"]
+    #[name = "Filtre 6 Résonance"]
+    Filter6Resonance,
 }
 
 /// La dernière destination de la liste.
-const DESTS: usize = Dest::Noise2Resonance as usize + 1;
+const DESTS: usize = Dest::Filter6Resonance as usize + 1;
 
 impl Dest {
+    /// Vrai pour la coupure et la résonance du filtre `f`.
+    pub fn targets_filter(self, f: usize) -> bool {
+        let i = self as usize;
+        i == Self::Filter1Cutoff as usize + f || i == Self::Filter1Resonance as usize + f
+    }
+
     fn range(self) -> f32 {
         let i = self as usize;
         if (Self::Osc1Pitch as usize..=Self::Noise2Pitch as usize).contains(&i) {
             PITCH_RANGE
-        } else if (Self::Osc1Cutoff as usize..=Self::Noise2Cutoff as usize).contains(&i) {
+        } else if (Self::Filter1Cutoff as usize..=Self::Filter6Cutoff as usize).contains(&i) {
             CUTOFF_RANGE
         } else {
             1.0
@@ -288,14 +294,14 @@ impl VoiceMod {
         self.value[Dest::Osc1Pitch as usize + source]
     }
 
-    /// À ajouter à la coupure du filtre de la source, en demi-tons.
-    pub fn cutoff(&self, source: usize) -> f32 {
-        self.value[Dest::Osc1Cutoff as usize + source]
+    /// À ajouter à la coupure du filtre, en demi-tons.
+    pub fn cutoff(&self, filter: usize) -> f32 {
+        self.value[Dest::Filter1Cutoff as usize + filter]
     }
 
-    /// À ajouter à la résonance du filtre de la source.
-    pub fn resonance(&self, source: usize) -> f32 {
-        self.value[Dest::Osc1Resonance as usize + source]
+    /// À ajouter à la résonance du filtre.
+    pub fn resonance(&self, filter: usize) -> f32 {
+        self.value[Dest::Filter1Resonance as usize + filter]
     }
 }
 
@@ -462,6 +468,7 @@ impl Modulator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dsp::FILTERS;
     use lfo::{Shape, Sync};
 
     const SR: f32 = 48_000.0;
@@ -630,16 +637,19 @@ mod tests {
                 for (setting, got, full) in [
                     ("Niveau", v.level(s), 0.25),
                     ("Hauteur", v.semis(s), 0.25 * PITCH_RANGE),
-                    ("Coupure", v.cutoff(s), 0.25 * CUTOFF_RANGE),
-                    ("Résonance", v.resonance(s), 0.25),
                 ] {
-                    let want = if name == format!("{source} {setting}") {
-                        full
-                    } else {
-                        0.0
-                    };
+                    let hit = name == format!("{source} {setting}");
+                    let want = if hit { full } else { 0.0 };
                     assert_eq!(got, want, "{name} sur {source} {setting}");
                 }
+            }
+            for f in 0..FILTERS {
+                let hits =
+                    ["Coupure", "Résonance"].map(|s| name == format!("Filtre {} {s}", f + 1));
+                let full = [0.25 * CUTOFF_RANGE, 0.25];
+                let want = [0, 1].map(|i| if hits[i] { full[i] } else { 0.0 });
+                assert_eq!([v.cutoff(f), v.resonance(f)], want, "{name}");
+                assert_eq!(dest.targets_filter(f), hits[0] || hits[1], "{name}");
             }
         }
         assert_eq!(Dest::variants().len(), DESTS);

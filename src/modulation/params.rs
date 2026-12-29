@@ -19,7 +19,7 @@ pub struct ModParams {
     #[nested(array, group = "Macros")]
     macros: [MacroParams; MACROS],
     #[nested(array, group = "Matrice")]
-    routes: [RouteParams; ROUTES],
+    pub routes: [RouteParams; ROUTES],
     #[persist = "lfo_drawings"]
     pub drawings: Drawings,
 }
@@ -55,13 +55,13 @@ struct MacroParams {
 }
 
 #[derive(Params)]
-struct RouteParams {
+pub struct RouteParams {
     #[id = "mod_source"]
-    source: EnumParam<Source>,
+    pub source: EnumParam<Source>,
     #[id = "mod_dest"]
-    dest: EnumParam<Dest>,
+    pub dest: EnumParam<Dest>,
     #[id = "mod_amount"]
-    amount: FloatParam,
+    pub amount: FloatParam,
 }
 
 impl EnvParams {

@@ -23,7 +23,8 @@ use nice_plug::prelude::*;
 use nice_plug_egui::EguiEditor;
 
 use dsp::{
-    Engine, MAX_VOICES, Mix, OscMix, OscPatch, Patch, SourceMix, SubPatch, Volume, Wavetable,
+    Engine, FilterMix, MAX_VOICES, Mix, OscMix, OscPatch, Patch, SourceMix, SubPatch, Volume,
+    Wavetable,
 };
 use effects::Effects;
 use modulation::params::mono_offset;
@@ -99,7 +100,7 @@ impl RipOst {
                 p.noise[0].volume.volume(),
                 p.noise[1].volume.volume(),
             ],
-            filter: p.sources().map(|s| s.filter.kind.value()),
+            filter: p.sources().map(|s| p.route(s.filter)),
             filter_env: p.filter_env.adsr(),
             mono: p.mono.value(),
             glide: p.glide.value(),
@@ -151,9 +152,11 @@ impl RipOst {
             source: p.sources().map(|s| SourceMix {
                 level: s.level.smoothed.next(),
                 pan: s.pan.smoothed.next(),
-                cutoff: s.filter.cutoff.smoothed.next(),
-                resonance: s.filter.resonance.smoothed.next(),
-                filter_amount: s.filter.amount.smoothed.next(),
+            }),
+            filter: p.filters.each_ref().map(|f| FilterMix {
+                cutoff: f.cutoff.smoothed.next(),
+                resonance: f.resonance.smoothed.next(),
+                amount: f.amount.smoothed.next(),
             }),
         }
     }

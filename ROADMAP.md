@@ -16,6 +16,7 @@ Chaque jalon donne un plugin jouable dans Lemon Studio. Vital sert de référenc
 - [x] Unisson par oscillateur : nombre de voix, désaccord, largeur stéréo
 - [x] Panoramique, phase de départ, sub et bruit
 - [x] Troisième oscillateur, sub séparé, deux bruits avec samples, un filtre par source, délai et enveloppe du sub et des bruits
+- [x] De un à six filtres partagés, au choix pour chaque source
 - [x] Fondu court quand une voix est volée, pour supprimer le clic
 - [x] Pédale de maintien, mode mono et glissando
 - [ ] Essai à l'oreille d'une basse, d'un lead et d'une nappe dans Lemon Studio

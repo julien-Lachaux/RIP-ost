@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use nice_plug::prelude::*;
 
-use crate::dsp::{MAX_UNISON, NOISES, OSCS, SOURCES, SubWave, Volume};
+use crate::dsp::{FILTERS, MAX_UNISON, NOISES, OSCS, Route, SOURCES, SubWave, Volume};
 use crate::effects_params::EffectsParams;
 use crate::filter::FilterType;
 use crate::modulation::HostTarget;
@@ -24,6 +24,8 @@ pub struct SynthParams {
     /// Enveloppe de volume des oscillateurs.
     #[nested]
     pub env: EnvParams,
+    #[nested(array, group = "Filtres")]
+    pub filters: [FilterParams; FILTERS],
     /// Enveloppe commune à tous les filtres.
     #[nested(id_prefix = "filter", group = "Enveloppe des filtres")]
     pub filter_env: EnvParams,
@@ -39,15 +41,51 @@ pub struct SynthParams {
     pub modulation: ModParams,
 }
 
+/// Filtre où passe une source.
+#[derive(Enum, Clone, Copy, Debug, PartialEq)]
+pub enum FilterChoice {
+    #[id = "none"]
+    #[name = "Aucun"]
+    None,
+    #[id = "filter1"]
+    #[name = "Filtre 1"]
+    Filter1,
+    #[id = "filter2"]
+    #[name = "Filtre 2"]
+    Filter2,
+    #[id = "filter3"]
+    #[name = "Filtre 3"]
+    Filter3,
+    #[id = "filter4"]
+    #[name = "Filtre 4"]
+    Filter4,
+    #[id = "filter5"]
+    #[name = "Filtre 5"]
+    Filter5,
+    #[id = "filter6"]
+    #[name = "Filtre 6"]
+    Filter6,
+}
+
+impl FilterChoice {
+    /// Le filtre `f`, à partir de zéro.
+    pub fn of(f: usize) -> Self {
+        Self::from_index(f + 1)
+    }
+}
+
 #[derive(Params)]
 pub struct FilterParams {
-    #[id = "type"]
+    /// Faux tant que le filtre n'est pas ajouté. Les autres gardent leur numéro quand il est supprimé.
+    #[id = "filter_present"]
+    pub present: BoolParam,
+    #[id = "filter_type"]
     pub kind: EnumParam<FilterType>,
-    #[id = "cutoff"]
+    #[id = "filter_cutoff"]
     pub cutoff: FloatParam,
-    #[id = "resonance"]
+    #[id = "filter_resonance"]
     pub resonance: FloatParam,
-    #[id = "amount"]
+    #[id = "filter_amount"]
     pub amount: FloatParam,
 }
 
@@ -78,8 +116,8 @@ pub struct SubParams {
     pub phase: FloatParam,
     #[nested]
     pub volume: VolumeParams,
-    #[nested(id_prefix = "filter")]
-    pub filter: FilterParams,
+    #[id = "filter"]
+    pub filter: EnumParam<FilterChoice>,
 }
 
 #[derive(Params)]
@@ -104,8 +142,8 @@ pub struct NoiseParams {
     pub track: BoolParam,
     #[nested(id_prefix = "noise")]
     pub volume: VolumeParams,
-    #[nested(id_prefix = "noise_filter")]
-    pub filter: FilterParams,
+    #[id = "noise_filter"]
+    pub filter: EnumParam<FilterChoice>,
 }
 
 #[derive(Params)]
@@ -136,8 +174,8 @@ pub struct OscParams {
     pub warp: EnumParam<WarpMode>,
     #[id = "warp_amount"]
     pub warp_amount: FloatParam,
-    #[nested(id_prefix = "filter")]
-    pub filter: FilterParams,
+    #[id = "filter"]
+    pub filter: EnumParam<FilterChoice>,
 }
 
 /// Réglages communs à toutes les sources.
@@ -145,10 +183,18 @@ pub struct SourceParams<'a> {
     pub on: &'a BoolParam,
     pub level: &'a FloatParam,
     pub pan: &'a FloatParam,
-    pub filter: &'a FilterParams,
+    pub filter: &'a EnumParam<FilterChoice>,
 }
 
 impl SynthParams {
+    /// Filtre choisi et son type. `None` aussi pour un filtre désactivé ou supprimé.
+    pub fn route(&self, choice: &EnumParam<FilterChoice>) -> Route {
+        let f = choice.value().to_index().checked_sub(1)?;
+        let filter = &self.filters[f];
+        let kind = filter.kind.value();
+        (filter.present.value() && kind != FilterType::Off).then_some((f, kind))
+    }
+
     /// Dans l'ordre des sources de `dsp`.
     pub fn sources(&self) -> [SourceParams<'_>; SOURCES] {
         macro_rules! source {
@@ -212,7 +258,7 @@ impl NoiseParams {
             repeat: switch(format!("{name} Boucle"), true),
             track: switch(format!("{name} Suivi du clavier"), false),
             volume: VolumeParams::new(&name),
-            filter: FilterParams::new(&name),
+            filter: filter_choice(&name),
         }
     }
 }
@@ -228,7 +274,7 @@ impl Default for SubParams {
             pan: percent_from(-1.0, "Sub Panoramique", 0.0),
             phase: percent("Sub Phase", 0.0),
             volume: VolumeParams::new("Sub"),
-            filter: FilterParams::new("Sub"),
+            filter: filter_choice("Sub"),
         }
     }
 }
@@ -276,7 +322,7 @@ impl OscParams {
             phase: percent(format!("Osc {n} Phase"), 0.0),
             warp: EnumParam::new(format!("Osc {n} Déformation"), WarpMode::Off),
             warp_amount: percent(format!("Osc {n} Quantité de déformation"), 0.0),
-            filter: FilterParams::new(&format!("Osc {n}")),
+            filter: filter_choice(&format!("Osc {n}")),
         }
     }
 }
@@ -293,6 +339,7 @@ impl Default for SynthParams {
             sub: SubParams::default(),
             noise: [NoiseParams::new(1), NoiseParams::new(2)],
             env: EnvParams::new("Env 1", 0.7),
+            filters: std::array::from_fn(|f| FilterParams::new(f + 1)),
             filter_env: EnvParams::new("Filtres", 0.5),
             gain: FloatParam::new(
                 "Gain",
@@ -332,11 +379,20 @@ impl Default for SynthParams {
 }
 
 impl FilterParams {
-    fn new(source: &str) -> Self {
+    fn new(n: usize) -> Self {
+        // Un seul filtre au départ, désactivé. Un filtre ajouté démarre en passe-bas.
+        let first = n == 1;
+        let kind = if first {
+            FilterType::Off
+        } else {
+            FilterType::Low
+        };
         Self {
-            kind: EnumParam::new(format!("{source} Filtre Type"), FilterType::Off),
+            // L'automatiser ferait disparaître un filtre en cours de morceau.
+            present: switch(format!("Filtre {n} Présent"), first).non_automatable(),
+            kind: EnumParam::new(format!("Filtre {n} Type"), kind),
             cutoff: FloatParam::new(
-                format!("{source} Filtre Coupure"),
+                format!("Filtre {n} Coupure"),
                 2_000.0,
                 FloatRange::Skewed {
                     min: 20.0,
@@ -347,9 +403,9 @@ impl FilterParams {
             .with_smoother(SmoothingStyle::Logarithmic(10.0))
             .with_value_to_string(formatters::v2s_f32_hz_then_khz(0))
             .with_string_to_value(formatters::s2v_f32_hz_then_khz()),
-            resonance: percent(format!("{source} Filtre Résonance"), 0.0),
+            resonance: percent(format!("Filtre {n} Résonance"), 0.0),
             amount: FloatParam::new(
-                format!("{source} Filtre Enveloppe"),
+                format!("Filtre {n} Enveloppe"),
                 0.0,
                 FloatRange::Linear {
                     min: -96.0,
@@ -361,6 +417,10 @@ impl FilterParams {
             .with_step_size(0.1),
         }
     }
+}
+
+fn filter_choice(source: &str) -> EnumParam<FilterChoice> {
+    EnumParam::new(format!("{source} Filtre"), FilterChoice::Filter1)
 }
 
 fn switch(name: impl Into<String>, default: bool) -> BoolParam {
@@ -426,15 +486,17 @@ mod tests {
             "gain",
             "on_3",
             "filter_attack",
+            "filter_1",
             "filter_cutoff_1",
+            "filter_present_6",
             "sub_on",
             "sub_delay",
             "sub_attack",
-            "sub_filter_type",
+            "sub_filter",
             "noise_loop_2",
             "noise_delay_1",
             "noise_release_2",
-            "noise_filter_amount_2",
+            "noise_filter_2",
             "env2_attack",
             "env3_release",
             "lfo_shape_1",
@@ -452,16 +514,7 @@ mod tests {
         let p = SynthParams::default();
         let names = ["Osc 1", "Osc 2", "Osc 3", "Sub", "Bruit 1", "Bruit 2"];
         for (s, name) in p.sources().iter().zip(names) {
-            let f = s.filter;
-            let params: [&str; 7] = [
-                s.on.name(),
-                s.level.name(),
-                s.pan.name(),
-                f.kind.name(),
-                f.cutoff.name(),
-                f.resonance.name(),
-                f.amount.name(),
-            ];
+            let params = [s.on.name(), s.level.name(), s.pan.name(), s.filter.name()];
             assert!(params.iter().all(|p| p.starts_with(name)), "{params:?}");
         }
         assert_eq!(
