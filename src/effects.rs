@@ -12,6 +12,7 @@ type Stereo = [f32; 2];
 pub const MAX_DELAY: f32 = 2.0;
 /// En dessous (-100 dB), la sortie compte comme silencieuse.
 const SILENCE: f32 = 1e-5;
+const CUT_SECONDS: f32 = 0.01;
 const LOW_SHELF_HZ: f64 = 200.0;
 const HIGH_SHELF_HZ: f64 = 5000.0;
 
@@ -480,6 +481,8 @@ pub struct Effects {
     sample_rate: f64,
     /// Échantillons silencieux de suite en sortie.
     quiet: usize,
+    /// Volume restant pendant une coupure.
+    cut: Option<f32>,
 }
 
 impl Effects {
@@ -546,10 +549,11 @@ impl Effects {
             ),
             sample_rate: sr,
             quiet: usize::MAX,
+            cut: None,
         }
     }
 
-    /// Coupe les échos et les queues.
+    /// Oublie tout le son passé, sans fondu.
     pub fn reset(&mut self) {
         self.distortion.clear();
         self.chorus.clear();
@@ -558,6 +562,13 @@ impl Effects {
         self.eq.clear();
         self.comp.clear();
         self.quiet = usize::MAX;
+        self.cut = None;
+    }
+
+    /// Coupe les échos et les queues sans clic. Le fondu dure plus que celui des voix, sinon leur fin reviendrait en
+    /// écho.
+    pub fn cut(&mut self) {
+        self.cut = Some(1.0);
     }
 
     /// À appeler au début de chaque bloc.
@@ -604,7 +615,16 @@ impl Effects {
         let x = self.delay.tick(x);
         let x = self.reverb.tick(x);
         let x = self.eq.tick(x);
-        let x = self.comp.tick(x);
+        let mut x = self.comp.tick(x);
+        if let Some(gain) = self.cut {
+            let gain = gain - 1.0 / (CUT_SECONDS * self.sample_rate as f32);
+            if gain <= 0.0 {
+                self.reset();
+                return [0.0; 2];
+            }
+            self.cut = Some(gain);
+            x = x.map(|s| s * gain);
+        }
         self.quiet = if x[0].abs().max(x[1].abs()) > SILENCE {
             0
         } else {
@@ -823,6 +843,26 @@ mod tests {
         fx.reset();
         assert!(!fx.is_ringing());
         assert_eq!(energy(&run(&mut fx, &vec![0.0; 3 * SR as usize])), 0.0);
+    }
+
+    #[test]
+    fn la_coupure_est_douce_et_ne_laisse_pas_d_echo() {
+        let on = Settings {
+            delay_mix: 0.5,
+            reverb_mix: 0.5,
+            ..OFF
+        };
+        let mut fx = effects(&on);
+        // Entre deux échos, pour ne mesurer que la coupure.
+        let before = *run(&mut fx, &[0.5; 12_000]).last().unwrap();
+        fx.cut();
+        let first = fx.tick([0.5; 2]);
+        assert!((first[0] - before[0]).abs() < 0.05, "clic");
+        // Les voix finissent leur propre fondu pendant ce temps.
+        run(&mut fx, &[0.5; 240]);
+        run(&mut fx, &[0.0; 480]);
+        assert_eq!(energy(&run(&mut fx, &[0.0; 48_000])), 0.0);
+        assert!(!fx.is_ringing());
     }
 
     #[test]
