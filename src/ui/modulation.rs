@@ -170,7 +170,7 @@ fn text<T: Enum + PartialEq + 'static>(param: &EnumParam<T>) -> &'static str {
 }
 
 /// Menu déroulant d'un réglage à choix. Vrai quand un choix vient d'être fait.
-fn menu<T: Enum + PartialEq + Copy + 'static>(
+pub fn menu<T: Enum + PartialEq + Copy + 'static>(
     ui: &mut Ui,
     setter: &ParamSetter,
     id: impl std::hash::Hash + std::fmt::Debug,
@@ -193,6 +193,9 @@ fn menu<T: Enum + PartialEq + Copy + 'static>(
             }
         })
         .response;
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
     name(ui, &response, format!("{label} : {}", text(param)));
     changed
 }

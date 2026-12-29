@@ -355,7 +355,8 @@ impl Plugin for RipOst {
         self.engine.modulation.set_transport(transport.tempo, beats);
         let mut next = context.next_event();
         self.prepare();
-        self.effects.prepare(&self.params.effects.settings());
+        let tempo = self.engine.modulation.tempo;
+        self.effects.prepare(&self.params.effects.settings(tempo));
         for (i, frame) in buffer.iter_samples().enumerate() {
             let mut changed = false;
             while let Some(event) = next.filter(|e| e.timing() as usize <= i) {

@@ -173,7 +173,9 @@ mod tests {
             plugin.handle(note(key, velocity, true));
         }
         plugin.prepare();
-        plugin.effects.prepare(&plugin.params.effects.settings());
+        plugin
+            .effects
+            .prepare(&plugin.params.effects.settings(120.0));
         let (hold, second) = ((hold * SAMPLE_RATE) as usize, SAMPLE_RATE as usize);
         let (mut peak, mut loudest, mut energy) = (0.0f32, 0.0f32, 0.0f32);
         for i in 0.. {

@@ -332,7 +332,7 @@ pub struct Modulator {
     rates: [Rates; ENVS],
     smoothing: f32,
     clock: usize,
-    tempo: f64,
+    pub tempo: f64,
     /// Position dans le morceau en noires. Continue d'avancer à l'arrêt.
     beats: f64,
     free_phase: [f32; LFOS],

@@ -6,7 +6,7 @@
 use nice_plug::prelude::*;
 
 use crate::effects::{CHAINS, COPIES, Kind, SLOTS};
-use crate::effects_params::EffectsParams;
+use crate::effects_params::{Division, EffectsParams};
 use crate::params::SynthParams;
 
 /// Un type et le numéro de l'exemplaire, à partir de zéro.
@@ -68,6 +68,9 @@ pub fn add(effects: &EffectsParams, setter: &ParamSetter, chain: i32, kind: Kind
     let p = effects.get(kind, n);
     for (_, knob) in &p.knobs {
         set(setter, *knob, knob.default_plain_value());
+    }
+    if kind == Kind::Delay {
+        set(setter, &effects.delay[n].sync, Division::Free);
     }
     set(setter, p.on, true);
     set(setter, p.chain, chain);
@@ -190,10 +193,10 @@ pub fn curve(effects: &EffectsParams, (kind, n): Copy) -> Vec<Vec<[f32; 2]>> {
                 .map(|offset| line(96, &|x| 0.5 - height * (TAU * (x * cycles + offset)).sin()))
                 .into()
         }
-        // Un trait par écho.
+        // Un trait par écho. L'interface ne connaît pas le tempo : en synchro, les écarts sont ceux de 120.
         Kind::Delay => {
             let p = &effects.delay[n];
-            let gap = (p.time.value() * 0.47).max(0.016);
+            let gap = (p.seconds(120.0) * 0.47).max(0.016);
             (0..40)
                 .map(|i| {
                     let height = match i {
@@ -216,7 +219,7 @@ pub fn curve(effects: &EffectsParams, (kind, n): Copy) -> Vec<Vec<[f32; 2]>> {
         }
         // Gain réel du filtre, de 20 Hz à 20 kHz.
         Kind::Equalizer => {
-            let settings = effects.settings().eq[n];
+            let settings = effects.settings(120.0).eq[n];
             vec![line(96, &|x| {
                 let db = settings.response_db(20.0 * 1000f32.powf(x), 48_000.0);
                 0.5 - HALF * db / 18.0

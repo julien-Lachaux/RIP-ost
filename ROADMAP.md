@@ -106,7 +106,7 @@ Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taill
 - [x] Distorsion, chorus, delay, réverbération, égaliseur, compresseur
 - [x] Huit chaînes d'effets parallèles avec leur volume, huit exemplaires de chaque effet, ordre libre
 - [x] Chaîne d'effets au choix pour chaque source
-- [ ] Delay synchronisé au tempo
+- [x] Delay synchronisé au tempo
 - [ ] Mesure du coût processeur à 16 voix avec unisson, SIMD si la mesure le justifie
 - [x] `cargo audit` en CI, archive Linux préparée avec ses sommes de contrôle
 - [ ] Archive Linux publiée

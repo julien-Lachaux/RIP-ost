@@ -11,9 +11,11 @@ use nice_plug::prelude::*;
 use super::Cx;
 use super::controls::{control, menu_item, panel_at, set};
 use super::knob::Knob;
+use super::modulation::menu;
 use crate::dsp::SOURCES;
 use crate::effects::{CHAINS, COPIES, Kind};
 use crate::effects_edit::{self as edit, Copy};
+use crate::effects_params::Division;
 use crate::params::SynthParams;
 use crate::theme;
 
@@ -415,15 +417,31 @@ fn card(ui: &mut Ui, cx: &mut Cx, list: &[Copy], copy: Copy, name: &str) {
         let lines = edit::curve(&cx.params.effects, copy);
         curve(ui, preview.with_min_x(preview.left() + 16.0), &lines, name);
         let knobs = knobs.with_min_x(knobs.left() + 16.0);
-        let width = knobs.width() / effect.knobs.len() as f32;
-        for (i, (label, param)) in effect.knobs.into_iter().enumerate() {
+        let sync = (copy.0 == Kind::Delay).then(|| &cx.params.effects.delay[copy.1].sync);
+        let first = usize::from(sync.is_some());
+        let width = knobs.width() / (first + effect.knobs.len()) as f32;
+        let cell = |i: usize, label: &str| {
             let left = knobs.left() + i as f32 * width;
             let cell = Rect::from_min_size(pos2(left, knobs.center().y - 36.0), vec2(width, 72.0));
-            let cell = UiBuilder::new()
+            UiBuilder::new()
                 .id_salt(label)
                 .max_rect(cell)
-                .layout(Layout::top_down(Align::Center));
-            ui.scope_builder(cell, |ui| {
+                .layout(Layout::top_down(Align::Center))
+        };
+        if let Some(sync) = sync {
+            ui.scope_builder(cell(0, "Synchro"), |ui| {
+                ui.weak("Synchro");
+                let divisions = (0..Division::variants().len()).map(Division::from_index);
+                let label = format!("{name} Synchro");
+                menu(ui, cx.setter, "synchro", label, sync, divisions);
+            });
+        }
+        let synced = sync.is_some_and(|s| s.value() != Division::Free);
+        for (i, (label, param)) in effect.knobs.into_iter().enumerate() {
+            ui.scope_builder(cell(first + i, label), |ui| {
+                if synced && label == "Durée" {
+                    ui.multiply_opacity(0.6);
+                }
                 visible(Knob::new(label, param).show(ui, cx))
                     // Le nom de l'hôte porte le numéro de l'exemplaire, pas celui affiché.
                     .accessible_name(format!("{name} {label}"))
@@ -785,6 +803,21 @@ mod tests {
         assert!(!w.find("Ajouter Chorus").1.is_disabled());
         w.click("Activer Delay 1");
         assert!(!w.params.effects.delay[0].on.value());
+    }
+
+    #[test]
+    fn synchroniser_un_delay_puis_le_remplacer() {
+        let mut w = Window::new();
+        w.click("Ajouter Delay");
+        w.click("Delay Synchro : Libre");
+        w.click("1/8 pointé");
+        let sync = |w: &Window| w.params.effects.delay[0].sync.value();
+        assert_eq!(sync(&w), Division::EighthDotted);
+        w.find("Delay Synchro : 1/8 pointé");
+        // Un delay ajouté repart de ses réglages par défaut.
+        w.click("Supprimer Delay");
+        w.click("Ajouter Delay");
+        assert_eq!(sync(&w), Division::Free);
     }
 
     #[test]
