@@ -1,0 +1,63 @@
+# Feuille de route
+
+Chaque jalon donne un plugin jouable dans Lemon Studio. Vital sert de référence pour les fonctionnalités et l'interface, Surge XT pour le DSP.
+
+## Jalon 0 : squelette (fait)
+
+- [x] Projet Rust avec nice-plug, export VST3 et CLAP
+- [x] Deux oscillateurs wavetable limités en bande, 16 voix, ADSR, pitch bend
+- [x] Tests unitaires du moteur
+- [ ] CI : tests, clippy, clap-validator et pluginval
+- [ ] Essai à l'oreille dans Lemon Studio sur la machine de Julien
+
+## Jalon 1 : un son utilisable
+
+- [ ] Filtre par voix (passe-bas, passe-bande, passe-haut) avec résonance et sa propre enveloppe
+- [ ] Unisson par oscillateur : nombre de voix, désaccord, largeur stéréo
+- [ ] Panoramique, phase de départ, sub et bruit
+- [ ] Fondu court quand une voix est volée, pour supprimer le clic
+- [ ] Pédale de maintien, mode mono et glissando
+
+Terminé quand une basse, un lead et une nappe se jouent sans clic ni repliement audible.
+
+## Jalon 2 : interface
+
+- [ ] Choisir la bibliothèque graphique avec un prototype d'une journée : egui ou Vizia
+- [ ] Oscillateurs avec affichage de l'onde, enveloppes, filtre
+- [ ] Fenêtre redimensionnable, testée sous KDE Wayland (via XWayland) et X11
+
+Accessibilité, dès le premier écran : tous les réglages au clavier avec un focus visible, valeur saisissable au clavier, contraste d'au moins 4,5:1 pour le texte, aucune information portée par la couleur seule, noms exposés aux lecteurs d'écran si la bibliothèque le permet (AccessKit).
+
+## Jalon 3 : modulation
+
+- [ ] Trois enveloppes, quatre LFO dessinables et synchronisables au tempo
+- [ ] Matrice de modulation, puis glisser-déposer d'une source sur un réglage comme dans Vital
+- [ ] Vélocité, aftertouch, molette et quatre macros comme sources
+- [ ] Modulation par note en CLAP
+
+## Jalon 4 : wavetables et presets
+
+- [ ] Import de wavetables WAV, dont le découpage en trames de 2048 échantillons utilisé par Serum
+- [ ] Modes de déformation (sync, bend, FM entre oscillateurs)
+- [ ] Navigateur de presets et banque d'origine
+- [ ] Éditeur de wavetables
+
+Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taille et nombre de trames bornés avant toute allocation, valeurs non finies refusées, chemins limités au dossier de l'utilisateur, fuzzing des lecteurs avec `cargo-fuzz`. Lecture hors du thread audio.
+
+## Jalon 5 : effets et version 1.0
+
+- [ ] Distorsion, chorus, delay, réverbération, égaliseur, compresseur
+- [ ] Mesure du coût processeur à 16 voix avec unisson, SIMD si la mesure le justifie
+- [ ] Archive Linux publiée avec ses sommes de contrôle, `cargo audit` en CI
+
+## Décisions prises
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Framework | nice-plug 0.4 | nih-plug, utilisé par Lemon Trio, n'est plus qu'en maintenance. nice-plug en est la suite et garde une API proche, mais se dit encore expérimental |
+| Structure | `lib.rs`, `params.rs`, `dsp.rs` comme Lemon Trio | Même découpage, code réécrit : Lemon Trio est sous GPLv3, ce dépôt sous MIT |
+| Interface | Repoussée au jalon 2 | Le son d'abord ; l'hôte affiche les paramètres en attendant |
+
+## À trancher
+
+- Rester en MIT, ou passer en GPLv3 pour pouvoir reprendre du code de Vital ou de Surge XT.

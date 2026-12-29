@@ -1,0 +1,26 @@
+[workspace]
+members = ["xtask"]
+
+[package]
+name = "rip-ost"
+description = "Synthétiseur wavetable polyphonique, VST3 et CLAP"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/julien-Lachaux/RIP-ost"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+nice-plug = { version = "0.4.2", default-features = false, features = ["vst3", "tracing-subscriber"] }
+
+# Le DSP est trop lent pour du temps réel sans optimisation.
+[profile.dev]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
