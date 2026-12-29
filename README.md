@@ -17,6 +17,8 @@ cp -r --remove-destination target/bundled/RIP-ost.vst3 ~/.vst3/
 
 Redémarre ensuite Lemon Studio et relance la recherche de plugins. `--remove-destination` évite de faire planter un hôte ouvert qui utilise encore l'ancienne version.
 
+Depuis l'archive `rip-ost-…-linux-x86_64.tar.gz`, vérifie-la avec `sha256sum -c SHA256SUMS`, décompresse-la, puis copie `RIP-ost.clap` et `RIP-ost.vst3` avec les mêmes commandes, sans `target/bundled/`.
+
 ## Wavetables
 
 Le menu « Wavetable » de chaque oscillateur propose la table intégrée, tes fichiers, puis deux banques livrées avec le plugin : AKWF-FREE (34 tables) et WaveEdit Online (20 tables). Sources et licences : [wavetables/README.md](wavetables/README.md).
@@ -80,7 +82,24 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
-La CI valide aussi les plugins compilés avec [clap-validator](https://github.com/free-audio/clap-validator) et [pluginval](https://github.com/Tracktion/pluginval).
+La CI valide aussi les plugins compilés avec [clap-validator](https://github.com/free-audio/clap-validator) et [pluginval](https://github.com/Tracktion/pluginval), et cherche les failles connues des dépendances avec `cargo audit`.
+
+Coût processeur du moteur à 16 voix, sans l'hôte ni l'interface :
+
+```sh
+cargo test --release cout -- --ignored --nocapture
+```
+
+Fuzzing du lecteur WAV pendant une minute, avec [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz). `RUSTC_BOOTSTRAP=1` évite d'installer Rust nightly :
+
+```sh
+mkdir -p fuzz/corpus/wav
+RUSTC_BOOTSTRAP=1 cargo fuzz run --target x86_64-unknown-linux-gnu wav fuzz/corpus/wav fuzz/seeds/wav -- -max_total_time=60 -max_len=16384
+```
+
+## Préparer une archive
+
+`scripts/archive.sh` compile les plugins et range l'archive et `SHA256SUMS` dans `target/dist/`, avec les licences des dépendances. Il faut [cargo-about](https://github.com/EmbarkStudios/cargo-about). La CI le lance à chaque passage et garde le résultat 14 jours (`archive-linux`). Rien n'est publié automatiquement.
 
 ## Branches
 
@@ -107,6 +126,7 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/editor.rs` | Fenêtre de réglages (egui) |
 | `src/lib.rs` | Lien entre l'hôte et le moteur, export CLAP et VST3 |
 | `xtask/` | Commande `cargo xtask bundle` |
+| `fuzz/` | Fuzzing des lecteurs de fichiers |
 
 Trois règles à garder :
 
