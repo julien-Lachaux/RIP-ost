@@ -10,7 +10,7 @@ use egui::{
 use nice_plug::prelude::*;
 
 use super::Cx;
-use super::controls::{focus_ring, menu_item, panel_at, send, set};
+use super::controls::{at_right, focus_ring, menu_item, panel_at, send, set};
 use super::knob::Knob;
 use crate::banks::{self, BANKS};
 use crate::curves::{self, Envelope, Handle, Point};
@@ -34,6 +34,8 @@ const COLUMN: f32 = 316.0;
 const FILTER_COLUMN: f32 = 264.0;
 const ROWS: [f32; 2] = [380.0, 206.0];
 const LINE: f32 = 32.0;
+/// Largeur du bouton « Env ».
+const ENV: f32 = 40.0;
 const KNOB: Vec2 = vec2(58.0, 73.0);
 const WIDE_KNOB: Vec2 = vec2(74.0, 73.0);
 
@@ -49,6 +51,8 @@ pub struct State {
     handle: Option<Handle>,
     /// Filtre affiché.
     filter: usize,
+    /// Filtre dont le numéro a déjà été amené à l'écran.
+    revealed: usize,
     filter_message: String,
 }
 
@@ -95,13 +99,12 @@ fn panel(ui: &mut Ui, rect: Rect, content: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// Ligne de contrôles. `right` remplit la fin de la ligne, de droite à gauche.
-fn line(ui: &mut Ui, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) {
+/// Ligne de contrôles, de gauche à droite.
+fn line(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     let size = vec2(ui.available_width(), LINE);
     ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
         ui.set_min_height(LINE);
-        left(ui);
-        ui.with_layout(Layout::right_to_left(Align::Center), right);
+        content(ui);
     });
 }
 
@@ -156,10 +159,9 @@ fn icon_button(
 
 fn toggle(ui: &mut Ui, text: &str, name: &str, on: bool, width: f32) -> bool {
     let button = Button::new(RichText::new(text).color(ink(on)))
-        .min_size(vec2(width, LINE))
         .corner_radius(6.0)
         .fill(fill(on));
-    let response = ui.add(button);
+    let response = ui.add_sized([width, LINE], button);
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name));
     focus_ring(ui, &response);
     response.clicked()
@@ -298,13 +300,10 @@ fn oscillator(ui: &mut Ui, cx: &mut Cx, o: usize) {
     let (theme, name, osc) = (theme::current(), SOURCE_NAMES[o], &p.osc[o]);
     let color = [theme.a, theme.b, theme.c][o];
     let bright = [theme.da, theme.db, theme.dc][o];
-    line(
-        ui,
-        |ui| {
-            power(ui, setter, name, &osc.on);
-            title(ui, name, color);
-        },
-        |ui| {
+    line(ui, |ui| {
+        power(ui, setter, name, &osc.on);
+        title(ui, name, color);
+        at_right(ui, |ui| {
             enum_menu(
                 ui,
                 setter,
@@ -312,28 +311,24 @@ fn oscillator(ui: &mut Ui, cx: &mut Cx, o: usize) {
                 &osc.warp,
                 124.0,
             )
-        },
-    );
-    line(
-        ui,
-        |_| (),
-        |ui| {
-            const PENCIL: [[f32; 2]; 6] = [
-                [2.5, 13.5],
-                [3.3, 10.2],
-                [10.8, 2.7],
-                [13.3, 5.2],
-                [5.8, 12.7],
-                [2.5, 13.5],
-            ];
-            let label = format!("Modifier la table de l'{}", name.to_lowercase());
-            if icon_button(ui, &label, true, false, &[&PENCIL]).clicked() {
-                cx.open_tables(o);
-            }
-            let width = ui.available_width();
-            table_menu(ui, cx, &format!("Table d'ondes, {name}"), o, width);
-        },
-    );
+        });
+    });
+    line(ui, |ui| {
+        let width = ui.available_width() - LINE - 8.0;
+        table_menu(ui, cx, &format!("Table d'ondes, {name}"), o, width);
+        const PENCIL: [[f32; 2]; 6] = [
+            [2.5, 13.5],
+            [3.3, 10.2],
+            [10.8, 2.7],
+            [13.3, 5.2],
+            [5.8, 12.7],
+            [2.5, 13.5],
+        ];
+        let label = format!("Modifier la table de l'{}", name.to_lowercase());
+        if icon_button(ui, &label, true, false, &[&PENCIL]).clicked() {
+            cx.open_tables(o);
+        }
+    });
     dimmed(ui, osc.on.value(), |ui| {
         let position = osc.position.unmodulated_normalized_value();
         let label = format!("{name}, trames de la table, position {}", osc.position);
@@ -472,19 +467,16 @@ fn sub(ui: &mut Ui, cx: &mut Cx) {
     let (p, setter) = (cx.params, cx.setter);
     let sub = &p.sub;
     let envelope = cx.state.voix.envelope[0];
-    line(
-        ui,
-        |ui| {
-            power(ui, setter, "Sub", &sub.on);
-            title(ui, "Sub", theme::current().ink);
-        },
-        |ui| {
-            envelope_button(ui, cx, 0);
+    line(ui, |ui| {
+        power(ui, setter, "Sub", &sub.on);
+        title(ui, "Sub", theme::current().ink);
+        at_right(ui, |ui| {
             if !envelope {
                 enum_menu(ui, setter, "Forme du sub", &sub.wave, 132.0);
             }
-        },
-    );
+            envelope_button(ui, cx, 0);
+        });
+    });
     dimmed(ui, sub.on.value(), |ui| {
         if envelope {
             return volume(ui, cx, "Sub", &sub.volume);
@@ -518,7 +510,7 @@ fn sub(ui: &mut Ui, cx: &mut Cx) {
 fn envelope_button(ui: &mut Ui, cx: &mut Cx, i: usize) {
     let name = format!("Enveloppe de {}", SOURCE_NAMES[SUB + i]);
     let on = &mut cx.state.voix.envelope[i];
-    if toggle(ui, "Env", &name, *on, 40.0) {
+    if toggle(ui, "Env", &name, *on, ENV) {
         *on = !*on;
     }
 }
@@ -592,35 +584,31 @@ fn noise(ui: &mut Ui, cx: &mut Cx, n: usize) {
     let (p, setter) = (cx.params, cx.setter);
     let (name, noise) = (SOURCE_NAMES[NOISE + n], &p.noise[n]);
     let envelope = cx.state.voix.envelope[1 + n];
-    line(
-        ui,
-        |ui| {
-            power(ui, setter, name, &noise.on);
-            title(ui, name, theme::current().ink);
-        },
-        |ui| {
-            envelope_button(ui, cx, 1 + n);
-            if envelope {
-                return;
-            }
-            const FOLDER: [[f32; 2]; 7] = [
-                [1.5, 13.0],
-                [1.5, 3.0],
-                [6.0, 3.0],
-                [7.5, 5.0],
-                [14.5, 5.0],
-                [14.5, 13.0],
-                [1.5, 13.0],
-            ];
-            let label = format!("Charger un fichier WAV dans {}", name.to_lowercase());
-            let dialog = &mut cx.state.voix.dialogs[n];
-            if icon_button(ui, &label, !dialog.is_open(), false, &[&FOLDER]).clicked() {
-                dialog.open::<Sample>();
-            }
-            let width = ui.available_width().min(108.0);
-            sample_menu(ui, cx, &format!("Sample, {name}"), n, width);
-        },
-    );
+    line(ui, |ui| {
+        power(ui, setter, name, &noise.on);
+        title(ui, name, theme::current().ink);
+        if envelope {
+            at_right(ui, |ui| envelope_button(ui, cx, 1 + n));
+            return;
+        }
+        let width = ui.available_width() - LINE - ENV - 2.0 * 8.0;
+        sample_menu(ui, cx, &format!("Sample, {name}"), n, width);
+        const FOLDER: [[f32; 2]; 7] = [
+            [1.5, 13.0],
+            [1.5, 3.0],
+            [6.0, 3.0],
+            [7.5, 5.0],
+            [14.5, 5.0],
+            [14.5, 13.0],
+            [1.5, 13.0],
+        ];
+        let label = format!("Charger un fichier WAV dans {}", name.to_lowercase());
+        let dialog = &mut cx.state.voix.dialogs[n];
+        if icon_button(ui, &label, !dialog.is_open(), false, &[&FOLDER]).clicked() {
+            dialog.open::<Sample>();
+        }
+        at_right(ui, |ui| envelope_button(ui, cx, 1 + n));
+    });
     dimmed(ui, noise.on.value(), |ui| {
         if envelope {
             return volume(ui, cx, name, &noise.volume);
@@ -756,25 +744,30 @@ fn filter(ui: &mut Ui, cx: &mut Cx) {
     } else {
         all.first().copied().unwrap_or(0)
     };
-    line(
-        ui,
-        |ui| title(ui, "Filtre", theme.ink),
-        |ui| {
+    line(ui, |ui| {
+        title(ui, "Filtre", theme.ink);
+        let width = ui.available_width() - 2.0 * (LINE + 8.0);
+        let tabs = ScrollArea::horizontal().max_width(width);
+        tabs.show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for &i in &all {
+                let label = format!("Filtre {}", i + 1);
+                let left = ui.cursor().min;
+                if toggle(ui, &(i + 1).to_string(), &label, i == f, LINE) {
+                    cx.state.voix.filter = i;
+                    cx.state.voix.filter_message.clear();
+                }
+                // Les six numéros ne tiennent pas ensemble.
+                if i == f && cx.state.voix.revealed != f {
+                    ui.scroll_to_rect(Rect::from_min_size(left, Vec2::splat(LINE)), None);
+                    cx.state.voix.revealed = f;
+                }
+            }
+        });
+        at_right(ui, |ui| {
             const CROSS: [[[f32; 2]; 2]; 2] =
                 [[[3.5, 3.5], [12.5, 12.5]], [[12.5, 3.5], [3.5, 12.5]]];
             const PLUS: [[[f32; 2]; 2]; 2] = [[[8.0, 3.0], [8.0, 13.0]], [[3.0, 8.0], [13.0, 8.0]]];
-            let label = format!("Supprimer le filtre {}", f + 1);
-            let remove = icon_button(ui, &label, all.len() > 1, false, &[&CROSS[0], &CROSS[1]]);
-            if remove.clicked()
-                && let Some((next, moved)) = remove_filter(p, setter, f)
-            {
-                let mut message = format!("Filtre {} supprimé.", f + 1);
-                if !moved.is_empty() {
-                    message += &format!(" {} : filtre {}.", moved.join(", "), next + 1);
-                }
-                cx.state.voix.filter = next;
-                cx.state.voix.filter_message = message;
-            }
             let free = (0..FILTERS).find(|&f| !present(f));
             let add = icon_button(
                 ui,
@@ -790,20 +783,20 @@ fn filter(ui: &mut Ui, cx: &mut Cx) {
                 cx.state.voix.filter = new;
                 cx.state.voix.filter_message.clear();
             }
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                ScrollArea::horizontal().show(ui, |ui| {
-                    for &i in &all {
-                        let label = format!("Filtre {}", i + 1);
-                        if toggle(ui, &(i + 1).to_string(), &label, i == f, LINE) {
-                            cx.state.voix.filter = i;
-                            cx.state.voix.filter_message.clear();
-                        }
-                    }
-                });
-            });
-        },
-    );
+            let label = format!("Supprimer le filtre {}", f + 1);
+            let remove = icon_button(ui, &label, all.len() > 1, false, &[&CROSS[0], &CROSS[1]]);
+            if remove.clicked()
+                && let Some((next, moved)) = remove_filter(p, setter, f)
+            {
+                let mut message = format!("Filtre {} supprimé.", f + 1);
+                if !moved.is_empty() {
+                    message += &format!(" {} : filtre {}.", moved.join(", "), next + 1);
+                }
+                cx.state.voix.filter = next;
+                cx.state.voix.filter_message = message;
+            }
+        });
+    });
 
     let filter = &p.filters[f];
     let kind = filter.kind.value();

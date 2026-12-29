@@ -1,7 +1,8 @@
 //! Contrôles communs aux vues : curseur, menus et envoi des réglages à l'hôte.
 
 use egui::{
-    Button, Rect, Response, Slider, SliderClamping, Stroke, StrokeKind, Ui, UiBuilder, vec2,
+    Align, Button, Layout, Rect, Response, Slider, SliderClamping, Stroke, StrokeKind, Ui,
+    UiBuilder, vec2,
 };
 use nice_plug::prelude::*;
 
@@ -53,8 +54,31 @@ pub fn tab(ui: &mut Ui, selected: bool, text: &str) -> Response {
     response
 }
 
-/// Contour du focus, autour de l'élément : celui d'egui se confond avec le fond clair d'un élément choisi.
+/// Groupe collé à droite. Ses éléments s'ajoutent de gauche à droite, l'ordre que suit la touche Tab.
+pub fn at_right(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Rect {
+    let id = ui.next_auto_id().with("à droite");
+    // La largeur vient de l'image précédente ; à la première, l'image est recommencée.
+    let known = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0);
+    let space = ui.available_width() - known;
+    let from = ui.cursor().left() + space.max(0.0);
+    let rect = ui.available_rect_before_wrap().with_min_x(from);
+    let builder = UiBuilder::new()
+        .max_rect(rect)
+        .layout(Layout::left_to_right(Align::Center));
+    let used = ui.scope_builder(builder, add).response.rect;
+    if (used.width() - known).abs() > 0.5 {
+        ui.data_mut(|d| d.insert_temp(id, used.width()));
+        ui.ctx().request_discard("largeur du groupe de droite");
+    }
+    used
+}
+
+/// Contour du focus, autour de l'élément : celui d'egui se confond avec le fond clair d'un élément choisi. Fait aussi
+/// défiler la liste jusqu'à l'élément, ce qu'egui ne fait pas.
 pub fn focus_ring(ui: &Ui, response: &Response) {
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
     if response.has_focus() {
         let stroke = Stroke::new(2.0, theme::current().ink);
         let rect = response.rect.expand(2.0);
@@ -63,13 +87,10 @@ pub fn focus_ring(ui: &Ui, response: &Response) {
     }
 }
 
-/// Ligne d'un menu déroulant, vraie quand elle est choisie. egui ne fait pas défiler la liste jusqu'au focus clavier.
+/// Ligne d'un menu déroulant, vraie quand elle est choisie.
 pub fn menu_item(ui: &mut Ui, selected: bool, text: &str) -> bool {
     let response = ui.selectable_label(selected, text);
     focus_ring(ui, &response);
-    if response.gained_focus() {
-        response.scroll_to_me(None);
-    }
     response.clicked()
 }
 
@@ -147,6 +168,10 @@ pub fn slider<P: Param>(
         slider = slider.step_by(step);
     }
     let response = ui.add(slider);
+    // `response` entoure le curseur et le champ, mais son identifiant est celui des deux qui a le focus.
+    if let Some(focused) = ui.ctx().read_response(response.id) {
+        focus_ring(ui, &focused);
+    }
     send(
         setter,
         param,
@@ -294,6 +319,33 @@ mod tests {
             parse(fine, "−12,5 ct"),
             Some(fine.preview_normalized(-12.5))
         );
+    }
+
+    #[test]
+    fn un_groupe_a_droite_se_suit_de_gauche_a_droite_et_se_place_une_fois() {
+        let ctx = egui::Context::default();
+        for i in 0..3 {
+            let (mut rects, mut passes) = (vec![], 0);
+            let mut output = ctx.run_ui(RawInput::default(), |ui| {
+                passes += 1;
+                rects.clear();
+                ui.set_max_width(400.0);
+                ui.horizontal(|ui| {
+                    ui.label("Titre");
+                    at_right(ui, |ui| {
+                        rects = ["Un", "Deux"].map(|t| tab(ui, false, t).rect).to_vec();
+                    });
+                    rects.push(ui.max_rect());
+                });
+            });
+            output.textures_delta.clear();
+            assert!(rects[0].right() < rects[1].left());
+            assert!(
+                (rects[1].right() - rects[2].right()).abs() < 1.0,
+                "{rects:?}"
+            );
+            assert_eq!(passes, if i == 0 { 2 } else { 1 });
+        }
     }
 
     #[test]

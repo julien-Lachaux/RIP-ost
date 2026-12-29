@@ -70,9 +70,10 @@ Vue Réglages :
 
 Vérification finale :
 
-- [ ] Comparaison de chaque vue à la maquette
-- [ ] Parcours complet au clavier, contraste, lecteurs d'écran
-- [ ] Coût processeur de la fenêtre ouverte
+- [x] Comparaison de chaque vue à la maquette
+- [x] Parcours complet au clavier, vérifié par un test, et contraste dans les 12 thèmes
+- [ ] Lecteurs d'écran : egui-baseview 0.9 ne leur transmet rien, les noms sont prêts pour le jour où il le fera
+- [x] Coût processeur de la fenêtre ouverte : environ 1 ms de calcul par image, hors carte graphique, et 4 images par seconde au repos
 - [ ] Essai dans Lemon Studio
 
 Accessibilité, dès le premier écran : tous les réglages au clavier avec un focus visible, valeur saisissable au clavier, contraste d'au moins 4,5:1 pour le texte, aucune information portée par la couleur seule, noms exposés aux lecteurs d'écran si la bibliothèque le permet (AccessKit).
