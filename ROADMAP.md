@@ -25,7 +25,7 @@ Terminé quand une basse, un lead et une nappe se jouent sans clic ni repliement
 
 ## Jalon 2 : interface de la V1
 
-La maquette validée par Julien le 29 décembre 2026 sert de modèle. Le moteur couvre déjà ses réglages, sauf les harmoniques et Fondre dans l'éditeur de tables (jalon 4).
+La maquette validée par Julien le 29 décembre 2026 sert de modèle. Le moteur couvre déjà ses réglages. Restent l'existence d'une chaîne d'effets vide, à enregistrer, et quelques outils de l'éditeur de tables (jalon 4).
 
 Première fenêtre, à remplacer :
 
@@ -42,7 +42,7 @@ Base commune :
 
 Vue Voix :
 
-- [ ] Trois oscillateurs : table, déformation, onde, réglages
+- [ ] Trois oscillateurs : table, déformation, trames en perspective, réglages
 - [ ] Sub et deux bruits : forme ou sample, réglages, délai et enveloppe de volume
 - [ ] Filtres : ajout, suppression, courbe, filtre de chaque source
 
@@ -60,8 +60,8 @@ Vue Modulation :
 
 Vue Tables :
 
-- [ ] Navigateur des banques, avec les tables de l'utilisateur
-- [ ] Éditeur : dessin, trames, harmoniques, Normaliser, Lisser, Fondre
+- [ ] Navigateur des banques, avec les tables de l'utilisateur, aperçus et licences
+- [ ] Éditeur : dessin, miniatures des trames, harmoniques, outils ; une table de banque retouchée devient une copie
 
 Vue Réglages :
 
@@ -94,7 +94,7 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 - [x] Navigateur de presets : lecture, enregistrement, passage au suivant
 - [ ] Banque de presets d'origine, au-delà de « Init »
 - [x] Éditeur de wavetables : dessin, trames, normaliser, lisser, annulation, enregistrement en WAV
-- [ ] Éditeur de wavetables, partie calcul : 16 harmoniques réglables, Fondre de la première à la dernière trame, écoute avant enregistrement
+- [ ] Outils de l'éditeur : 16 harmoniques réglables, Fondre de la première à la dernière trame, nouvelle table, annulation sur 50 étapes (20 aujourd'hui), écoute avant enregistrement
 
 Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taille et nombre de trames bornés avant toute allocation, valeurs non finies refusées, chemins limités au dossier de l'utilisateur, fuzzing des lecteurs avec `cargo-fuzz`. Lecture hors du thread audio.
 
