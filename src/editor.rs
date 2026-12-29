@@ -1,4 +1,4 @@
-//! Fenêtre du plugin : réglages des oscillateurs, du filtre, des enveloppes et du jeu.
+//! Fenêtre du plugin : presets, réglages des oscillateurs, du filtre, des enveloppes et du jeu.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,17 +13,20 @@ use nice_plug_egui::{
 };
 
 use crate::banks::{self, BANKS};
+use crate::browser::Browser;
 use crate::params::SynthParams;
+use crate::presets;
 use crate::wavetables::{self, WavetableSlot};
 
 const WIDTH: f32 = 960.0;
-const HEIGHT: f32 = 480.0;
+const HEIGHT: f32 = 540.0;
 
 pub struct Gui {
     params: Arc<SynthParams>,
     context: Option<GuiContext>,
     /// Wavetables proposées, relues à chaque ouverture d'un menu.
     wavetables: Vec<String>,
+    browser: Browser,
 }
 
 pub fn create(params: Arc<SynthParams>) -> Option<EguiEditor<Gui>> {
@@ -35,6 +38,7 @@ pub fn create(params: Arc<SynthParams>) -> Option<EguiEditor<Gui>> {
             params,
             context: None,
             wavetables: Vec::new(),
+            browser: Browser::new(presets::user_dir()),
         },
     )
 }
@@ -49,6 +53,7 @@ impl NiceEguiApp for Gui {
         egui_ctx.set_theme(egui::Theme::Dark);
         self.context = Some(context);
         self.wavetables = wavetables::list();
+        self.browser.refresh();
         Ok(())
     }
 
@@ -57,15 +62,25 @@ impl NiceEguiApp for Gui {
             draw(
                 ui,
                 &self.params,
-                &context.param_setter(),
+                context,
+                &mut self.browser,
                 &mut self.wavetables,
             );
         }
     }
 }
 
-fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, files: &mut Vec<String>) {
+fn draw(
+    ui: &mut Ui,
+    params: &SynthParams,
+    context: &GuiContext,
+    browser: &mut Browser,
+    files: &mut Vec<String>,
+) {
+    let setter = &context.param_setter();
     egui::CentralPanel::default().show(ui, |ui| {
+        browser.ui(ui, context);
+        ui.separator();
         ui.spacing_mut().slider_width = 140.0;
         ui.columns(4, |columns| {
             for (o, osc) in params.osc.iter().enumerate() {
@@ -111,7 +126,7 @@ fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, files: &mut Vec
 }
 
 /// Ligne d'un menu déroulant, vraie quand elle est choisie. egui ne fait pas défiler la liste jusqu'au focus clavier.
-fn menu_item(ui: &mut Ui, selected: bool, text: &str) -> bool {
+pub(crate) fn menu_item(ui: &mut Ui, selected: bool, text: &str) -> bool {
     let response = ui.selectable_label(selected, text);
     if response.gained_focus() {
         response.scroll_to_me(None);
@@ -413,7 +428,9 @@ mod tests {
 
     #[test]
     fn tout_tient_dans_la_fenetre() {
-        let (ctx, host) = (egui::Context::default(), Host::default());
+        let ctx = egui::Context::default();
+        let context = GuiContext::new(Arc::new(Host::default()));
+        let mut browser = Browser::new(None);
         let p = SynthParams::default();
         for osc in &p.osc {
             // Refusé sans accès disque : le message d'erreur s'affiche.
@@ -430,11 +447,14 @@ mod tests {
                 ..Default::default()
             };
             let mut output = ctx.run_ui(input, |ui| {
-                draw(ui, &p, &ParamSetter::new(&host), &mut Vec::new());
+                draw(ui, &p, &context, &mut browser, &mut Vec::new());
             });
             output.textures_delta.clear();
             for shape in output.shapes {
-                if let egui::Shape::Text(text) = shape.shape {
+                // Un champ vide n'a pas de rectangle.
+                if let egui::Shape::Text(text) = shape.shape
+                    && !text.galley.text().is_empty()
+                {
                     let rect = text.visual_bounding_rect();
                     bottom = bottom.max(rect.bottom());
                     assert!(rect.right() <= WIDTH, "{} {rect}", text.galley.text());

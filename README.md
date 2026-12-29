@@ -53,11 +53,28 @@ Seize connexions relient chacune une source à un réglage, avec une quantité d
 - Destinations : position, niveau et hauteur de chaque oscillateur, coupure et résonance du filtre. À 100 %, la hauteur bouge de 24 demi-tons et la coupure de 96.
 - Un LFO repart à chaque note, ou suit la position du morceau si « Relance par note » est désactivé. La forme « Dessin » reste un triangle tant que l'interface ne permet pas de la dessiner.
 
+## Presets
+
+La barre du haut choisit un preset, passe au précédent ou au suivant, et enregistre le son actuel sous le nom saisi. Remplacer un preset demande une confirmation.
+
+Tes presets sont des fichiers `.ripost` dans `~/.local/share/rip-ost/presets` (ou `$XDG_DATA_HOME/rip-ost/presets`). Pour en ajouter un, copie-le dans ce dossier puis rouvre la liste. Pour en supprimer un, efface son fichier.
+
+Un preset retient le nom de ses wavetables, pas leur contenu : pour partager un preset qui utilise tes propres fichiers WAV, joins-les.
+
+Un preset téléchargé n'est pas digne de confiance : taille limitée à 8 Mio, valeurs non finies refusées, valeurs hors limites ramenées dans les limites, liens symboliques ignorés.
+
 ## Tester
 
 ```sh
 cargo test
 cargo clippy --all-targets -- -D warnings
+```
+
+Le lecteur de presets se teste aussi avec des fichiers aléatoires ([cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz), Rust nightly) :
+
+```sh
+mkdir -p fuzz/corpus/preset
+cargo +nightly fuzz run preset fuzz/corpus/preset presets -- -max_total_time=60
 ```
 
 La CI valide aussi les plugins compilés avec [clap-validator](https://github.com/free-audio/clap-validator) et [pluginval](https://github.com/Tracktion/pluginval).
@@ -81,11 +98,16 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/effects.rs` | Chaîne d'effets, sans dépendance au framework |
 | `src/effects_params.rs` | Paramètres des effets |
 | `src/editor.rs` | Fenêtre de réglages (egui) |
+| `src/browser.rs` | Barre de presets dans la fenêtre |
+| `src/presets.rs` | Lecture, contrôle et enregistrement des presets |
+| `presets/` | Presets d'origine, compilés dans le plugin |
+| `fuzz/` | Test du lecteur de presets avec des fichiers aléatoires |
 | `src/lib.rs` | Lien entre l'hôte et le moteur, export CLAP et VST3 |
 | `xtask/` | Commande `cargo xtask bundle` |
 
-Trois règles à garder :
+Quatre règles à garder :
 
 - Dans `process`, ni allocation, ni verrou, ni accès disque.
 - Les `id` des paramètres, `CLAP_ID` et `VST3_CLASS_ID` sont enregistrés dans les projets : ils ne changent plus après la première version publiée.
+- Un champ `#[persist]` vient d'un projet ou d'un preset : le code qui le lit doit borner et valider ce qu'il reçoit.
 - Le dépôt est sous licence MIT. Vital, Surge XT et Lemon Studio sont sous GPLv3 : on s'en inspire sans copier leur code.

@@ -45,7 +45,8 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 - [x] Banques de tables existantes, sous CC0 : AKWF-FREE et WaveEdit Online
 - [ ] Fuzzing du lecteur WAV avec `cargo-fuzz` (en attendant, un test abîme l'en-tête au hasard)
 - [ ] Modes de déformation (sync, bend, FM entre oscillateurs)
-- [ ] Navigateur de presets et banque d'origine
+- [x] Navigateur de presets : lecture, enregistrement, passage au suivant
+- [ ] Banque d'origine, une fois les nouveaux réglages fusionnés
 - [ ] Éditeur de wavetables
 
 Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taille et nombre de trames bornés avant toute allocation, valeurs non finies refusées, chemins limités au dossier de l'utilisateur, fuzzing des lecteurs avec `cargo-fuzz`. Lecture hors du thread audio.
