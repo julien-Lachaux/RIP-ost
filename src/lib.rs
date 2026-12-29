@@ -7,6 +7,7 @@ mod effects;
 mod effects_edit;
 mod effects_params;
 mod envelope;
+mod factory;
 mod filter;
 mod modulation;
 mod noise;
