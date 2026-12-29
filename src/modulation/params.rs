@@ -1,0 +1,161 @@
+//! Paramètres de modulation exposés à l'hôte. Les `id` sont enregistrés dans les projets : ne jamais les renommer.
+
+use nice_plug::prelude::*;
+
+use super::lfo::{Drawings, Lfo, Shape, Sync};
+use super::{Dest, HostTarget, LFOS, MACROS, ModPatch, ROUTES, Route, Source};
+use crate::envelope::Adsr;
+use crate::params::{percent, seconds};
+
+#[derive(Params)]
+pub struct ModParams {
+    /// L'enveloppe 1 est celle de l'amplitude, dans `SynthParams`.
+    #[nested(id_prefix = "env2", group = "Enveloppe 2")]
+    env2: EnvParams,
+    #[nested(id_prefix = "env3", group = "Enveloppe 3")]
+    env3: EnvParams,
+    #[nested(array, group = "LFO")]
+    lfos: [LfoParams; LFOS],
+    #[nested(array, group = "Macros")]
+    macros: [MacroParams; MACROS],
+    #[nested(array, group = "Matrice")]
+    routes: [RouteParams; ROUTES],
+    #[persist = "lfo_drawings"]
+    pub drawings: Drawings,
+}
+
+#[derive(Params)]
+struct EnvParams {
+    #[id = "attack"]
+    attack: FloatParam,
+    #[id = "decay"]
+    decay: FloatParam,
+    #[id = "sustain"]
+    sustain: FloatParam,
+    #[id = "release"]
+    release: FloatParam,
+}
+
+#[derive(Params)]
+struct LfoParams {
+    #[id = "lfo_shape"]
+    shape: EnumParam<Shape>,
+    #[id = "lfo_sync"]
+    sync: EnumParam<Sync>,
+    #[id = "lfo_rate"]
+    hz: FloatParam,
+    #[id = "lfo_retrigger"]
+    retrigger: BoolParam,
+}
+
+#[derive(Params)]
+struct MacroParams {
+    #[id = "macro"]
+    value: FloatParam,
+}
+
+#[derive(Params)]
+struct RouteParams {
+    #[id = "mod_source"]
+    source: EnumParam<Source>,
+    #[id = "mod_dest"]
+    dest: EnumParam<Dest>,
+    #[id = "mod_amount"]
+    amount: FloatParam,
+}
+
+impl EnvParams {
+    fn new(n: usize) -> Self {
+        Self {
+            attack: seconds(&format!("Env {n} Attaque"), 0.005, 0.001, 10.0),
+            decay: seconds(&format!("Env {n} Déclin"), 0.3, 0.001, 10.0),
+            sustain: percent(format!("Env {n} Maintien"), 0.0),
+            release: seconds(&format!("Env {n} Relâchement"), 0.2, 0.001, 10.0),
+        }
+    }
+
+    fn adsr(&self) -> Adsr {
+        Adsr {
+            attack: self.attack.value(),
+            decay: self.decay.value(),
+            sustain: self.sustain.value(),
+            release: self.release.value(),
+        }
+    }
+}
+
+impl Default for ModParams {
+    fn default() -> Self {
+        Self {
+            env2: EnvParams::new(2),
+            env3: EnvParams::new(3),
+            lfos: std::array::from_fn(|i| LfoParams {
+                shape: EnumParam::new(format!("LFO {} Forme", i + 1), Shape::Sine),
+                sync: EnumParam::new(format!("LFO {} Synchro", i + 1), Sync::Free),
+                hz: FloatParam::new(
+                    format!("LFO {} Vitesse", i + 1),
+                    2.0,
+                    FloatRange::Skewed {
+                        min: 0.01,
+                        max: 40.0,
+                        factor: 0.3,
+                    },
+                )
+                .with_unit(" Hz")
+                .with_value_to_string(formatters::v2s_f32_rounded(2)),
+                retrigger: BoolParam::new(format!("LFO {} Relance par note", i + 1), true),
+            }),
+            macros: std::array::from_fn(|i| MacroParams {
+                value: percent(format!("Macro {}", i + 1), 0.0)
+                    .with_poly_modulation_id(HostTarget::Macro(i).id()),
+            }),
+            routes: std::array::from_fn(|i| RouteParams {
+                source: EnumParam::new(format!("Mod {} Source", i + 1), Source::None),
+                dest: EnumParam::new(format!("Mod {} Destination", i + 1), Dest::Osc1Position),
+                amount: FloatParam::new(
+                    format!("Mod {} Quantité", i + 1),
+                    0.0,
+                    FloatRange::Linear {
+                        min: -1.0,
+                        max: 1.0,
+                    },
+                )
+                .with_unit(" %")
+                .with_value_to_string(formatters::v2s_f32_percentage(1))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
+            }),
+            drawings: Drawings::default(),
+        }
+    }
+}
+
+impl ModParams {
+    /// `host_mono` des oscillateurs est à compléter par l'appelant.
+    pub fn patch(&self) -> ModPatch {
+        let mut patch = ModPatch {
+            envs: [self.env2.adsr(), self.env3.adsr()],
+            lfos: self.lfos.each_ref().map(|l| Lfo {
+                shape: l.shape.value(),
+                sync: l.sync.value(),
+                hz: l.hz.value(),
+                retrigger: l.retrigger.value(),
+            }),
+            macros: self.macros.each_ref().map(|m| m.value.value()),
+            routes: self.routes.each_ref().map(|r| Route {
+                source: r.source.value(),
+                dest: r.dest.value(),
+                amount: r.amount.value(),
+            }),
+            host_mono: [0.0; HostTarget::COUNT],
+        };
+        for (i, m) in self.macros.iter().enumerate() {
+            patch.host_mono[HostTarget::Macro(i).id() as usize] = mono_offset(&m.value);
+        }
+        patch
+    }
+}
+
+/// Modulation globale appliquée par l'hôte, en valeur normalisée.
+pub fn mono_offset(p: &impl Param) -> f32 {
+    p.modulated_normalized_value() - p.unmodulated_normalized_value()
+}
