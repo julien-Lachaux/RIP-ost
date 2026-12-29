@@ -2,7 +2,7 @@
 
 Synthétiseur wavetable polyphonique pour Linux, en VST3 et CLAP. Il vise [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
-État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), l'import de wavetables WAV, unisson jusqu'à 8 voix, sub et bruit, un filtre par voix (passe-bas, passe-bande, passe-haut) avec sa propre enveloppe, une enveloppe de volume, le pitch bend, la pédale de maintien, un mode mono, le glissando, une matrice de modulation, six effets (distorsion, chorus, delay, réverbération, égaliseur, compresseur) et une fenêtre de réglages simple. Les effets sont coupés par défaut et ne sont pas encore dans la fenêtre : ils se règlent depuis l'hôte, dans Lemon Studio par le menu « Browse parameters » du canal. La suite est dans [ROADMAP.md](ROADMAP.md).
+État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), l'import de wavetables WAV, unisson jusqu'à 8 voix, sub et bruit, un filtre par voix (passe-bas, passe-bande, passe-haut) avec sa propre enveloppe, une enveloppe de volume, le pitch bend, la pédale de maintien, un mode mono, le glissando, une matrice de modulation, une chaîne d'effets (distorsion, chorus, delay, réverbération, égaliseur, compresseur, jusqu'à 8 de chaque, dans l'ordre voulu) et une fenêtre de réglages simple. La chaîne est vide par défaut et n'est pas encore dans la fenêtre : dans Lemon Studio, le menu « Browse parameters » du canal donne à chaque effet sa position, 0 pour un effet absent. La suite est dans [ROADMAP.md](ROADMAP.md).
 
 ## Compiler et installer
 
