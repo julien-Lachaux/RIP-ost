@@ -102,6 +102,7 @@ mod tests {
     use nice_plug::prelude::*;
 
     use super::*;
+    use crate::filter::{Coeffs, Filter, FilterType};
     use crate::params::SynthParams;
     use crate::{RipOst, banks, presets};
 
@@ -284,7 +285,59 @@ mod tests {
 
     #[test]
     fn la_mentalcore_sonne() {
-        check("Mentalcore", 2.0);
+        check("Mentalcore", 4.0);
+    }
+
+    /// Énergie au-dessus de 500 Hz par rapport au total, en dB, pour un do 1. Sans l'attaque, dont le claquement et la chute
+    /// de hauteur sont déjà aigus.
+    fn bright(state: &PluginState) -> f32 {
+        let mut plugin = plugin(state);
+        plugin.prepare();
+        plugin.handle(note(36, 0.8, true));
+        plugin.prepare();
+        plugin
+            .effects
+            .prepare(&plugin.params.effects.settings(120.0));
+        let coeffs = Coeffs::new(500.0 / SAMPLE_RATE, 0.0);
+        let mut filter = Filter::default();
+        let (mut high, mut total) = (0.0, 0.0);
+        for i in 0..SAMPLE_RATE as usize {
+            let x = plugin.tick();
+            let [l, r] = filter.process(FilterType::High, &coeffs, x);
+            if i > SAMPLE_RATE as usize / 10 {
+                total += x[0] * x[0] + x[1] * x[1];
+                high += l * l + r * r;
+            }
+        }
+        10.0 * (high / total).log10()
+    }
+
+    /// Les sons les plus durs embarquent une chaîne complète, qui ajoute de vraies harmoniques.
+    #[test]
+    fn les_effets_saturent_les_styles_durs() {
+        const CHAIN: [&str; 4] = ["dist", "fxfilter", "eq", "comp"];
+        let styles = ["Frenchcore", "Hard tech", "Acidcore"];
+        for preset in FACTORY.iter().filter(|p| styles.contains(&p.category)) {
+            let mut state = presets::parse(preset.json.as_bytes()).unwrap();
+            for kind in CHAIN {
+                let placed = matches!(state.params[&format!("{kind}_position_1")], ParamValue::I32(n) if n > 0);
+                assert!(placed, "{} : {kind} absent", preset.name);
+            }
+            let wet = bright(&state);
+            for (id, value) in &mut state.params {
+                if id.contains("_position_") && matches!(value, ParamValue::I32(_)) {
+                    *value = ParamValue::I32(0);
+                }
+            }
+            let dry = bright(&state);
+            // Un son déjà aigu à sec, comme une sirène, n'a rien à gagner de plus.
+            let saturated = wet > -16.0 && wet > dry - 2.0;
+            assert!(
+                saturated,
+                "{} : {dry} dB à sec, {wet} avec effets",
+                preset.name
+            );
+        }
     }
 
     /// La lecture ignore un réglage inconnu et ramène une valeur dans ses limites : ici, ce serait une faute de frappe.

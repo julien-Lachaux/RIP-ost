@@ -26,10 +26,31 @@
    "f32": 0.55
   },
   "chorus_position_1": {
-   "i32": 2
+   "i32": 6
   },
   "chorus_rate_1": {
    "f32": 1.2
+  },
+  "comp_attack_1": {
+   "f32": 0.005
+  },
+  "comp_chain_1": {
+   "i32": 1
+  },
+  "comp_makeup_1": {
+   "f32": 0
+  },
+  "comp_position_1": {
+   "i32": 5
+  },
+  "comp_ratio_1": {
+   "f32": 4
+  },
+  "comp_release_1": {
+   "f32": 0.08
+  },
+  "comp_threshold_1": {
+   "f32": -14
   },
   "decay": {
    "f32": 0.4
@@ -46,14 +67,26 @@
   "dist_chain_1": {
    "i32": 1
   },
+  "dist_chain_2": {
+   "i32": 1
+  },
   "dist_drive_1": {
-   "f32": 9.0
+   "f32": 24
+  },
+  "dist_drive_2": {
+   "f32": 14
   },
   "dist_mix_1": {
-   "f32": 0.4
+   "f32": 0.85
+  },
+  "dist_mix_2": {
+   "f32": 0.8
   },
   "dist_position_1": {
    "i32": 1
+  },
+  "dist_position_2": {
+   "i32": 3
   },
   "env2_attack": {
    "f32": 0.001
@@ -66,6 +99,24 @@
   },
   "env2_sustain": {
    "f32": 0.0
+  },
+  "eq_chain_1": {
+   "i32": 1
+  },
+  "eq_freq_1": {
+   "f32": 1400
+  },
+  "eq_high_1": {
+   "f32": 1
+  },
+  "eq_low_1": {
+   "f32": -2
+  },
+  "eq_mid_1": {
+   "f32": 5
+  },
+  "eq_position_1": {
+   "i32": 2
   },
   "filter_1": {
    "string": "filter1"
@@ -112,8 +163,26 @@
   "fine_3": {
    "f32": 0.0
   },
+  "fxfilter_chain_1": {
+   "i32": 1
+  },
+  "fxfilter_cutoff_1": {
+   "f32": 7500
+  },
+  "fxfilter_mix_1": {
+   "f32": 1
+  },
+  "fxfilter_position_1": {
+   "i32": 4
+  },
+  "fxfilter_resonance_1": {
+   "f32": 0.1
+  },
+  "fxfilter_type_1": {
+   "string": "low"
+  },
   "gain": {
-   "f32": 0.541
+   "f32": 1
   },
   "glide": {
    "f32": 0.09
@@ -163,6 +232,9 @@
   "mod_amount_8": {
    "f32": 0.4
   },
+  "mod_amount_9": {
+   "f32": 0.2
+  },
   "mod_dest_1": {
    "string": "osc1_pitch"
   },
@@ -187,6 +259,9 @@
   "mod_dest_8": {
    "string": "filter1_resonance"
   },
+  "mod_dest_9": {
+   "string": "fxfilter1_cutoff"
+  },
   "mod_source_1": {
    "string": "env2"
   },
@@ -210,6 +285,9 @@
   },
   "mod_source_8": {
    "string": "wheel"
+  },
+  "mod_source_9": {
+   "string": "macro3"
   },
   "mono": {
    "bool": true
@@ -266,7 +344,7 @@
    "f32": 0.2
   },
   "reverb_position_1": {
-   "i32": 3
+   "i32": 7
   },
   "semis_1": {
    "i32": 0

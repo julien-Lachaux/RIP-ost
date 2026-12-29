@@ -13,6 +13,27 @@
   "chain_present_1": {
    "bool": true
   },
+  "comp_attack_1": {
+   "f32": 0.004
+  },
+  "comp_chain_1": {
+   "i32": 1
+  },
+  "comp_makeup_1": {
+   "f32": 0
+  },
+  "comp_position_1": {
+   "i32": 5
+  },
+  "comp_ratio_1": {
+   "f32": 4
+  },
+  "comp_release_1": {
+   "f32": 0.06
+  },
+  "comp_threshold_1": {
+   "f32": -12
+  },
   "decay": {
    "f32": 0.4
   },
@@ -26,7 +47,7 @@
    "f32": 0.25
   },
   "delay_position_1": {
-   "i32": 3
+   "i32": 6
   },
   "delay_time_1": {
    "f32": 0.17
@@ -40,29 +61,41 @@
   "dist_chain_1": {
    "i32": 1
   },
+  "dist_chain_2": {
+   "i32": 1
+  },
   "dist_drive_1": {
-   "f32": 24.0
+   "f32": 34
+  },
+  "dist_drive_2": {
+   "f32": 24
   },
   "dist_mix_1": {
-   "f32": 0.9
+   "f32": 1
+  },
+  "dist_mix_2": {
+   "f32": 1
   },
   "dist_position_1": {
    "i32": 1
+  },
+  "dist_position_2": {
+   "i32": 3
   },
   "eq_chain_1": {
    "i32": 1
   },
   "eq_freq_1": {
-   "f32": 2000.0
+   "f32": 2000
   },
   "eq_high_1": {
-   "f32": -1.0
+   "f32": 0
   },
   "eq_low_1": {
-   "f32": -6.0
+   "f32": -8
   },
   "eq_mid_1": {
-   "f32": 5.0
+   "f32": 7
   },
   "eq_position_1": {
    "i32": 2
@@ -106,8 +139,26 @@
   "fine_2": {
    "f32": 0.0
   },
+  "fxfilter_chain_1": {
+   "i32": 1
+  },
+  "fxfilter_cutoff_1": {
+   "f32": 7000
+  },
+  "fxfilter_mix_1": {
+   "f32": 1
+  },
+  "fxfilter_position_1": {
+   "i32": 4
+  },
+  "fxfilter_resonance_1": {
+   "f32": 0.25
+  },
+  "fxfilter_type_1": {
+   "string": "low"
+  },
   "gain": {
-   "f32": 0.18
+   "f32": 0.687
   },
   "glide": {
    "f32": 0.09
@@ -142,6 +193,9 @@
   "mod_amount_4": {
    "f32": 0.5
   },
+  "mod_amount_5": {
+   "f32": 0.2
+  },
   "mod_dest_1": {
    "string": "filter1_cutoff"
   },
@@ -154,6 +208,9 @@
   "mod_dest_4": {
    "string": "osc1_pitch"
   },
+  "mod_dest_5": {
+   "string": "fxfilter1_cutoff"
+  },
   "mod_source_1": {
    "string": "lfo1"
   },
@@ -165,6 +222,9 @@
   },
   "mod_source_4": {
    "string": "wheel"
+  },
+  "mod_source_5": {
+   "string": "macro3"
   },
   "mono": {
    "bool": true
@@ -212,7 +272,7 @@
    "f32": 0.15
   },
   "reverb_position_1": {
-   "i32": 4
+   "i32": 7
   },
   "semis_1": {
    "i32": 0
