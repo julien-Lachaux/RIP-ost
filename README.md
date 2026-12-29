@@ -21,7 +21,7 @@ Depuis l'archive `rip-ost-…-linux-x86_64.tar.gz`, vérifie-la avec `sha256sum 
 
 ## Wavetables
 
-Le menu « Wavetable » de chaque oscillateur propose la table intégrée, tes fichiers, puis deux banques livrées avec le plugin : AKWF-FREE (34 tables) et WaveEdit Online (20 tables). Sources et licences : [wavetables/README.md](wavetables/README.md).
+Le menu « Wavetable » de chaque oscillateur propose la table intégrée, tes fichiers, puis deux banques livrées avec le plugin : Adventure Kid (34 tables) et WaveEdit (20 tables). Sources et licences : [wavetables/README.md](wavetables/README.md).
 
 Pour ajouter les tiennes, dépose tes fichiers WAV dans `~/.local/share/rip-ost/wavetables` (ou `$XDG_DATA_HOME/rip-ost/wavetables`), sous-dossiers compris, puis choisis-les dans le même menu.
 
@@ -33,13 +33,16 @@ Le projet enregistre le nom du fichier, pas son contenu : pour ouvrir le projet 
 
 ### Éditeur
 
-Le crayon de chaque oscillateur ouvre l'éditeur sur une copie de la table :
+La vue « Tables » montre les banques à gauche et l'éditeur à droite, pour l'oscillateur choisi en haut. Le crayon de chaque oscillateur y mène. Un clic sur une table la charge.
 
-- dessin à la souris, ou au clavier : flèches gauche et droite pour choisir une colonne, haut et bas pour la déplacer ;
-- trames à dupliquer, supprimer, reculer, avancer, lisser ou normaliser, avec 20 annulations ;
-- « Enregistrer » écrit un WAV flottant 32 bits dans le dossier ci-dessus et le choisit pour l'oscillateur. Un fichier existant n'est remplacé qu'après confirmation.
+- La première retouche d'une table de banque en crée une copie dans « Les tiennes ». La banque ne change pas.
+- L'onde se dessine à la souris, ou au clavier : flèches gauche et droite pour choisir une colonne, haut et bas pour la déplacer.
+- Les 16 premières harmoniques de la trame se règlent une par une.
+- Une trame peut être normalisée, lissée, dupliquée ou supprimée. « Fondre de la première à la dernière » recalcule toutes les trames entre les deux.
+- Chaque table garde 50 annulations.
+- « Enregistrer » écrit un WAV flottant 32 bits dans le dossier ci-dessus et le choisit pour l'oscillateur. Un autre fichier du même nom n'est remplacé qu'après confirmation.
 
-Les changements ne s'entendent qu'après l'enregistrement. Le moteur retire la composante continue et l'harmonique 1024 : l'onde affichée ensuite peut différer un peu du dessin. L'onde affichée ne tient pas compte des modulations ni de la déformation.
+Les retouches s'entendent tout de suite, mais ni le projet ni les presets ne les gardent avant l'enregistrement : enregistre avant de fermer la fenêtre. Le moteur retire la composante continue et l'harmonique 1024 : l'onde affichée ensuite peut différer un peu du dessin. L'onde affichée ne tient pas compte des modulations ni de la déformation.
 
 ## Samples
 
@@ -63,6 +66,8 @@ Chaque réglage a un curseur et un champ de saisie. Au clavier : Tab pour change
 
 Les oscillateurs ont des boutons rotatifs. À la souris : glisser vers le haut ou le bas (Maj pour affiner), double-cliquer pour la valeur par défaut, cliquer sur la valeur pour la saisir. Au clavier : flèches, Page préc. et Page suiv., Début, Fin, Suppr pour la valeur par défaut, Entrée pour saisir, Échap pour annuler. L'arc extérieur montre la somme des modulations.
 
+La vue « Réglages » propose douze thèmes, dont dix inspirés de thèmes FL Studio de la communauté, crédités sur leur carte. Le choix vaut pour toutes les fenêtres RIP-ost du même hôte et reste d'une session à l'autre. C'est une préférence, enregistrée dans `~/.config/rip-ost/theme` (ou `$XDG_CONFIG_HOME/rip-ost/theme`), jamais dans un preset ni dans le projet. Si ce fichier est absent ou abîmé, le thème sombre revient.
+
 Limites connues :
 
 - La fenêtre a une taille fixe.
@@ -80,6 +85,8 @@ Seize connexions relient chacune une source à un réglage, avec une quantité d
 ## Presets
 
 La barre du haut choisit un preset, passe au précédent ou au suivant, et enregistre le son actuel sous le nom saisi. Remplacer un preset demande une confirmation.
+
+La banque d'origine contient 36 sons, rangés en basses, leads, nappes, plucks, percussions et effets. La macro 1 change le timbre de chacun, et la molette, la vélocité ou la pression agissent sur certains.
 
 Tes presets sont des fichiers `.ripost` dans `~/.local/share/rip-ost/presets` (ou `$XDG_DATA_HOME/rip-ost/presets`). Pour en ajouter un, copie-le dans ce dossier puis rouvre la liste. Pour en supprimer un, efface son fichier.
 
@@ -133,7 +140,6 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/banks.rs` | Banques de tables livrées avec le plugin, lues dans `wavetables/` |
 | `src/wavetables.rs` | Dossiers de l'utilisateur, préparation des tables et des samples, passage au thread audio |
 | `src/wave_edit.rs` | Modèle de l'éditeur de wavetables, sans interface |
-| `src/wave_view.rs` | Écran d'édition d'une wavetable (egui) |
 | `src/warp.rs` | Déformation des oscillateurs : sync, bend, FM |
 | `src/params.rs` | Paramètres vus par l'hôte |
 | `src/effects.rs` | Chaîne d'effets, sans dépendance au framework |
@@ -141,6 +147,7 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/ui/` | Fenêtre (egui) : un fichier par vue, contrôles communs et bouton rotatif |
 | `src/browser.rs` | Barre de presets dans la fenêtre |
 | `src/theme.rs` | Couleurs des douze thèmes, thème courant et choix gardé dans `~/.config/rip-ost/theme` |
+| `src/factory.rs` | Liste des presets d'origine, et test qui les joue tous |
 | `src/presets.rs` | Lecture, contrôle et enregistrement des presets |
 | `presets/` | Presets d'origine, compilés dans le plugin |
 | `src/lib.rs` | Lien entre l'hôte et le moteur, export CLAP et VST3 |

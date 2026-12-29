@@ -8,6 +8,7 @@ mod effects;
 mod effects_edit;
 mod effects_params;
 mod envelope;
+mod factory;
 mod file_dialog;
 mod filter;
 mod modulation;
@@ -19,7 +20,6 @@ mod ui;
 mod warp;
 mod wav;
 mod wave_edit;
-mod wave_view;
 mod wavetables;
 
 use std::sync::Arc;

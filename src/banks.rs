@@ -2,6 +2,8 @@
 
 pub struct Bank {
     pub name: &'static str,
+    /// Origine et licence, montrées dans la vue Tables.
+    pub about: &'static str,
     /// Échantillons par trame dans les fichiers de la banque.
     pub frame_len: usize,
     pub tables: &'static [Table],
@@ -27,7 +29,8 @@ macro_rules! table {
 
 pub static BANKS: [Bank; 2] = [
     Bank {
-        name: "AKWF-FREE",
+        name: "Adventure Kid",
+        about: "Kristoffer Ekstrand, licence CC0. Une table par famille d’ondes.",
         frame_len: 600,
         tables: &[
             table!("akwf", "aguitar", "Guitare acoustique"),
@@ -67,7 +70,8 @@ pub static BANKS: [Bank; 2] = [
         ],
     },
     Bank {
-        name: "WaveEdit Online",
+        name: "WaveEdit",
+        about: "Communauté WaveEdit Online, annoncée CC0. 64 trames par table.",
         frame_len: 256,
         tables: &[
             table!("waveedit", "additive", "Additive"),

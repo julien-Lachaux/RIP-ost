@@ -78,9 +78,11 @@ pub struct Cx<'a> {
 }
 
 impl Cx<'_> {
-    /// Ouvre l'éditeur de wavetable de l'oscillateur `o`, à partir de zéro.
+    /// Mène à la vue Tables, réglée sur l'oscillateur `o`.
     pub fn open_tables(&mut self, o: usize) {
-        self.state.tables.open(o, &self.params.osc[o].wavetable);
+        self.state.view = View::Tables;
+        self.state.message.clear();
+        self.state.tables.edit(o);
     }
 }
 
@@ -137,10 +139,6 @@ fn draw(ui: &mut Ui, params: &SynthParams, context: &GuiContext, state: &mut Sta
         state,
     };
     egui::CentralPanel::default().show(ui, |ui| {
-        // L'éditeur garde un dessin non enregistré : il se ferme par ses propres boutons.
-        if cx.state.tables.is_editing() {
-            return tables::show(ui, cx);
-        }
         cx.state.browser.ui(ui, context);
         ui.separator();
         ui.horizontal(|ui| {
@@ -224,7 +222,6 @@ mod tests {
     use super::testing::{Host, key};
     use super::*;
     use crate::dsp::FILTERS;
-    use crate::wavetables::FileSlot;
 
     /// Affiche la fenêtre, puis avance de `tabs` éléments et valide.
     fn choose(tabs: usize) -> State {
@@ -273,15 +270,11 @@ mod tests {
         }
         // Écran plus haut que la fenêtre, car egui ne dessine pas ce qui en dépasse.
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(WIDTH, 4.0 * HEIGHT));
-        let editor = (View::Tables, "Éditeur");
-        for (view, name) in VIEWS.into_iter().chain([editor]) {
+        for (view, name) in VIEWS {
             let ctx = egui::Context::default();
             let mut state = State::new(Browser::new(None));
             state.view = view;
             state.message = knob::FULL.into();
-            if name == editor.1 {
-                state.tables.open(0, &FileSlot::default());
-            }
             let mut bottom = 0.0f32;
             for _ in 0..3 {
                 let input = RawInput {

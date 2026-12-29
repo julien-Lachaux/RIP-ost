@@ -78,6 +78,62 @@ impl UserFile for Sample {
     }
 }
 
+/// Aperçu d'une table dans une liste, sans la préparer pour le moteur.
+#[derive(Debug, PartialEq)]
+pub struct Thumbnail {
+    /// Trame du milieu.
+    pub wave: [f32; 64],
+    pub frames: usize,
+}
+
+impl Thumbnail {
+    pub fn new(samples: &[f32], frame_len: usize) -> Self {
+        let frames = samples.len() / frame_len;
+        let middle = &samples[frames / 2 * frame_len..][..frame_len];
+        Self {
+            wave: std::array::from_fn(|i| middle[i * frame_len / 64]),
+            frames,
+        }
+    }
+}
+
+impl Default for Thumbnail {
+    fn default() -> Self {
+        let table = Wavetable::new();
+        let frames: Vec<f32> = table
+            .frames
+            .iter()
+            .flat_map(|levels| &levels[MIP_LEVELS - 1][..TABLE_LEN])
+            .copied()
+            .collect();
+        Self::new(&frames, TABLE_LEN)
+    }
+}
+
+impl UserFile for Thumbnail {
+    const FOLDER: &str = Wavetable::FOLDER;
+    const MAX_LEN: u64 = Wavetable::MAX_LEN;
+    const TOO_BIG: &str = Wavetable::TOO_BIG;
+
+    fn read(bytes: &[u8]) -> Result<Self, &'static str> {
+        Ok(Self::new(&wav::parse(bytes)?, TABLE_LEN))
+    }
+
+    fn built_in(id: &str) -> Option<Self> {
+        let (table, frame_len) = banks::find(id)?;
+        Some(Self::new(&table.samples(), frame_len))
+    }
+}
+
+/// Lit un contenu livré avec le plugin ou un fichier de l'utilisateur. Accès disque : jamais sur le thread audio.
+pub fn open<T: UserFile>(name: &str) -> Result<T, String> {
+    if let Some(content) = T::built_in(name) {
+        return Ok(content);
+    }
+    let dir = user_dir::<T>().ok_or("dossier personnel introuvable")?;
+    load_from(&dir, name)
+}
+
 pub type WavetableSlot = FileSlot<Wavetable>;
 pub type SampleSlot = FileSlot<Sample>;
 
@@ -102,6 +158,15 @@ impl FileSlot<Wavetable> {
         shown
             .get_or_insert_with(|| Arc::new(richest(&Wavetable::new())))
             .clone()
+    }
+
+    /// Joue et montre une table en cours d'édition, sans changer le nom enregistré dans le projet.
+    pub fn preview(&self, samples: &[f32]) {
+        let table = analyse(samples, TABLE_LEN);
+        // Un chargement demandé avant la retouche remplacerait la table éditée.
+        self.requested.store(false, Ordering::Release);
+        *self.shown.write().unwrap() = table.preview().map(Arc::new);
+        self.ready.store(Some(Box::new(table)));
     }
 }
 
@@ -140,13 +205,7 @@ impl<T: UserFile> FileSlot<T> {
     /// Lit et prépare le fichier demandé. Lent, avec accès disque : jamais sur le thread audio. En cas d'échec, la valeur
     /// par défaut est jouée et le nom est gardé, pour que le projet retrouve son fichier quand il revient.
     pub fn load(&self) {
-        let result = self.name().map(|name| {
-            if let Some(content) = T::built_in(&name) {
-                return Ok(content);
-            }
-            let dir = user_dir::<T>().ok_or("dossier personnel introuvable")?;
-            load_from(&dir, &name)
-        });
+        let result = self.name().map(|name| open::<T>(&name));
         let (content, error) = match result {
             None => (T::default(), None),
             Some(Ok(content)) => (content, None),
@@ -607,6 +666,38 @@ mod tests {
         assert!((slot.shown().sample(0.0, 0, 0.25) - 1.0).abs() < 1e-3);
         slot.load();
         assert_eq!(slot.shown().frames[2].len(), 1);
+    }
+
+    #[test]
+    fn la_miniature_montre_la_trame_du_milieu() {
+        let built_in = Thumbnail::default();
+        assert_eq!(built_in.frames, 4);
+        // Dent de scie : troisième trame sur quatre.
+        assert!(built_in.wave[8] > 0.6 && built_in.wave[56] < -0.6);
+
+        let flute: Thumbnail = open("akwf:flute").unwrap();
+        assert_eq!(flute.frames, 17);
+        assert!(flute.wave.iter().any(|s| s.abs() > 0.1));
+
+        let tmp = TempDir::new("miniature");
+        let mut samples = vec![0.0; TABLE_LEN];
+        samples.extend(harmonic(1));
+        save_in(&tmp.tables(), "deux", &samples, false).unwrap();
+        let two: Thumbnail = load_from(&tmp.tables(), "deux.wav").unwrap();
+        assert_eq!(two.frames, 2);
+        assert!((two.wave[16] - 1.0).abs() < 1e-3);
+        assert!(load_from::<Thumbnail>(&tmp.tables(), "../deux.wav").is_err());
+    }
+
+    #[test]
+    fn la_table_en_cours_d_edition_se_joue_sans_changer_de_nom() {
+        let slot = WavetableSlot::default();
+        slot.select(Some("akwf:flute".into()));
+        slot.preview(&harmonic(1).collect::<Vec<_>>());
+        assert!(!slot.take_request());
+        assert_eq!(slot.take_ready().unwrap().frames.len(), 1);
+        assert_eq!(slot.shown().frames.len(), 1);
+        assert_eq!(slot.name().as_deref(), Some("akwf:flute"));
     }
 
     #[test]

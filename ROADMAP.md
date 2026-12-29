@@ -25,7 +25,7 @@ Terminé quand une basse, un lead et une nappe se jouent sans clic ni repliement
 
 ## Jalon 2 : interface de la V1
 
-La maquette validée par Julien le 29 décembre 2026 sert de modèle. Le moteur couvre déjà ses réglages. Restent l'existence d'une chaîne d'effets vide, à enregistrer, et quelques outils de l'éditeur de tables (jalon 4).
+La maquette validée par Julien le 29 décembre 2026 sert de modèle. Le moteur couvre déjà ses réglages. Reste l'existence d'une chaîne d'effets vide, à enregistrer.
 
 Première fenêtre, à remplacer :
 
@@ -60,13 +60,13 @@ Vue Modulation :
 
 Vue Tables :
 
-- [ ] Navigateur des banques, avec les tables de l'utilisateur, aperçus et licences
-- [ ] Éditeur : dessin, miniatures des trames, harmoniques, outils ; une table de banque retouchée devient une copie
+- [x] Navigateur des banques, avec les tables de l'utilisateur, aperçus et licences
+- [x] Éditeur : dessin, miniatures des trames, harmoniques, outils ; une table de banque retouchée devient une copie
 
 Vue Réglages :
 
-- [ ] 12 thèmes, contraste vérifié pour chacun
-- [ ] Thème gardé d'une session à l'autre, hors du projet et des presets
+- [x] 12 thèmes, contraste vérifié pour chacun
+- [x] Thème gardé d'une session à l'autre, hors du projet et des presets
 
 Vérification finale :
 
@@ -92,9 +92,10 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 - [x] Fuzzing des lecteurs de WAV et de presets avec `cargo-fuzz`
 - [x] Modes de déformation : sync, bend, FM entre oscillateurs
 - [x] Navigateur de presets : lecture, enregistrement, passage au suivant
-- [ ] Banque de presets d'origine, au-delà de « Init »
+- [x] Banque de presets d'origine : 36 sons, joués par un test
+- [ ] Écoute et retouche de la banque d'origine
 - [x] Éditeur de wavetables : dessin, trames, normaliser, lisser, annulation, enregistrement en WAV
-- [ ] Outils de l'éditeur : 16 harmoniques réglables, Fondre de la première à la dernière trame, nouvelle table, annulation sur 50 étapes (20 aujourd'hui), écoute avant enregistrement
+- [x] Outils de l'éditeur : 16 harmoniques réglables, Fondre de la première à la dernière trame, nouvelle table, annulation sur 50 étapes, écoute avant enregistrement
 
 Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taille et nombre de trames bornés avant toute allocation, valeurs non finies refusées, chemins limités au dossier de l'utilisateur, fuzzing des lecteurs avec `cargo-fuzz`. Lecture hors du thread audio.
 

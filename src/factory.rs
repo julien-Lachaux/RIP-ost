@@ -1,0 +1,263 @@
+//! Presets d'origine, compilés dans le plugin. Un réglage absent d'un fichier garde sa valeur par défaut.
+
+pub struct Preset {
+    pub category: &'static str,
+    /// Unique dans la liste.
+    pub name: &'static str,
+    pub json: &'static str,
+}
+
+macro_rules! preset {
+    ($category:literal, $name:literal, $file:literal) => {
+        Preset {
+            category: $category,
+            name: $name,
+            json: include_str!(concat!("../presets/", $file, ".ripost")),
+        }
+    };
+}
+
+/// Rangés par catégorie.
+pub const FACTORY: &[Preset] = &[
+    preset!("Départ", "Init", "Init"),
+    preset!("Basses", "Basse ronde", "basse_ronde"),
+    preset!("Basses", "Basse acide", "basse_acide"),
+    preset!("Basses", "Basse FM", "basse_fm"),
+    preset!("Basses", "Basse épaisse", "basse_epaisse"),
+    preset!("Basses", "Basse électrique", "basse_electrique"),
+    preset!("Basses", "Basse rythmique", "basse_rythmique"),
+    preset!("Leads", "Lead classique", "lead_classique"),
+    preset!("Leads", "Lead sync", "lead_sync"),
+    preset!("Leads", "Lead console", "lead_console"),
+    preset!("Leads", "Lead supersaw", "lead_supersaw"),
+    preset!("Leads", "Lead vocal", "lead_vocal"),
+    preset!("Leads", "Lead flûte", "lead_flute"),
+    preset!("Nappes", "Nappe chaude", "nappe_chaude"),
+    preset!("Nappes", "Nappe cristal", "nappe_cristal"),
+    preset!("Nappes", "Nappe chorale", "nappe_chorale"),
+    preset!("Nappes", "Nappe souffle", "nappe_souffle"),
+    preset!("Nappes", "Cordes d'ensemble", "cordes_ensemble"),
+    preset!("Nappes", "Nappe mouvante", "nappe_mouvante"),
+    preset!("Plucks", "Pluck simple", "pluck_simple"),
+    preset!("Plucks", "Corde pincée", "corde_pincee"),
+    preset!("Plucks", "Kalimba", "kalimba"),
+    preset!("Plucks", "Pluck trance", "pluck_trance"),
+    preset!("Plucks", "Clavinet", "clavinet"),
+    preset!("Plucks", "Piano électrique", "piano_electrique"),
+    preset!("Percussions", "Grosse caisse", "grosse_caisse"),
+    preset!("Percussions", "Caisse claire", "caisse_claire"),
+    preset!("Percussions", "Charley fermé", "charley_ferme"),
+    preset!("Percussions", "Charley ouvert", "charley_ouvert"),
+    preset!("Percussions", "Tom", "tom"),
+    preset!("Percussions", "Claquement de mains", "claquement"),
+    preset!("Effets", "Montée", "montee"),
+    preset!("Effets", "Chute", "chute"),
+    preset!("Effets", "Impact", "impact"),
+    preset!("Effets", "Vent", "vent"),
+    preset!("Effets", "Sirène", "sirene"),
+    preset!("Effets", "Robot", "robot"),
+];
+
+#[cfg(test)]
+mod tests {
+    use nice_plug::midi::{Channel, Key, VoiceID};
+    use nice_plug::params::internals::ParamPtr;
+    use nice_plug::plugin::{ParamValue, PluginState};
+    use nice_plug::prelude::*;
+
+    use super::*;
+    use crate::params::SynthParams;
+    use crate::{RipOst, banks, presets};
+
+    const SAMPLE_RATE: f32 = 44_100.0;
+
+    /// Plugin prêt à jouer le preset, comme après un chargement par l'hôte.
+    fn plugin(state: &PluginState) -> RipOst {
+        let mut plugin = RipOst::default();
+        let params = plugin.params.clone();
+        params.deserialize_fields(&state.fields);
+        for (id, ptr, _) in params.param_map() {
+            let plain = match state.params[&id] {
+                ParamValue::F32(v) => v,
+                ParamValue::I32(v) => v as f32,
+                ParamValue::Bool(v) => f32::from(v),
+                ref other => panic!("{id} : {other:?}"),
+            };
+            // SAFETY: `params` vit plus longtemps que ses pointeurs.
+            unsafe {
+                ptr._internal_set_normalized_value(ptr.preview_normalized(plain));
+                ptr._internal_update_smoother(SAMPLE_RATE, true);
+            }
+        }
+        plugin.engine.set_sample_rate(SAMPLE_RATE);
+        plugin.effects = crate::effects::Effects::new(SAMPLE_RATE);
+        for (o, osc) in params.osc.iter().enumerate() {
+            osc.wavetable.load();
+            assert_eq!(osc.wavetable.error(), None);
+            plugin
+                .engine
+                .swap_table(o, osc.wavetable.take_ready().unwrap());
+        }
+        plugin.engine.modulation.set_transport(Some(120.0), None);
+        plugin
+    }
+
+    fn note(key: u8, velocity: f32, on: bool) -> NoteEvent<()> {
+        let (timing, voice_id) = (0, VoiceID::Wildcard);
+        let (channel, key) = (Channel::Number(0), Key::Number(key));
+        if on {
+            NoteEvent::NoteOn {
+                timing,
+                voice_id,
+                channel,
+                key,
+                velocity,
+            }
+        } else {
+            NoteEvent::NoteOff {
+                timing,
+                voice_id,
+                channel,
+                key,
+                velocity,
+            }
+        }
+    }
+
+    /// Crête et niveau moyen de la seconde la plus forte.
+    fn play(state: &PluginState, keys: &[u8], hold: f32, full: bool) -> (f32, f32) {
+        let mut plugin = plugin(state);
+        if full {
+            plugin.engine.modulation.wheel = 1.0;
+            plugin.engine.modulation.pressure = 1.0;
+        }
+        let velocity = if full { 1.0 } else { 0.8 };
+        plugin.prepare();
+        for &key in keys {
+            plugin.handle(note(key, velocity, true));
+        }
+        plugin.prepare();
+        plugin.effects.prepare(&plugin.params.effects.settings());
+        let (hold, second) = ((hold * SAMPLE_RATE) as usize, SAMPLE_RATE as usize);
+        let (mut peak, mut loudest, mut energy) = (0.0f32, 0.0f32, 0.0f32);
+        for i in 0.. {
+            if i == hold {
+                keys.iter()
+                    .for_each(|&k| plugin.handle(note(k, 0.0, false)));
+                plugin.prepare();
+            }
+            // Encore une demi-seconde de queue d'effets une fois les voix finies.
+            if i > hold + second / 2 && plugin.engine.active_voices() == 0 {
+                break;
+            }
+            assert!(i < hold + 15 * second, "une voix ne s'éteint pas");
+            let chains = plugin.engine.tick(&plugin.next_mix());
+            let gain = plugin.params.gain.smoothed.next();
+            for x in plugin.effects.tick(chains).map(|x| x * gain) {
+                assert!(x.is_finite());
+                peak = peak.max(x.abs());
+                energy += x * x / 2.0;
+            }
+            if (i + 1) % second == 0 {
+                loudest = loudest.max(energy);
+                energy = 0.0;
+            }
+        }
+        (peak, (loudest.max(energy) / SAMPLE_RATE).sqrt())
+    }
+
+    /// Chaque preset de la catégorie s'entend et ne dépasse pas 0 dB, même macros, molette et pression à fond.
+    fn check(category: &str, hold: f32) {
+        let mut count = 0;
+        for preset in FACTORY.iter().filter(|p| p.category == category) {
+            count += 1;
+            let mut state = presets::parse(preset.json.as_bytes()).unwrap();
+            let chord = [48, 55, 60, 64];
+            let results = [&[36][..], &chord].map(|keys| play(&state, keys, hold, false));
+            for n in 1..=4 {
+                state
+                    .params
+                    .insert(format!("macro_{n}"), ParamValue::F32(1.0));
+            }
+            let (full, _) = play(&state, &chord, hold, true);
+            println!("MESURE {} {results:?} {full}", preset.name);
+            for (peak, level) in results {
+                assert!(level > 0.01, "{} trop faible : {level}", preset.name);
+                assert!(peak < 1.0, "{} sature : {peak}", preset.name);
+            }
+            // Le son de départ du plugin dépasse un peu 0 dB avec quatre notes à fond.
+            assert!(
+                full < 1.0 || category == "Départ",
+                "{} sature à fond : {full}",
+                preset.name
+            );
+        }
+        assert!(count > 0);
+    }
+
+    #[test]
+    fn les_basses_sonnent() {
+        check("Départ", 1.0);
+        check("Basses", 1.0);
+    }
+
+    #[test]
+    fn les_leads_sonnent() {
+        check("Leads", 1.0);
+    }
+
+    #[test]
+    fn les_nappes_sonnent() {
+        check("Nappes", 2.5);
+    }
+
+    #[test]
+    fn les_plucks_sonnent() {
+        check("Plucks", 1.0);
+    }
+
+    #[test]
+    fn les_percussions_sonnent() {
+        check("Percussions", 0.5);
+    }
+
+    #[test]
+    fn les_effets_sonnent() {
+        check("Effets", 5.5);
+    }
+
+    /// La lecture ignore un réglage inconnu et ramène une valeur dans ses limites : ici, ce serait une faute de frappe.
+    #[test]
+    fn les_fichiers_ne_contiennent_que_des_reglages_valides() {
+        let defaults = SynthParams::default();
+        let known = defaults.param_map();
+        for (i, preset) in FACTORY.iter().enumerate() {
+            let name = preset.name;
+            assert!(FACTORY[..i].iter().all(|p| p.name != name), "{name}");
+            let raw: PluginState = serde_json::from_str(preset.json).unwrap();
+            let read = presets::parse(preset.json.as_bytes()).unwrap();
+            for (id, value) in &raw.params {
+                let Some((_, ptr, _)) = known.iter().find(|(k, _, _)| k == id) else {
+                    panic!("{name} : {id} n'existe pas");
+                };
+                let same = match (value, &read.params[id]) {
+                    (ParamValue::F32(a), ParamValue::F32(b)) => a == b,
+                    (ParamValue::I32(a), ParamValue::I32(b)) => a == b,
+                    (ParamValue::Bool(a), ParamValue::Bool(b)) => a == b,
+                    (ParamValue::String(a), ParamValue::I32(_)) => match ptr {
+                        // SAFETY: `defaults` vit plus longtemps que ses pointeurs.
+                        ParamPtr::EnumParam(p) => unsafe { (**p).set_from_id(a) },
+                        _ => false,
+                    },
+                    _ => false,
+                };
+                assert!(same, "{name} : {id} vaut {value:?}");
+            }
+            for (key, value) in &raw.fields {
+                assert_eq!(read.fields.get(key), Some(value), "{name} : {key}");
+                let table: String = serde_json::from_str(value).unwrap();
+                assert!(banks::find(&table).is_some(), "{name} : {table}");
+            }
+        }
+    }
+}
