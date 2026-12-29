@@ -94,6 +94,8 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 - [x] Navigateur de presets : lecture, enregistrement, passage au suivant
 - [x] Banque de presets d'origine : 36 sons, joués par un test
 - [x] Écoute de la banque d'origine
+- [x] Deuxième série : 36 sons de techno, hard tech, frenchcore, acidcore, tribe et mentalcore, joués par un test
+- [ ] Écoute de la deuxième série
 - [x] Éditeur de wavetables : dessin, trames, normaliser, lisser, annulation, enregistrement en WAV
 - [x] Outils de l'éditeur : 16 harmoniques réglables, Fondre de la première à la dernière trame, nouvelle table, annulation sur 50 étapes, écoute avant enregistrement
 
