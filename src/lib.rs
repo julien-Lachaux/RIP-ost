@@ -1,11 +1,13 @@
 //! RIP-ost : synthétiseur wavetable polyphonique à deux oscillateurs, en VST3 et CLAP.
 
 mod dsp;
+mod editor;
 mod params;
 
 use std::sync::Arc;
 
 use nice_plug::prelude::*;
+use nice_plug_egui::EguiEditor;
 
 use dsp::{Engine, OscMix, Patch};
 use params::SynthParams;
@@ -103,12 +105,16 @@ impl Plugin for RipOst {
     const MIDI_INPUT: MidiConfig = MidiConfig::MidiCCs;
     const SAMPLE_ACCURATE_AUTOMATION: bool = true;
 
-    type Editor = ();
+    type Editor = EguiEditor<editor::Gui>;
     type SysExMessage = ();
     type BackgroundTask = ();
 
     fn params(&self) -> Arc<dyn Params> {
         self.params.clone()
+    }
+
+    fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
+        editor::create(self.params.clone())
     }
 
     fn activate(

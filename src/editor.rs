@@ -1,0 +1,265 @@
+//! Fenêtre du plugin : réglages des deux oscillateurs, de l'enveloppe et du volume.
+
+use std::sync::Arc;
+
+use egui::{Response, Slider, SliderClamping, Ui};
+use nice_plug::context::gui::GuiContext;
+use nice_plug::prelude::*;
+use nice_plug_egui::baseview::{HandlerError, dpi::LogicalSize};
+use nice_plug_egui::{
+    EguiEditor, EguiEditorState, EguiNiceSettings, Frame, NiceEguiApp, RepaintNotifier,
+    create_egui_editor,
+};
+
+use crate::params::SynthParams;
+
+const WIDTH: f32 = 720.0;
+const HEIGHT: f32 = 260.0;
+
+pub struct Gui {
+    params: Arc<SynthParams>,
+    context: Option<GuiContext>,
+}
+
+pub fn create(params: Arc<SynthParams>) -> Option<EguiEditor<Gui>> {
+    create_egui_editor(
+        EguiEditorState::from_size(LogicalSize::new(WIDTH, HEIGHT), 1.0),
+        RepaintNotifier::new(),
+        EguiNiceSettings::new().with_tile("RIP-ost"),
+        Gui {
+            params,
+            context: None,
+        },
+    )
+}
+
+impl NiceEguiApp for Gui {
+    fn build(
+        &mut self,
+        egui_ctx: egui::Context,
+        context: GuiContext,
+        _frame: &mut Frame,
+    ) -> Result<(), HandlerError> {
+        egui_ctx.set_theme(egui::Theme::Dark);
+        self.context = Some(context);
+        Ok(())
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
+        if let Some(context) = &self.context {
+            draw(ui, &self.params, &context.param_setter());
+        }
+    }
+}
+
+fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter) {
+    egui::CentralPanel::default().show(ui, |ui| {
+        ui.spacing_mut().slider_width = 140.0;
+        ui.columns(3, |columns| {
+            for (o, osc) in params.osc.iter().enumerate() {
+                let ui = &mut columns[o];
+                ui.heading(format!("Oscillateur {}", o + 1));
+                control(ui, setter, "Position", &osc.position);
+                control(ui, setter, "Niveau", &osc.level);
+                control(ui, setter, "Demi-tons", &osc.semis);
+                control(ui, setter, "Accord fin", &osc.fine);
+            }
+            let ui = &mut columns[2];
+            ui.heading("Enveloppe");
+            control(ui, setter, "Attaque", &params.attack);
+            control(ui, setter, "Déclin", &params.decay);
+            control(ui, setter, "Maintien", &params.sustain);
+            control(ui, setter, "Relâchement", &params.release);
+        });
+        ui.separator();
+        control(ui, setter, "Gain", &params.gain);
+    });
+}
+
+/// Curseur et champ de saisie d'un paramètre, utilisables à la souris et au clavier.
+fn control<P: Param>(ui: &mut Ui, setter: &ParamSetter, label: &str, param: &P) -> Response {
+    let label = ui.label(label);
+    let current = param.unmodulated_normalized_value();
+    let mut value = f64::from(current);
+    let mut slider = Slider::new(&mut value, 0.0..=1.0)
+        .clamping(SliderClamping::Edits)
+        .trailing_fill(true)
+        .update_while_editing(false)
+        .custom_formatter(|v, _| param.normalized_value_to_string(v as f32, true))
+        .custom_parser(|text| {
+            // Le champ relit son texte arrondi en perdant le focus : inchangé, il garde la valeur exacte.
+            if text == param.normalized_value_to_string(current, true) {
+                return Some(f64::from(current));
+            }
+            param
+                .string_to_normalized_value(&text.replace(',', "."))
+                .map(f64::from)
+        });
+    if let Some(steps) = param.step_count() {
+        slider = slider.step_by(1.0 / steps as f64);
+    }
+    let response = ui.add(slider).labelled_by(label.id);
+
+    // L'hôte enregistre l'automation entre `begin` et `end` : un glissement entier forme un seul geste.
+    let dragging = response.dragged() || response.drag_stopped();
+    let plain = param.preview_plain(value as f32);
+    let changed = response.changed() && plain != param.preview_plain(current);
+    if response.drag_started() || (changed && !dragging) {
+        setter.begin_set_parameter(param);
+    }
+    if changed {
+        setter.set_parameter(param, plain);
+    }
+    if response.drag_stopped() || (changed && !dragging) {
+        setter.end_set_parameter(param);
+    }
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use egui::{Event, Key, Modifiers, RawInput};
+
+    use super::*;
+
+    /// Hôte factice qui note les appels reçus.
+    #[derive(Default)]
+    struct Host(Mutex<Vec<&'static str>>);
+
+    impl Host {
+        fn take(&self) -> Vec<&'static str> {
+            std::mem::take(&mut self.0.lock().unwrap())
+        }
+    }
+
+    impl GuiContextInner for Host {
+        fn plugin_api(&self) -> PluginApi {
+            PluginApi::Clap
+        }
+        unsafe fn raw_begin_set_parameter(&self, _: ParamPtr) {
+            self.0.lock().unwrap().push("begin");
+        }
+        unsafe fn raw_set_parameter_normalized(&self, _: ParamPtr, _: f32) {
+            self.0.lock().unwrap().push("set");
+        }
+        unsafe fn raw_end_set_parameter(&self, _: ParamPtr) {
+            self.0.lock().unwrap().push("end");
+        }
+        fn get_state(&self) -> PluginState {
+            unimplemented!()
+        }
+        fn set_state(&self, _: PluginState) {}
+        fn request_restart(&self) {}
+    }
+
+    fn frame<P: Param>(
+        ctx: &egui::Context,
+        host: &Host,
+        param: &P,
+        events: Vec<Event>,
+    ) -> Response {
+        let mut response = None;
+        let input = RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            response = Some(control(ui, &ParamSetter::new(host), "Test", param));
+        });
+        output.textures_delta.clear();
+        response.unwrap()
+    }
+
+    fn key(key: Key) -> Vec<Event> {
+        [true, false]
+            .map(|pressed| Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            })
+            .to_vec()
+    }
+
+    fn clavier<P: Param>(param: &P) {
+        let (ctx, host) = (egui::Context::default(), Host::default());
+        frame(&ctx, &host, param, vec![]);
+        frame(&ctx, &host, param, vec![]);
+        assert!(host.take().is_empty(), "rien n'est envoyé sans action");
+        frame(&ctx, &host, param, key(Key::Tab));
+        frame(&ctx, &host, param, key(Key::ArrowRight));
+        frame(&ctx, &host, param, vec![]);
+        assert_eq!(host.take(), ["begin", "set", "end"], "{}", param.name());
+    }
+
+    #[test]
+    fn chaque_reglage_repond_au_clavier() {
+        let p = SynthParams::default();
+        for osc in &p.osc {
+            clavier(&osc.semis);
+            clavier(&osc.fine);
+        }
+        clavier(&p.osc[1].position);
+        clavier(&p.osc[1].level);
+        for param in [&p.attack, &p.decay, &p.sustain, &p.release, &p.gain] {
+            clavier(param);
+        }
+    }
+
+    #[test]
+    fn passer_sur_le_champ_ne_change_rien_et_la_saisie_est_envoyee() {
+        // La valeur par défaut, 2/3, s'affiche arrondie : « 67 % ».
+        let p = SynthParams::default();
+        let param = &p.osc[0].position;
+        let (ctx, host) = (egui::Context::default(), Host::default());
+        frame(&ctx, &host, param, vec![]);
+        for _ in 0..3 {
+            frame(&ctx, &host, param, key(Key::Tab));
+            frame(&ctx, &host, param, vec![]);
+        }
+        assert!(host.take().is_empty());
+
+        let (ctx, host) = (egui::Context::default(), Host::default());
+        frame(&ctx, &host, param, vec![]);
+        for _ in 0..2 {
+            frame(&ctx, &host, param, key(Key::Tab));
+            frame(&ctx, &host, param, vec![]);
+        }
+        frame(&ctx, &host, param, vec![Event::Text("35".into())]);
+        frame(&ctx, &host, param, key(Key::Enter));
+        frame(&ctx, &host, param, vec![]);
+        assert_eq!(host.take(), ["begin", "set", "end"]);
+    }
+
+    #[test]
+    fn un_glissement_forme_un_seul_geste() {
+        let p = SynthParams::default();
+        let (ctx, host) = (egui::Context::default(), Host::default());
+        let rect = frame(&ctx, &host, &p.sustain, vec![]).rect;
+        let button = |x, pressed| Event::PointerButton {
+            pos: egui::pos2(x, rect.center().y),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let to = |x| Event::PointerMoved(egui::pos2(x, rect.center().y));
+        let x = rect.left() + 10.0;
+        frame(&ctx, &host, &p.sustain, vec![to(x)]);
+        frame(&ctx, &host, &p.sustain, vec![button(x, true)]);
+        frame(&ctx, &host, &p.sustain, vec![to(x + 20.0)]);
+        frame(&ctx, &host, &p.sustain, vec![to(x + 40.0)]);
+        frame(&ctx, &host, &p.sustain, vec![button(x + 40.0, false)]);
+        frame(&ctx, &host, &p.sustain, vec![]);
+        let calls = host.take();
+        assert_eq!(calls.first(), Some(&"begin"));
+        assert_eq!(calls.last(), Some(&"end"));
+        assert!(calls.len() > 3, "{calls:?}");
+        assert!(
+            calls[1..calls.len() - 1].iter().all(|c| *c == "set"),
+            "{calls:?}"
+        );
+    }
+}
