@@ -332,8 +332,9 @@ fn resize_corner(ui: &mut Ui, last: &mut Resize) {
     }
     if wanted != zoom {
         last.asked = Some(now);
-    } else if last.zoom.is_none() {
-        // À la première image, egui remplace la taille de la fenêtre par 10 000 points si un zoom était gardé.
+    } else if ui.ctx().cumulative_frame_nr() == 0 {
+        // À la première image, egui remplace la taille de la fenêtre par 10 000 points si un zoom était gardé. Il peut la
+        // dessiner en plusieurs passes.
         ui.ctx().request_repaint();
     } else if let Some(saved) = last.restore.take() {
         (wanted, restored) = (saved, true);
@@ -539,7 +540,10 @@ mod tests {
                 time: Some(f64::from(time)),
                 ..Default::default()
             };
-            let mut output = ctx.run_ui(input, |ui| resize_corner(ui, &mut last));
+            let mut output = ctx.run_ui(input, |ui| {
+                resize_corner(ui, &mut last);
+                ui.ctx().request_discard("deuxième passe");
+            });
             output.textures_delta.clear();
             assert_eq!(ctx.zoom_factor(), 0.8, "image {time}");
         }
