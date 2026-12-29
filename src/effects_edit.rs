@@ -5,8 +5,11 @@
 
 use nice_plug::prelude::*;
 
+use crate::curves;
 use crate::effects::{CHAINS, COPIES, Kind, SLOTS};
-use crate::effects_params::EffectsParams;
+use crate::effects_params::{Division, EffectsParams};
+use crate::filter::FilterType;
+use crate::modulation::{Dest, links};
 use crate::params::SynthParams;
 
 /// Un type et le numéro de l'exemplaire, à partir de zéro.
@@ -20,6 +23,7 @@ pub fn name(kind: Kind) -> &'static str {
         Kind::Reverb => "Réverbération",
         Kind::Equalizer => "Égaliseur",
         Kind::Compressor => "Compresseur",
+        Kind::Filter => "Filtre",
     }
 }
 
@@ -69,6 +73,12 @@ pub fn add(effects: &EffectsParams, setter: &ParamSetter, chain: i32, kind: Kind
     for (_, knob) in &p.knobs {
         set(setter, *knob, knob.default_plain_value());
     }
+    if kind == Kind::Delay {
+        set(setter, &effects.delay[n].sync, Division::Free);
+    }
+    if kind == Kind::Filter {
+        set(setter, &effects.filter[n].kind, FilterType::Low);
+    }
     set(setter, p.on, true);
     set(setter, p.chain, chain);
     // En dernier : l'effet ne sonne qu'une fois réglé.
@@ -76,8 +86,15 @@ pub fn add(effects: &EffectsParams, setter: &ParamSetter, chain: i32, kind: Kind
     Some((kind, n))
 }
 
-pub fn remove(effects: &EffectsParams, setter: &ParamSetter, (kind, n): Copy) {
-    set(setter, effects.get(kind, n).position, 0);
+/// Retire un effet et ses liaisons de modulation, qui agiraient sinon sur le prochain effet du même type.
+pub fn remove(params: &SynthParams, setter: &ParamSetter, (kind, n): Copy) {
+    set(setter, params.effects.get(kind, n).position, 0);
+    if kind == Kind::Filter {
+        let routes = &params.modulation.routes;
+        for (i, _) in links::onto(routes, Dest::EffectFilter1Cutoff.nth(n)) {
+            links::remove(routes, setter, i);
+        }
+    }
 }
 
 /// Amène un effet au rang `to` de sa chaîne, à partir de zéro.
@@ -140,7 +157,7 @@ pub fn remove_chain(params: &SynthParams, setter: &ParamSetter, chain: i32) -> O
         }
     }
     for copy in list {
-        remove(&params.effects, setter, copy);
+        remove(params, setter, copy);
     }
     let p = &params.effects.chains[chain as usize - 1];
     set(setter, &p.volume, p.volume.default_plain_value());
@@ -190,10 +207,10 @@ pub fn curve(effects: &EffectsParams, (kind, n): Copy) -> Vec<Vec<[f32; 2]>> {
                 .map(|offset| line(96, &|x| 0.5 - height * (TAU * (x * cycles + offset)).sin()))
                 .into()
         }
-        // Un trait par écho.
+        // Un trait par écho. L'interface ne connaît pas le tempo : en synchro, les écarts sont ceux de 120.
         Kind::Delay => {
             let p = &effects.delay[n];
-            let gap = (p.time.value() * 0.47).max(0.016);
+            let gap = (p.seconds(120.0) * 0.47).max(0.016);
             (0..40)
                 .map(|i| {
                     let height = match i {
@@ -216,10 +233,17 @@ pub fn curve(effects: &EffectsParams, (kind, n): Copy) -> Vec<Vec<[f32; 2]>> {
         }
         // Gain réel du filtre, de 20 Hz à 20 kHz.
         Kind::Equalizer => {
-            let settings = effects.settings().eq[n];
+            let settings = effects.settings(120.0).eq[n];
             vec![line(96, &|x| {
                 let db = settings.response_db(20.0 * 1000f32.powf(x), 48_000.0);
                 0.5 - HALF * db / 18.0
+            })]
+        }
+        Kind::Filter => {
+            let p = &effects.filter[n];
+            let (kind, cutoff, resonance) = (p.kind.value(), p.cutoff.value(), p.resonance.value());
+            vec![line(96, &|x| {
+                curves::filter_y(kind, cutoff, resonance, curves::x_to_hz(x))
             })]
         }
         // Niveau de sortie selon l'entrée, de -60 à 0 dB.
@@ -279,7 +303,7 @@ mod tests {
         assert_eq!(in_chain(fx, 2), [(DIST, 1)]);
 
         // Un exemplaire repris ne garde rien de l'effet supprimé.
-        remove(fx, &s, (DIST, 0));
+        remove(&p, &s, (DIST, 0));
         assert_eq!(in_chain(fx, 1), [(DELAY, 0)]);
         add(fx, &s, 1, DIST);
         assert_eq!(in_chain(fx, 1), [(DELAY, 0), (DIST, 0)]);
@@ -297,7 +321,7 @@ mod tests {
         assert_eq!(free(fx, DELAY), None);
         assert_eq!(add(fx, &s, 1, DELAY), None);
         assert!(add(fx, &s, 1, DIST).is_some(), "les autres types restent");
-        remove(fx, &s, (DELAY, 4));
+        remove(&p, &s, (DELAY, 4));
         assert_eq!(free(fx, DELAY), Some(4));
     }
 
@@ -329,7 +353,7 @@ mod tests {
         for _ in 0..3 * SLOTS {
             let next = add(fx, &s, 1, DELAY).unwrap();
             assert_eq!(in_chain(fx, 1), [a, last, next]);
-            remove(fx, &s, last);
+            remove(&p, &s, last);
             last = next;
         }
     }

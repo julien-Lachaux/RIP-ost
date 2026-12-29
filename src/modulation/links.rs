@@ -5,6 +5,7 @@ use nice_plug::prelude::*;
 use super::params::RouteParams;
 use super::{Dest, ROUTES, Source};
 use crate::dsp::{FILTERS, OSCS, SOURCES};
+use crate::effects::COPIES;
 
 type Routes = [RouteParams; ROUTES];
 
@@ -71,8 +72,8 @@ pub fn disconnect(routes: &Routes, setter: &ParamSetter, source: Source, dest: D
     }
 }
 
-/// Destinations à proposer, groupées par source sonore puis par filtre présent.
-pub fn dests(present: [bool; FILTERS]) -> impl Iterator<Item = Dest> {
+/// Destinations à proposer, groupées par source sonore puis par filtre présent, ceux des voix avant ceux des effets.
+pub fn dests(present: [bool; FILTERS], effects: [bool; COPIES]) -> impl Iterator<Item = Dest> {
     let at = |first: Dest, i: usize| Dest::from_index(first as usize + i);
     let sources = (0..SOURCES).flat_map(move |s| {
         let position = (s < OSCS).then(|| at(Dest::Osc1Position, s));
@@ -83,7 +84,10 @@ pub fn dests(present: [bool; FILTERS]) -> impl Iterator<Item = Dest> {
     let filters = (0..FILTERS)
         .filter(move |&f| present[f])
         .flat_map(move |f| [at(Dest::Filter1Cutoff, f), at(Dest::Filter1Resonance, f)]);
-    sources.chain(filters)
+    let effects = (0..COPIES)
+        .filter(move |&n| effects[n])
+        .map(move |n| at(Dest::EffectFilter1Cutoff, n));
+    sources.chain(filters).chain(effects)
 }
 
 #[cfg(test)]
@@ -149,7 +153,10 @@ mod tests {
         let p = ModParams::default();
         let (r, s) = (&p.routes, &ParamSetter::new(&Host));
         assert_eq!(connect(r, s, Source::None, Dest::Osc1Level, 0.2), None);
-        for (i, dest) in dests([true; FILTERS]).take(ROUTES).enumerate() {
+        for (i, dest) in dests([true; FILTERS], [true; COPIES])
+            .take(ROUTES)
+            .enumerate()
+        {
             assert_eq!(connect(r, s, Source::Macro1, dest, 0.2), Some(i));
         }
         assert_eq!(connect(r, s, Source::Macro2, Dest::Osc1Level, 0.2), None);
@@ -159,14 +166,14 @@ mod tests {
 
     #[test]
     fn seuls_les_filtres_presents_sont_proposes() {
-        let names = |present| -> Vec<&str> {
-            dests(present)
+        let names = |present, effects| -> Vec<&str> {
+            dests(present, effects)
                 .map(|d| Dest::variants()[d.to_index()])
                 .collect()
         };
         let mut present = [false; FILTERS];
         present[2] = true;
-        let some = names(present);
+        let some = names(present, std::array::from_fn(|n| n == 1));
         assert_eq!(
             some[..4],
             [
@@ -177,9 +184,16 @@ mod tests {
             ]
         );
         let filters: Vec<_> = some.iter().filter(|n| n.starts_with("Filtre")).collect();
-        assert_eq!(filters, [&"Filtre 3 Coupure", &"Filtre 3 Résonance"]);
+        assert_eq!(
+            filters,
+            [
+                &"Filtre 3 Coupure",
+                &"Filtre 3 Résonance",
+                &"Filtre effet 2 Coupure"
+            ]
+        );
         // Tous présents : chaque destination une seule fois.
-        let mut all = names([true; FILTERS]);
+        let mut all = names([true; FILTERS], [true; COPIES]);
         all.sort();
         let mut want = Dest::variants().to_vec();
         want.sort();
