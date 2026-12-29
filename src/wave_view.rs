@@ -10,7 +10,7 @@ use crate::wave_edit::{COLUMNS, WaveEdit};
 use crate::wavetables::{self, SaveError, WavetableSlot};
 
 const VIEW_HEIGHT: f32 = 56.0;
-const CANVAS_HEIGHT: f32 = 220.0;
+const CANVAS_HEIGHT: f32 = 400.0;
 /// Pas des flèches haut et bas, sur une amplitude de -1 à 1.
 const KEY_STEP: f32 = 0.05;
 
@@ -109,7 +109,9 @@ impl WaveEditor {
         self.canvas(ui);
         ui.label("Dessine à la souris. Au clavier : gauche et droite choisissent une colonne, haut et bas la déplacent.");
         let close = self.file_bar(ui, slot);
-        ui.label(&self.message);
+        if !self.message.is_empty() {
+            ui.label(&self.message);
+        }
         close
     }
 
