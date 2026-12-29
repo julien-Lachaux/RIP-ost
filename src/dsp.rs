@@ -69,7 +69,7 @@ impl Wavetable {
     }
 
     /// `position` de 0 à 1 parcourt les trames, `phase` est dans [0, 1[.
-    fn sample(&self, position: f32, level: usize, phase: f32) -> f32 {
+    pub fn sample(&self, position: f32, level: usize, phase: f32) -> f32 {
         let x = phase * TABLE_LEN as f32;
         let i = (x as usize).min(TABLE_LEN - 1);
         let read = |frame: usize| {

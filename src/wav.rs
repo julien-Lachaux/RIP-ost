@@ -55,6 +55,29 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<f32>, &'static str> {
     Ok(out)
 }
 
+/// WAV mono en flottants 32 bits, avec le bloc `clm ` qui annonce des trames de 2048 à Serum et à ceux qui le lisent.
+pub fn encode(samples: &[f32]) -> Vec<u8> {
+    let data_len = samples.len() as u32 * 4;
+    let mut out = Vec::with_capacity(samples.len() * 4 + 78);
+    out.extend(b"RIFF");
+    out.extend((data_len + 70).to_le_bytes());
+    out.extend(b"WAVEfmt ");
+    out.extend(16u32.to_le_bytes());
+    out.extend(FLOAT.to_le_bytes());
+    out.extend(1u16.to_le_bytes());
+    out.extend(44_100u32.to_le_bytes());
+    out.extend(176_400u32.to_le_bytes());
+    out.extend(4u16.to_le_bytes());
+    out.extend(32u16.to_le_bytes());
+    out.extend(b"clm ");
+    out.extend(26u32.to_le_bytes());
+    out.extend(b"<!>2048 10000000 wavetable");
+    out.extend(b"data");
+    out.extend(data_len.to_le_bytes());
+    out.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
+    out
+}
+
 type Decode = fn(&[u8]) -> f32;
 
 /// Décodeur du premier canal, octets par échantillon, nombre de canaux.
@@ -178,6 +201,15 @@ pub mod tests {
             chunk(b"data", &[0x00, 0x40].repeat(FRAME_LEN)),
         ]);
         assert_eq!(parse(&w).unwrap(), vec![0.5; FRAME_LEN]);
+    }
+
+    #[test]
+    fn relit_ce_qu_il_ecrit() {
+        let samples: Vec<f32> = (0..2 * FRAME_LEN).map(|i| i as f32 / 4096.0).collect();
+        let bytes = encode(&samples);
+        let riff_len = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
+        assert_eq!(riff_len as usize + 8, bytes.len());
+        assert_eq!(parse(&bytes).unwrap(), samples);
     }
 
     #[test]

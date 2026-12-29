@@ -13,16 +13,19 @@ use nice_plug_egui::{
 };
 
 use crate::params::SynthParams;
+use crate::wave_view::{WaveEditor, waveform};
 use crate::wavetables::{self, WavetableSlot};
 
 const WIDTH: f32 = 720.0;
-const HEIGHT: f32 = 340.0;
+const HEIGHT: f32 = 430.0;
 
 pub struct Gui {
     params: Arc<SynthParams>,
     context: Option<GuiContext>,
     /// Wavetables proposées, relues à chaque ouverture d'un menu.
     wavetables: Vec<String>,
+    /// Écran d'édition, à la place des réglages quand il est ouvert.
+    wave_editor: Option<WaveEditor>,
 }
 
 pub fn create(params: Arc<SynthParams>) -> Option<EguiEditor<Gui>> {
@@ -34,6 +37,7 @@ pub fn create(params: Arc<SynthParams>) -> Option<EguiEditor<Gui>> {
             params,
             context: None,
             wavetables: Vec::new(),
+            wave_editor: None,
         },
     )
 }
@@ -52,18 +56,33 @@ impl NiceEguiApp for Gui {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
-        if let Some(context) = &self.context {
-            draw(
+        if let Some(editor) = &mut self.wave_editor {
+            let slot = &self.params.osc[editor.osc].wavetable;
+            let closed = egui::CentralPanel::default().show(ui, |ui| editor.show(ui, slot));
+            if closed.inner {
+                self.wave_editor = None;
+                self.wavetables = wavetables::list();
+            }
+        } else if let Some(context) = &self.context {
+            let edited = draw(
                 ui,
                 &self.params,
                 &context.param_setter(),
                 &mut self.wavetables,
             );
+            self.wave_editor = edited.map(|o| WaveEditor::new(o, &self.params.osc[o].wavetable));
         }
     }
 }
 
-fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, files: &mut Vec<String>) {
+/// Rend l'oscillateur dont l'utilisateur veut éditer la wavetable.
+fn draw(
+    ui: &mut Ui,
+    params: &SynthParams,
+    setter: &ParamSetter,
+    files: &mut Vec<String>,
+) -> Option<usize> {
+    let mut edited = None;
     egui::CentralPanel::default().show(ui, |ui| {
         ui.spacing_mut().slider_width = 140.0;
         ui.columns(3, |columns| {
@@ -72,6 +91,10 @@ fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, files: &mut Vec
                 ui.heading(format!("Oscillateur {}", o + 1));
                 if wavetable_menu(ui, &osc.wavetable, files) {
                     *files = wavetables::list();
+                }
+                waveform(ui, &osc.wavetable.shown(), osc.position.value());
+                if ui.button("Éditer la wavetable").clicked() {
+                    edited = Some(o);
                 }
                 control(ui, setter, "Position", &osc.position);
                 control(ui, setter, "Niveau", &osc.level);
@@ -88,6 +111,7 @@ fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, files: &mut Vec
         ui.separator();
         control(ui, setter, "Gain", &params.gain);
     });
+    edited
 }
 
 /// Choix de la wavetable, et raison d'un échec de chargement. Vrai quand le menu vient d'être ouvert ou fermé.
@@ -327,13 +351,19 @@ mod tests {
             osc.wavetable.load();
         }
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(WIDTH, HEIGHT));
-        for _ in 0..3 {
+        let mut editor = WaveEditor::new(0, &p.osc[0].wavetable);
+        for pass in 0..6 {
             let input = RawInput {
                 screen_rect: Some(screen),
                 ..Default::default()
             };
             let mut output = ctx.run_ui(input, |ui| {
-                draw(ui, &p, &ParamSetter::new(&host), &mut Vec::new());
+                if pass < 3 {
+                    draw(ui, &p, &ParamSetter::new(&host), &mut Vec::new());
+                } else {
+                    let slot = &p.osc[0].wavetable;
+                    egui::CentralPanel::default().show(ui, |ui| editor.show(ui, slot));
+                }
             });
             output.textures_delta.clear();
             for shape in output.shapes {

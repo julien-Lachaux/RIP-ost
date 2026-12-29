@@ -4,6 +4,8 @@ mod dsp;
 mod editor;
 mod params;
 mod wav;
+mod wave_edit;
+mod wave_view;
 mod wavetables;
 
 use std::sync::Arc;

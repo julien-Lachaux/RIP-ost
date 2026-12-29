@@ -27,6 +27,16 @@ Dépose tes fichiers WAV dans `~/.local/share/rip-ost/wavetables` (ou `$XDG_DATA
 
 Le projet enregistre le nom du fichier, pas son contenu : pour ouvrir le projet ailleurs, copie aussi la wavetable. Changer de wavetable ne signale pas à l'hôte que le projet est modifié (limite de nice-plug) : pense à enregistrer.
 
+### Éditeur
+
+Le bouton « Éditer la wavetable », sous l'onde de chaque oscillateur, ouvre l'éditeur sur une copie de la table :
+
+- dessin à la souris, ou au clavier : flèches gauche et droite pour choisir une colonne, haut et bas pour la déplacer ;
+- trames à dupliquer, supprimer, reculer, avancer, lisser ou normaliser, avec 20 annulations ;
+- « Enregistrer » écrit un WAV flottant 32 bits dans le dossier ci-dessus et le choisit pour l'oscillateur. Un fichier existant n'est remplacé qu'après confirmation.
+
+Les changements ne s'entendent qu'après l'enregistrement. Le moteur retire la composante continue et l'harmonique 1024 : l'onde affichée ensuite peut différer un peu du dessin.
+
 ## Interface
 
 Chaque réglage a un curseur et un champ de saisie. Au clavier : Tab pour changer de réglage, flèches gauche et droite pour bouger le curseur, ou saisie d'une valeur puis Entrée.
@@ -51,8 +61,10 @@ Les plugins compilés se valident avec [clap-validator](https://github.com/free-
 | Fichier | Rôle |
 |---|---|
 | `src/dsp.rs` | Moteur audio (wavetable, enveloppe, voix), sans dépendance au framework |
-| `src/wav.rs` | Lecture et contrôle des fichiers WAV, sans dépendance |
+| `src/wav.rs` | Lecture, contrôle et écriture des fichiers WAV, sans dépendance |
 | `src/wavetables.rs` | Dossier de l'utilisateur, préparation des tables, passage au thread audio |
+| `src/wave_edit.rs` | Modèle de l'éditeur de wavetables, sans interface |
+| `src/wave_view.rs` | Dessin de l'onde et écran d'édition (egui) |
 | `src/params.rs` | Paramètres vus par l'hôte |
 | `src/editor.rs` | Fenêtre de réglages (egui) |
 | `src/lib.rs` | Lien entre l'hôte et le moteur, export CLAP et VST3 |
