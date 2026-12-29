@@ -353,8 +353,9 @@ impl Theme {
         v.hyperlink_color = self.b;
         v.warn_fg_color = self.modulation;
         v.error_fg_color = self.a;
-        v.selection.bg_fill = self.cap;
-        v.selection.stroke = Stroke::new(2.0, self.ink);
+        // Un élément choisi inverse le fond et le texte : la teinte seule ne suffit pas.
+        v.selection.bg_fill = self.ink;
+        v.selection.stroke = Stroke::new(2.0, self.bg);
         let w = &mut v.widgets;
         // `active` sert aussi au focus du clavier : son contour doit se voir.
         for (widget, fill, border) in [
@@ -453,8 +454,11 @@ mod tests {
     fn les_textes_de_chaque_theme_sont_lisibles() {
         assert!((contrast(Color32::BLACK, Color32::WHITE) - 21.0).abs() < 0.01);
         for t in &THEMES {
+            let chosen = t.visuals().selection;
+            assert_ne!(chosen.bg_fill, t.ctl, "{} : choisi comme les autres", t.key);
             for (text, grounds) in [
-                (t.ink, &[t.pan, t.bg, t.ctl, t.cap][..]),
+                (chosen.stroke.color, &[chosen.bg_fill][..]),
+                (t.ink, &[t.pan, t.bg, t.ctl, t.cap]),
                 (t.mut_, &[t.pan, t.bg, t.ctl]),
                 (t.a, &[t.pan]),
                 (t.b, &[t.pan]),

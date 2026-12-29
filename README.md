@@ -62,6 +62,10 @@ Chaque bruit peut jouer un fichier WAV : le bouton au dossier de la vue « Voix 
 
 ## Interface
 
+En haut : presets, vues, gain et réglages. En bas : sources de modulation, macros et réglage en cours. Pour relier une source, glisse-la sur un bouton rotatif, ou choisis-la puis tourne le bouton ; Échap termine.
+
+Le coin en bas à droite change la taille de la fenêtre, de 60 à 200 %, à la souris ou avec les flèches. Le contenu grandit avec elle.
+
 Chaque réglage a un curseur et un champ de saisie. Au clavier : Tab pour changer de réglage, flèches gauche et droite pour bouger le curseur, ou saisie d'une valeur puis Entrée.
 
 Les oscillateurs ont des boutons rotatifs. À la souris : glisser vers le haut ou le bas (Maj pour affiner), double-cliquer pour la valeur par défaut, cliquer sur la valeur pour la saisir. Au clavier : flèches, Page préc. et Page suiv., Début, Fin, Suppr pour la valeur par défaut, Entrée pour saisir, Échap pour annuler. L'arc extérieur montre la somme des modulations.
@@ -70,13 +74,13 @@ La vue « Réglages » propose douze thèmes, dont dix inspirés de thèmes FL S
 
 Limites connues :
 
-- La fenêtre a une taille fixe.
+- La taille de la fenêtre n'est pas enregistrée avec le projet.
 - Les lecteurs d'écran ne voient pas les réglages : egui-baseview ne transmet pas encore les noms à AccessKit.
 - Si l'hôte est lancé avec `EGL_PLATFORM=wayland`, l'ouverture de la fenêtre le fait planter ([baseview 386](https://github.com/RustAudio/baseview/issues/386)). Lance-le avec `env -u EGL_PLATFORM`.
 
 ## Modulation
 
-Seize connexions relient chacune une source à un réglage, avec une quantité de -100 à 100 %. Elles n'ont pas encore d'écran : elles se règlent dans la liste des paramètres de l'hôte (« Mod 1 Source », « Mod 1 Destination », « Mod 1 Quantité »).
+Seize connexions relient chacune une source à un réglage, avec une quantité de -100 à 100 %. Elles se règlent dans la vue Modulation, depuis la barre du bas, ou dans la liste des paramètres de l'hôte (« Mod 1 Source », « Mod 1 Destination », « Mod 1 Quantité »).
 
 - Sources : enveloppes 1 à 3 (la première est le volume des oscillateurs), LFO 1 à 4, vélocité, aftertouch, molette, macros 1 à 4.
 - Destinations : position de chaque oscillateur ; niveau, hauteur, coupure et résonance de chaque source. À 100 %, la hauteur bouge de 24 demi-tons et la coupure de 96.
@@ -84,7 +88,7 @@ Seize connexions relient chacune une source à un réglage, avec une quantité d
 
 ## Presets
 
-La barre du haut choisit un preset, passe au précédent ou au suivant, et enregistre le son actuel sous le nom saisi. Remplacer un preset demande une confirmation.
+La barre du haut choisit un preset, passe au précédent ou au suivant, et enregistre le son actuel (bouton « Enregistrer… »). Remplacer un preset demande une confirmation.
 
 La banque d'origine contient 36 sons, rangés en basses, leads, nappes, plucks, percussions et effets. La macro 1 change le timbre de chacun, et la molette, la vélocité ou la pression agissent sur certains.
 

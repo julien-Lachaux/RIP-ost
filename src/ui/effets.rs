@@ -9,7 +9,7 @@ use egui::{
 use nice_plug::prelude::*;
 
 use super::Cx;
-use super::controls::{control, menu_item, set};
+use super::controls::{control, menu_item, panel_at, set};
 use super::knob::Knob;
 use crate::dsp::SOURCES;
 use crate::effects::{CHAINS, COPIES, Kind};
@@ -60,8 +60,8 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         .unwrap_or(used[0]);
     let list = edit::in_chain(&cx.params.effects, chain);
 
-    ui.painter().rect_filled(menu, 8.0, theme::current().pan);
-    group(ui, menu.shrink(GAP), "Chaîne d'effets", |ui| {
+    let inner = panel_at(ui, menu, |ui| ui.max_rect());
+    group(ui, inner, "Chaîne d'effets", |ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         chain_tabs(ui, cx, &used, chain);
         sources(ui, cx, &used, chain);
@@ -348,12 +348,14 @@ fn add_buttons(ui: &mut Ui, cx: &mut Cx, chain: i32) {
 
 /// Une carte par effet : nom, courbe et réglages.
 fn cards(ui: &mut Ui, cx: &mut Cx, list: &[Copy]) {
-    let t = theme::current();
     if list.is_empty() {
         let rect = ui.max_rect();
-        ui.painter().rect_filled(rect, 8.0, t.pan);
-        ui.centered_and_justified(|ui| {
-            ui.weak("Aucun effet : le son sort tel quel. Ajoute un effet dans le menu de gauche.")
+        panel_at(ui, rect, |ui| {
+            ui.centered_and_justified(|ui| {
+                ui.weak(
+                    "Aucun effet : le son sort tel quel. Ajoute un effet dans le menu de gauche.",
+                )
+            });
         });
         return;
     }
@@ -383,7 +385,7 @@ fn card(ui: &mut Ui, cx: &mut Cx, list: &[Copy], copy: Copy, name: &str) {
         state.reveal = None;
         ui.scroll_to_rect(rect, Some(Align::TOP));
     }
-    ui.painter().rect_filled(rect, 8.0, t.pan);
+    let inner = panel_at(ui, rect, |ui| ui.max_rect());
     if selected(state, list) == Some(copy) {
         let stroke = Stroke::new(2.0, t.mut_);
         ui.painter()
@@ -391,7 +393,6 @@ fn card(ui: &mut Ui, cx: &mut Cx, list: &[Copy], copy: Copy, name: &str) {
     }
 
     let effect = cx.params.effects.get(copy.0, copy.1);
-    let inner = rect.shrink(GAP);
     let (title, rest) = inner.split_left_right_at_x(inner.left() + 168.0);
     let (preview, knobs) = rest.split_left_right_at_x(rest.left() + 16.0 + 300.0);
     let title = UiBuilder::new()

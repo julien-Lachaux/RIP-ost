@@ -10,7 +10,7 @@ use egui::{
 use nice_plug::prelude::*;
 
 use super::Cx;
-use super::controls::{control, menu_item, send, set};
+use super::controls::{focus_ring, menu_item, panel_at, send, set};
 use super::knob::Knob;
 use crate::banks::{self, BANKS};
 use crate::curves::{self, Envelope, Handle, Point};
@@ -83,18 +83,12 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     panel(ui, at(column(OSCS), 0.0, FILTER_COLUMN, height), |ui| {
         filter(ui, cx);
     });
-    // shortcut: le gain reste ici tant que l'en-tête ne le porte pas, à retirer avec lui.
-    let gain = Rect::from_min_size(origin + vec2(0.0, height + GAP), vec2(COLUMN, 44.0));
-    ui.scope_builder(UiBuilder::new().max_rect(gain), |ui| {
-        control(ui, cx.setter, "Gain", &cx.params.gain);
-    });
     // Un fichier finit de se charger hors de la fenêtre, et l'hôte peut appliquer un réglage après l'image en cours.
     ui.ctx().request_repaint_after(Duration::from_millis(250));
 }
 
 fn panel(ui: &mut Ui, rect: Rect, content: impl FnOnce(&mut Ui)) {
-    ui.painter().rect_filled(rect, 8.0, theme::current().pan);
-    ui.scope_builder(UiBuilder::new().max_rect(rect.shrink(12.0)), |ui| {
+    panel_at(ui, rect, |ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(8.0);
         ui.spacing_mut().interact_size.y = LINE;
         content(ui);
@@ -147,6 +141,7 @@ fn icon_button(
         .fill(fill(on));
     let response = ui.add_enabled(enabled, button).on_hover_text(name);
     response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, name));
+    focus_ring(ui, &response);
     let mut color = ink(on);
     if !enabled {
         color = color.gamma_multiply(0.4);
@@ -166,6 +161,7 @@ fn toggle(ui: &mut Ui, text: &str, name: &str, on: bool, width: f32) -> bool {
         .fill(fill(on));
     let response = ui.add(button);
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name));
+    focus_ring(ui, &response);
     response.clicked()
 }
 
@@ -1188,8 +1184,7 @@ mod tests {
                         let content = text.galley.text();
                         assert!(!content.contains("use of widget ID"), "{content}");
                         let rect = text.visual_bounding_rect();
-                        // Le gain provisoire est sous la vue.
-                        if !content.is_empty() && rect.top() < 598.0 + GAP {
+                        if !content.is_empty() {
                             assert!(
                                 rect.right() <= 1248.0 && rect.bottom() <= 598.0,
                                 "{content} {rect}"
