@@ -1,6 +1,7 @@
 //! Vue Tables : banques à gauche, éditeur à droite.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use egui::{
     Align, Button, Color32, CornerRadius, EventFilter, FontId, Key, Layout, Painter, Rect,
@@ -12,6 +13,7 @@ use super::Cx;
 use super::controls::{focus_ring, panel_at, tab};
 use crate::banks::{self, BANKS};
 use crate::dsp::{TABLE_LEN, Wavetable};
+use crate::file_dialog::FileDialog;
 use crate::theme;
 use crate::wave_edit::{COLUMNS, HARMONICS, WaveEdit};
 use crate::wavetables::{self, SaveError, Thumbnail, WavetableSlot};
@@ -22,6 +24,8 @@ const BANKS_WIDTH: f32 = 360.0;
 const GAP: f32 = 12.0;
 const ROW: f32 = 32.0;
 const HARMONICS_HEIGHT: f32 = 128.0;
+/// Deux lignes.
+const WARNING_HEIGHT: f32 = 34.0;
 const COUNT_HEIGHT: f32 = 18.0;
 const FRAMES_HEIGHT: f32 = 72.0;
 /// Onglets : la table intégrée, les banques, puis les tables de l'utilisateur.
@@ -54,6 +58,9 @@ pub struct State {
     built_in: Option<Thumbnail>,
     /// Nombre de tables créées, pour les nommer.
     created: usize,
+    dialog: FileDialog,
+    /// Oscillateur réglé à l'ouverture du sélecteur de fichiers, qui recevra la table.
+    importing: usize,
 }
 
 struct Editor {
@@ -80,8 +87,16 @@ enum Choice {
 
 pub fn show(ui: &mut Ui, cx: &mut Cx) {
     let slots: Vec<_> = cx.params.osc.iter().map(|osc| &osc.wavetable).collect();
-    if view(ui, &slots, &mut cx.state.tables) {
+    let answer = cx.state.tables.dialog.poll();
+    let imported = matches!(answer, Some(Ok(Some(_))));
+    if let Some(message) = answer.and_then(|a| cx.state.tables.receive(a, &slots)) {
+        cx.state.message = message;
+    }
+    if view(ui, &slots, &mut cx.state.tables) || imported {
         cx.state.voix.refresh();
+    }
+    if cx.state.tables.dialog.is_open() {
+        ui.ctx().request_repaint_after(Duration::from_millis(250));
     }
 }
 
@@ -162,6 +177,33 @@ impl State {
         }
     }
 
+    /// Réponse du sélecteur de fichiers, et message à montrer. En cas d'échec, l'ancienne table reste.
+    fn receive(
+        &mut self,
+        answer: Result<Option<String>, String>,
+        slots: &[&WavetableSlot],
+    ) -> Option<String> {
+        let osc = self.importing;
+        match answer {
+            Ok(None) => None,
+            Ok(Some(file)) => {
+                let name = file.strip_suffix(".wav").unwrap_or(&file);
+                let message = format!("{name} chargé dans Osc {}.", osc + 1);
+                slots[osc].select(Some(file));
+                self.files = None;
+                self.edit(osc);
+                Some(message)
+            }
+            Err(error) => Some(format!("Osc {} : {error}.", osc + 1)),
+        }
+    }
+
+    /// Tables qui seraient perdues à la fermeture, tous oscillateurs compris.
+    fn unsaved(&self) -> usize {
+        let open = self.editors.iter().flatten();
+        self.drafts.len() + open.filter(|e| !e.edit.is_saved()).count()
+    }
+
     fn banks(&mut self, ui: &mut Ui, slots: &[&WavetableSlot]) {
         let theme = theme::current();
         ui.horizontal(|ui| {
@@ -234,7 +276,13 @@ impl State {
 
         let mut chosen = None;
         let mut reads = 0;
-        let height = ui.available_height() - ROW - 8.0;
+        let unsaved = self.unsaved();
+        let warning = if unsaved > 0 {
+            WARNING_HEIGHT + 8.0
+        } else {
+            0.0
+        };
+        let height = ui.available_height() - ROW - 8.0 - warning;
         ui.allocate_ui(vec2(ui.available_width(), height), |ui| {
             ui.set_min_height(height);
             ui.spacing_mut().item_spacing.y = 4.0;
@@ -286,8 +334,38 @@ impl State {
             self.choose(choice, slot, now);
             self.open(slots);
         }
-        let size = vec2(ui.available_width(), ROW);
-        if ui.add_sized(size, Button::new("Nouvelle table")).clicked() {
+        if unsaved > 0 {
+            let text = match unsaved {
+                1 => "1 table non enregistrée. Elle sera perdue à la fermeture du projet.".into(),
+                n => format!(
+                    "{n} tables non enregistrées. Elles seront perdues à la fermeture du projet."
+                ),
+            };
+            let text = RichText::new(text).size(13.0).color(theme.modulation);
+            ui.add_sized(
+                vec2(ui.available_width(), WARNING_HEIGHT),
+                egui::Label::new(text).wrap(),
+            );
+        }
+        let (mut fresh, mut import) = (false, false);
+        ui.columns(2, |columns| {
+            let size = vec2(columns[0].available_width(), ROW);
+            fresh = columns[0]
+                .add_sized(size, Button::new("Nouvelle table"))
+                .clicked();
+            let closed = !self.dialog.is_open();
+            import = columns[1]
+                .add_enabled_ui(closed, |ui| {
+                    ui.add_sized(size, Button::new("Importer un WAV"))
+                })
+                .inner
+                .clicked();
+        });
+        if import {
+            self.importing = self.osc;
+            self.dialog.open::<Wavetable>();
+        }
+        if fresh {
             self.created += 1;
             self.put_aside();
             let edit = WaveEdit::sine(&format!("Nouvelle table {}", self.created));
@@ -920,6 +998,41 @@ mod tests {
         w.pass(vec![]);
         w.pass(vec![]);
         assert!(w.editor().message.starts_with("Échec"));
+    }
+
+    #[test]
+    fn un_fichier_importe_va_a_l_oscillateur_qui_l_a_demande() {
+        let mut w = Window::new();
+        w.click("Nouvelle table");
+        w.state.importing = 1;
+        let slots = w.slots.each_ref();
+        assert_eq!(w.state.receive(Ok(None), &slots), None);
+        let refused = w.state.receive(Err("fichier refusé".into()), &slots);
+        assert_eq!(refused.as_deref(), Some("Osc 2 : fichier refusé."));
+        assert_eq!((slots[1].name(), w.state.osc), (None, 0));
+        let done = w.state.receive(Ok(Some("Chœur.wav".into())), &slots);
+        assert_eq!(done.as_deref(), Some("Chœur chargé dans Osc 2."));
+        assert_eq!(slots[1].name().as_deref(), Some("Chœur.wav"));
+        assert_eq!((slots[0].name(), w.state.osc), (None, 1));
+    }
+
+    #[test]
+    fn le_repere_non_enregistree_se_voit_dans_chaque_onglet_et_oscillateur() {
+        let one = "1 table non enregistrée. Elle sera perdue à la fermeture du projet.";
+        let mut w = Window::new();
+        assert!(!w.shows(one));
+        w.click("Nouvelle table");
+        for place in ["WaveEdit", "Osc 2", "Adventure Kid"] {
+            w.click(place);
+            assert!(w.shows(one), "{place}");
+        }
+        w.click("Nouvelle table");
+        assert!(
+            w.shows("2 tables non enregistrées. Elles seront perdues à la fermeture du projet.")
+        );
+        w.editor().edit.mark_saved();
+        w.pass(vec![]);
+        assert!(w.shows(one));
     }
 
     #[test]

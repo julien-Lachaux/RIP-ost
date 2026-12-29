@@ -35,10 +35,10 @@ Première fenêtre, à remplacer :
 Base commune :
 
 - [ ] Fenêtre de 1280 × 820, redimensionnable, testée sous KDE Wayland (via XWayland) et X11
-- [ ] Boutons rotatifs : souris, clavier, saisie de la valeur, retour au défaut, part de la modulation visible
-- [ ] Couleurs prises dans un thème, jamais écrites en dur
-- [ ] En-tête : presets, choix de la vue, gain
-- [ ] Barre du bas : sources de modulation, quatre macros, réglage en cours
+- [x] Boutons rotatifs : souris, clavier, saisie de la valeur, retour au défaut, part de la modulation visible
+- [x] Couleurs prises dans un thème, jamais écrites en dur
+- [x] En-tête : presets, choix de la vue, gain
+- [x] Barre du bas : sources de modulation, quatre macros, réglage en cours
 
 Vue Voix :
 
@@ -56,7 +56,7 @@ Vue Modulation :
 
 - [x] Matrice des 16 connexions
 - [x] Courbes des enveloppes, dessin des LFO, mode de jeu et glissando
-- [ ] Glisser une source sur un bouton, ou choisir la source puis tourner le bouton
+- [x] Glisser une source sur un bouton, ou choisir la source puis tourner le bouton
 
 Vue Tables :
 
