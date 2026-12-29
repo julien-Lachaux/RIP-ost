@@ -2,7 +2,7 @@
 
 Synthétiseur wavetable polyphonique pour Linux, en VST3 et CLAP. Il vise [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
-État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), 54 tables d'ondes sous CC0 en deux banques, l'import de wavetables WAV, unisson jusqu'à 8 voix, sub et bruit, un filtre par voix (passe-bas, passe-bande, passe-haut) avec sa propre enveloppe, une enveloppe de volume, le pitch bend, la pédale de maintien, un mode mono, le glissando, une matrice de modulation, six effets (distorsion, chorus, delay, réverbération, égaliseur, compresseur) et une fenêtre de réglages simple. Les effets sont coupés par défaut et ne sont pas encore dans la fenêtre : ils se règlent depuis l'hôte, dans Lemon Studio par le menu « Browse parameters » du canal. La suite est dans [ROADMAP.md](ROADMAP.md).
+État actuel : 16 voix, trois oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), une déformation par oscillateur (sync, bend, FM par l'oscillateur suivant), 54 tables d'ondes sous CC0 en deux banques, l'import de wavetables WAV, unisson jusqu'à 8 voix, un sub à cinq formes, deux bruits (blanc, rose, brun ou sample WAV), de un à six filtres (passe-bas, passe-bande, passe-haut) que les sources peuvent partager, avec une enveloppe commune, une enveloppe de volume pour les oscillateurs et une, avec délai, pour le sub et chaque bruit, le pitch bend, la pédale de maintien, un mode mono, le glissando, une matrice de modulation, six effets (distorsion, chorus, delay, réverbération, égaliseur, compresseur) et une fenêtre de réglages simple. Les effets sont coupés par défaut et ne sont pas encore dans la fenêtre : ils se règlent depuis l'hôte, dans Lemon Studio par le menu « Browse parameters » du canal. La suite est dans [ROADMAP.md](ROADMAP.md).
 
 ## Compiler et installer
 
@@ -17,6 +17,8 @@ cp -r --remove-destination target/bundled/RIP-ost.vst3 ~/.vst3/
 
 Redémarre ensuite Lemon Studio et relance la recherche de plugins. `--remove-destination` évite de faire planter un hôte ouvert qui utilise encore l'ancienne version.
 
+Depuis l'archive `rip-ost-…-linux-x86_64.tar.gz`, vérifie-la avec `sha256sum -c SHA256SUMS`, décompresse-la, puis copie `RIP-ost.clap` et `RIP-ost.vst3` avec les mêmes commandes, sans `target/bundled/`.
+
 ## Wavetables
 
 Le menu « Wavetable » de chaque oscillateur propose la table intégrée, tes fichiers, puis deux banques livrées avec le plugin : AKWF-FREE (34 tables) et WaveEdit Online (20 tables). Sources et licences : [wavetables/README.md](wavetables/README.md).
@@ -29,11 +31,31 @@ Pour ajouter les tiennes, dépose tes fichiers WAV dans `~/.local/share/rip-ost/
 
 Le projet enregistre le nom du fichier, pas son contenu : pour ouvrir le projet ailleurs, copie aussi la wavetable. Changer de wavetable ne signale pas à l'hôte que le projet est modifié (limite de nice-plug) : pense à enregistrer.
 
+### Éditeur
+
+Le bouton « Éditer la wavetable », sous l'onde de chaque oscillateur, ouvre l'éditeur sur une copie de la table :
+
+- dessin à la souris, ou au clavier : flèches gauche et droite pour choisir une colonne, haut et bas pour la déplacer ;
+- trames à dupliquer, supprimer, reculer, avancer, lisser ou normaliser, avec 20 annulations ;
+- « Enregistrer » écrit un WAV flottant 32 bits dans le dossier ci-dessus et le choisit pour l'oscillateur. Un fichier existant n'est remplacé qu'après confirmation.
+
+Les changements ne s'entendent qu'après l'enregistrement. Le moteur retire la composante continue et l'harmonique 1024 : l'onde affichée ensuite peut différer un peu du dessin. L'onde affichée ne tient pas compte des modulations ni de la déformation.
+
+## Samples
+
+Chaque bruit peut jouer un fichier WAV : dépose-le dans `~/.local/share/rip-ost/samples`, règle le type du bruit sur « Sample », puis choisis le fichier.
+
+- Mêmes formats que les wavetables, mais en mono ou en stéréo, de 1 à 768 kHz et de 20 Mo au plus.
+- Avec le suivi du clavier, le sample garde sa hauteur d'origine sur la touche MIDI 60.
+- Le projet enregistre le nom du fichier, pas son contenu, avec les mêmes limites que pour les wavetables.
+
 ## Jeu
 
 - Mono : la dernière touche enfoncée sonne. En jeu lié, la hauteur change sans relancer les enveloppes ; au relâchement, la touche encore enfoncée la plus récente reprend.
 - Glissando : il part de la note précédente, en mono comme en poly. À 0, il est coupé.
-- Le filtre est désactivé par défaut.
+- FM : chaque oscillateur est modulé par le suivant, et le troisième par le premier, même si le modulateur est désactivé ou muet.
+- Les oscillateurs 1 et 2 sont actifs par défaut ; l'oscillateur 3, le sub, les bruits et le filtre 1 sont désactivés. Toutes les sources passent par le filtre 1.
+- Le délai du sub et des bruits part de la note. Une touche relâchée avant la fin du délai ne les fait pas sonner.
 
 ## Interface
 
@@ -49,8 +71,8 @@ Limites connues :
 
 Seize connexions relient chacune une source à un réglage, avec une quantité de -100 à 100 %. Elles n'ont pas encore d'écran : elles se règlent dans la liste des paramètres de l'hôte (« Mod 1 Source », « Mod 1 Destination », « Mod 1 Quantité »).
 
-- Sources : enveloppes 1 à 3 (la première est celle de l'amplitude), LFO 1 à 4, vélocité, aftertouch, molette, macros 1 à 4.
-- Destinations : position, niveau et hauteur de chaque oscillateur, coupure et résonance du filtre. À 100 %, la hauteur bouge de 24 demi-tons et la coupure de 96.
+- Sources : enveloppes 1 à 3 (la première est le volume des oscillateurs), LFO 1 à 4, vélocité, aftertouch, molette, macros 1 à 4.
+- Destinations : position de chaque oscillateur ; niveau, hauteur, coupure et résonance de chaque source. À 100 %, la hauteur bouge de 24 demi-tons et la coupure de 96.
 - Un LFO repart à chaque note, ou suit la position du morceau si « Relance par note » est désactivé. La forme « Dessin » reste un triangle tant que l'interface ne permet pas de la dessiner.
 
 ## Presets
@@ -70,14 +92,25 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
-Le lecteur de presets se teste aussi avec des fichiers aléatoires ([cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz), Rust nightly) :
+La CI valide aussi les plugins compilés avec [clap-validator](https://github.com/free-audio/clap-validator) et [pluginval](https://github.com/Tracktion/pluginval), et cherche les failles connues des dépendances avec `cargo audit`.
+
+Coût processeur du moteur à 16 voix, sans l'hôte ni l'interface :
 
 ```sh
-mkdir -p fuzz/corpus/preset
-cargo +nightly fuzz run preset fuzz/corpus/preset presets -- -max_total_time=60
+cargo test --release cout -- --ignored --nocapture
 ```
 
-La CI valide aussi les plugins compilés avec [clap-validator](https://github.com/free-audio/clap-validator) et [pluginval](https://github.com/Tracktion/pluginval).
+Fuzzing des lecteurs de fichiers, une minute chacun, avec [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz). `RUSTC_BOOTSTRAP=1` évite d'installer Rust nightly :
+
+```sh
+mkdir -p fuzz/corpus/wav fuzz/corpus/preset
+RUSTC_BOOTSTRAP=1 cargo fuzz run --target x86_64-unknown-linux-gnu wav fuzz/corpus/wav fuzz/seeds/wav -- -max_total_time=60 -max_len=16384
+RUSTC_BOOTSTRAP=1 cargo fuzz run --target x86_64-unknown-linux-gnu preset fuzz/corpus/preset presets -- -max_total_time=60
+```
+
+## Préparer une archive
+
+`scripts/archive.sh` compile les plugins et range l'archive et `SHA256SUMS` dans `target/dist/`, avec les licences des dépendances. Il faut [cargo-about](https://github.com/EmbarkStudios/cargo-about). La CI le lance à chaque passage et garde le résultat 14 jours (`archive-linux`). Rien n'est publié automatiquement.
 
 ## Branches
 
@@ -88,12 +121,16 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | Fichier | Rôle |
 |---|---|
 | `src/dsp.rs` | Moteur audio (wavetable, voix, jeu des notes), sans dépendance directe au framework |
+| `src/noise.rs` | Bruits et lecture des samples |
 | `src/envelope.rs` | Enveloppe ADSR |
 | `src/filter.rs` | Filtre d'état variable stéréo |
+| `src/wav.rs` | Lecture, contrôle et écriture des fichiers WAV, sans dépendance |
 | `src/modulation/` | Sources, LFO, matrice et leurs paramètres |
-| `src/wav.rs` | Lecture et contrôle des fichiers WAV, sans dépendance |
 | `src/banks.rs` | Banques de tables livrées avec le plugin, lues dans `wavetables/` |
-| `src/wavetables.rs` | Dossier de l'utilisateur, préparation des tables, passage au thread audio |
+| `src/wavetables.rs` | Dossiers de l'utilisateur, préparation des tables et des samples, passage au thread audio |
+| `src/wave_edit.rs` | Modèle de l'éditeur de wavetables, sans interface |
+| `src/wave_view.rs` | Dessin de l'onde et écran d'édition (egui) |
+| `src/warp.rs` | Déformation des oscillateurs : sync, bend, FM |
 | `src/params.rs` | Paramètres vus par l'hôte |
 | `src/effects.rs` | Chaîne d'effets, sans dépendance au framework |
 | `src/effects_params.rs` | Paramètres des effets |
@@ -101,9 +138,9 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/browser.rs` | Barre de presets dans la fenêtre |
 | `src/presets.rs` | Lecture, contrôle et enregistrement des presets |
 | `presets/` | Presets d'origine, compilés dans le plugin |
-| `fuzz/` | Test du lecteur de presets avec des fichiers aléatoires |
 | `src/lib.rs` | Lien entre l'hôte et le moteur, export CLAP et VST3 |
 | `xtask/` | Commande `cargo xtask bundle` |
+| `fuzz/` | Fuzzing des lecteurs de fichiers |
 
 Quatre règles à garder :
 

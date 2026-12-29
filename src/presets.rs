@@ -11,6 +11,7 @@ use nice_plug::params::internals::ParamPtr;
 use nice_plug::params::{Param, Params};
 use nice_plug::plugin::{ParamValue, PluginState};
 
+use crate::dsp::Wavetable;
 use crate::params::SynthParams;
 use crate::wavetables;
 
@@ -90,7 +91,7 @@ unsafe fn checked(ptr: ParamPtr, value: Option<ParamValue>) -> ParamValue {
 
 /// `$XDG_DATA_HOME/rip-ost/presets`, à côté du dossier des wavetables.
 pub fn user_dir() -> Option<PathBuf> {
-    Some(wavetables::user_dir()?.with_file_name("presets"))
+    Some(wavetables::user_dir::<Wavetable>()?.with_file_name("presets"))
 }
 
 /// Noms des presets du dossier, triés. Les liens symboliques sont ignorés : ils peuvent sortir du dossier.
@@ -228,7 +229,7 @@ mod tests {
         assert_eq!(f32_of(&state, "attack"), 0.5);
         assert_eq!(
             f32_of(&state, "decay"),
-            defaults.decay.default_plain_value()
+            defaults.env.decay.default_plain_value()
         );
         assert_eq!(f32_of(&state, "gain"), defaults.gain.default_plain_value());
         assert!(!state.params.contains_key("reglage_futur"));
@@ -254,8 +255,8 @@ mod tests {
     #[test]
     fn un_type_de_filtre_inconnu_donne_la_valeur_par_defaut() {
         let kind = |value: &str| {
-            let state = preset(&format!(r#""filter_type":{value}"#)).unwrap();
-            match state.params["filter_type"] {
+            let state = preset(&format!(r#""filter_type_1":{value}"#)).unwrap();
+            match state.params["filter_type_1"] {
                 ParamValue::I32(v) => v,
                 ref other => panic!("{other:?}"),
             }

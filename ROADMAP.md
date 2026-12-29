@@ -15,6 +15,8 @@ Chaque jalon donne un plugin jouable dans Lemon Studio. Vital sert de référenc
 - [x] Filtre par voix (passe-bas, passe-bande, passe-haut) avec résonance et sa propre enveloppe
 - [x] Unisson par oscillateur : nombre de voix, désaccord, largeur stéréo
 - [x] Panoramique, phase de départ, sub et bruit
+- [x] Troisième oscillateur, sub séparé, deux bruits avec samples, un filtre par source, délai et enveloppe du sub et des bruits
+- [x] De un à six filtres partagés, au choix pour chaque source
 - [x] Fondu court quand une voix est volée, pour supprimer le clic
 - [x] Pédale de maintien, mode mono et glissando
 - [ ] Essai à l'oreille d'une basse, d'un lead et d'une nappe dans Lemon Studio
@@ -25,7 +27,8 @@ Terminé quand une basse, un lead et une nappe se jouent sans clic ni repliement
 
 - [x] Choisir la bibliothèque graphique : egui
 - [x] Première fenêtre : réglages des deux oscillateurs, de l'enveloppe et du gain
-- [ ] Affichage de l'onde et de la courbe d'enveloppe, filtre
+- [x] Affichage de l'onde des oscillateurs
+- [ ] Affichage de la courbe d'enveloppe et du filtre
 - [ ] Fenêtre redimensionnable, testée sous KDE Wayland (via XWayland) et X11
 
 Accessibilité, dès le premier écran : tous les réglages au clavier avec un focus visible, valeur saisissable au clavier, contraste d'au moins 4,5:1 pour le texte, aucune information portée par la couleur seule, noms exposés aux lecteurs d'écran si la bibliothèque le permet (AccessKit).
@@ -33,7 +36,7 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 ## Jalon 3 : modulation
 
 - [x] Moteur : trois enveloppes, quatre LFO dessinables et synchronisables au tempo
-- [x] Moteur : matrice de 16 connexions vers la position, le niveau et la hauteur des oscillateurs, la coupure et la résonance du filtre
+- [x] Moteur : matrice de 16 connexions vers la position, le niveau et la hauteur, la coupure et la résonance de chaque source
 - [x] Vélocité, aftertouch, molette et quatre macros comme sources
 - [x] Modulation par note en CLAP : position, niveau, accord et macros
 - [ ] Essai de la modulation par note dans un hôte CLAP qui la gère
@@ -43,11 +46,12 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 
 - [x] Import de wavetables WAV, dont le découpage en trames de 2048 échantillons utilisé par Serum
 - [x] Banques de tables existantes, sous CC0 : AKWF-FREE et WaveEdit Online
-- [ ] Fuzzing du lecteur WAV avec `cargo-fuzz` (en attendant, un test abîme l'en-tête au hasard)
-- [ ] Modes de déformation (sync, bend, FM entre oscillateurs)
+- [x] Fuzzing du lecteur WAV avec `cargo-fuzz`
+- [x] Modes de déformation (sync, bend, FM entre oscillateurs)
 - [x] Navigateur de presets : lecture, enregistrement, passage au suivant
-- [ ] Banque d'origine, une fois les nouveaux réglages fusionnés
-- [ ] Éditeur de wavetables
+- [ ] Banque d'origine, une fois le routage des effets fusionné
+- [x] Éditeur de wavetables : dessin, trames, annulation, enregistrement en WAV
+- [ ] Éditeur de wavetables : harmoniques, écoute avant enregistrement
 
 Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taille et nombre de trames bornés avant toute allocation, valeurs non finies refusées, chemins limités au dossier de l'utilisateur, fuzzing des lecteurs avec `cargo-fuzz`. Lecture hors du thread audio.
 
@@ -57,7 +61,8 @@ Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taill
 - [ ] Réglages des effets dans la fenêtre du plugin
 - [ ] Delay synchronisé au tempo
 - [ ] Mesure du coût processeur à 16 voix avec unisson, SIMD si la mesure le justifie
-- [ ] Archive Linux publiée avec ses sommes de contrôle, `cargo audit` en CI
+- [x] `cargo audit` en CI, archive Linux préparée avec ses sommes de contrôle
+- [ ] Archive Linux publiée
 
 ## Décisions prises
 

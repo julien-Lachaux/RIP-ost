@@ -20,10 +20,14 @@ mod envelope;
 mod filter;
 #[path = "../../src/modulation/mod.rs"]
 mod modulation;
+#[path = "../../src/noise.rs"]
+mod noise;
 #[path = "../../src/params.rs"]
 mod params;
 #[path = "../../src/presets.rs"]
 mod presets;
+#[path = "../../src/warp.rs"]
+mod warp;
 #[path = "../../src/wav.rs"]
 mod wav;
 #[path = "../../src/wavetables.rs"]

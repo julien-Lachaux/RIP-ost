@@ -1,4 +1,4 @@
-//! RIP-ost : synthétiseur wavetable polyphonique à deux oscillateurs, en VST3 et CLAP.
+//! RIP-ost : synthétiseur wavetable polyphonique à trois oscillateurs, un sub et deux bruits, en VST3 et CLAP.
 
 mod banks;
 mod browser;
@@ -9,9 +9,13 @@ mod effects_params;
 mod envelope;
 mod filter;
 mod modulation;
+mod noise;
 mod params;
 mod presets;
+mod warp;
 mod wav;
+mod wave_edit;
+mod wave_view;
 mod wavetables;
 
 use std::sync::Arc;
@@ -20,20 +24,26 @@ use nice_plug::midi::{Channel, Key, VoiceID};
 use nice_plug::prelude::*;
 use nice_plug_egui::EguiEditor;
 
-use dsp::{Engine, MAX_VOICES, Mix, OscMix, OscPatch, Patch, Wavetable};
+use dsp::{
+    Engine, FilterMix, MAX_VOICES, Mix, OscMix, OscPatch, Patch, SourceMix, SubPatch, Volume,
+    Wavetable,
+};
 use effects::Effects;
-use envelope::Adsr;
 use modulation::params::mono_offset;
 use modulation::{HostTarget, ModPatch};
+use noise::{NoisePatch, Sample};
 use params::SynthParams;
+use warp::Warp;
 
 const BEND_RANGE_SEMIS: f32 = 2.0;
 
 /// Travail fait hors du thread audio.
 enum Task {
     LoadWavetable(usize),
-    /// Libère une table remplacée.
-    Discard(Box<Wavetable>),
+    LoadSample(usize),
+    /// Libèrent un fichier remplacé.
+    DiscardWavetable(Box<Wavetable>),
+    DiscardSample(Box<Sample>),
 }
 
 struct RipOst {
@@ -60,31 +70,40 @@ impl Default for RipOst {
 impl RipOst {
     fn patch(&self) -> Patch {
         let p = &self.params;
-        let f = &p.filter;
         Patch {
-            osc: [0, 1].map(|o| {
-                let osc = &p.osc[o];
-                OscPatch {
-                    semis: osc.semis.value() as f32 + osc.fine.value() / 100.0 + self.bend_semis,
-                    phase: osc.phase.value(),
-                    unison: osc.unison.value() as usize,
-                    detune: osc.detune.value(),
-                }
+            on: p.sources().map(|s| s.on.value()),
+            osc: p.osc.each_ref().map(|osc| OscPatch {
+                semis: osc.semis.value() as f32 + osc.fine.value() / 100.0 + self.bend_semis,
+                phase: osc.phase.value(),
+                unison: osc.unison.value() as usize,
+                detune: osc.detune.value(),
+            }),
+            sub: SubPatch {
+                wave: p.sub.wave.value(),
+                semis: 12.0 * p.sub.octave.value() as f32
+                    + p.sub.fine.value() / 100.0
+                    + self.bend_semis,
+                phase: p.sub.phase.value(),
+            },
+            noise: p.noise.each_ref().map(|noise| NoisePatch {
+                kind: noise.kind.value(),
+                semis: noise.semis.value(),
+                track: noise.track.value(),
+                start: noise.start.value(),
+                repeat: noise.repeat.value(),
             }),
             bend: self.bend_semis,
-            amp: Adsr {
-                attack: p.attack.value(),
-                decay: p.decay.value(),
-                sustain: p.sustain.value(),
-                release: p.release.value(),
-            },
-            filter: f.kind.value(),
-            filter_env: Adsr {
-                attack: f.attack.value(),
-                decay: f.decay.value(),
-                sustain: f.sustain.value(),
-                release: f.release.value(),
-            },
+            volume: [
+                Volume {
+                    delay: 0.0,
+                    env: p.env.adsr(),
+                },
+                p.sub.volume.volume(),
+                p.noise[0].volume.volume(),
+                p.noise[1].volume.volume(),
+            ],
+            filter: p.sources().map(|s| p.route(s.filter)),
+            filter_env: p.filter_env.adsr(),
             mono: p.mono.value(),
             glide: p.glide.value(),
         }
@@ -127,17 +146,20 @@ impl RipOst {
     fn next_mix(&self) -> Mix {
         let p = &self.params;
         Mix {
-            osc: [0, 1].map(|o| OscMix {
-                position: p.osc[o].position.smoothed.next(),
-                level: p.osc[o].level.smoothed.next(),
-                pan: p.osc[o].pan.smoothed.next(),
-                width: p.osc[o].width.smoothed.next(),
+            osc: p.osc.each_ref().map(|osc| OscMix {
+                position: osc.position.smoothed.next(),
+                width: osc.width.smoothed.next(),
+                warp: Warp::new(osc.warp.value(), osc.warp_amount.smoothed.next()),
             }),
-            sub: p.sub.smoothed.next(),
-            noise: p.noise.smoothed.next(),
-            cutoff: p.filter.cutoff.smoothed.next(),
-            resonance: p.filter.resonance.smoothed.next(),
-            filter_amount: p.filter.amount.smoothed.next(),
+            source: p.sources().map(|s| SourceMix {
+                level: s.level.smoothed.next(),
+                pan: s.pan.smoothed.next(),
+            }),
+            filter: p.filters.each_ref().map(|f| FilterMix {
+                cutoff: f.cutoff.smoothed.next(),
+                resonance: f.resonance.smoothed.next(),
+                amount: f.amount.smoothed.next(),
+            }),
         }
     }
 
@@ -255,7 +277,9 @@ impl Plugin for RipOst {
         let params = self.params.clone();
         Box::new(move |task| match task {
             Task::LoadWavetable(osc) => params.osc[osc].wavetable.load(),
-            Task::Discard(table) => drop(table),
+            Task::LoadSample(noise) => params.noise[noise].sample.load(),
+            Task::DiscardWavetable(table) => drop(table),
+            Task::DiscardSample(sample) => drop(sample),
         })
     }
 
@@ -277,6 +301,11 @@ impl Plugin for RipOst {
         for (o, osc) in self.params.osc.iter().enumerate() {
             if osc.wavetable.take_request() {
                 context.execute(Task::LoadWavetable(o));
+            }
+        }
+        for (n, noise) in self.params.noise.iter().enumerate() {
+            if noise.sample.take_request() {
+                context.execute(Task::LoadSample(n));
             }
         }
         self.engine.set_sample_rate(config.sample_rate);
@@ -304,7 +333,16 @@ impl Plugin for RipOst {
             }
             if let Some(table) = osc.wavetable.take_ready() {
                 let old = self.engine.swap_table(o, table);
-                context.execute_background(Task::Discard(old));
+                context.execute_background(Task::DiscardWavetable(old));
+            }
+        }
+        for (n, noise) in self.params.noise.iter().enumerate() {
+            if noise.sample.take_request() {
+                context.execute_background(Task::LoadSample(n));
+            }
+            if let Some(sample) = noise.sample.take_ready() {
+                let old = self.engine.swap_sample(n, sample);
+                context.execute_background(Task::DiscardSample(old));
             }
         }
         let transport = context.transport();
@@ -328,7 +366,7 @@ impl Plugin for RipOst {
             self.report_ended(i as u32, context);
             let gain = self.params.gain.smoothed.next();
             for (sample, out) in frame.into_iter().zip(out) {
-                *sample = out * gain;
+                *sample = effects::flush(out * gain);
             }
         }
         if self.engine.active_voices() > 0 || self.effects.is_ringing() {
@@ -425,7 +463,16 @@ mod tests {
         assert!(run(&mut plugin).is_empty(), "une seule demande");
         execute(tasks.remove(0));
         let tasks = run(&mut plugin);
-        assert!(matches!(tasks[..], [Task::Discard(_)]));
+        assert!(matches!(tasks[..], [Task::DiscardWavetable(_)]));
         assert!(run(&mut plugin).is_empty());
+
+        // Même chemin pour les samples.
+        let slot = &plugin.params.noise[1].sample;
+        slot.select(Some("../refuse.wav".into()));
+        let mut tasks = run(&mut plugin);
+        assert!(matches!(tasks[..], [Task::LoadSample(1)]));
+        execute(tasks.remove(0));
+        let tasks = run(&mut plugin);
+        assert!(matches!(tasks[..], [Task::DiscardSample(_)]));
     }
 }
