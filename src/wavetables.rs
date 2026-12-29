@@ -249,7 +249,6 @@ fn read_bounded<T: UserFile>(path: &Path) -> Result<Vec<u8>, String> {
 
 /// Copie un fichier choisi par l'utilisateur dans son dossier, après l'avoir vérifié, et rend le nom à sélectionner.
 /// Un projet ne retient que des fichiers de ce dossier. Lent, avec accès disque : jamais sur le thread audio.
-#[allow(dead_code)]
 pub fn import<T: UserFile>(path: &Path) -> Result<String, String> {
     let dir = user_dir::<T>().ok_or("dossier personnel introuvable")?;
     import_in::<T>(&dir, path)

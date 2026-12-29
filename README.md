@@ -126,6 +126,7 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/noise.rs` | Bruits et lecture des samples |
 | `src/envelope.rs` | Enveloppe ADSR |
 | `src/curves.rs` | Tracés de la vue Voix : filtre, enveloppe, sub, bruits |
+| `src/file_dialog.rs` | Choix d'un fichier WAV avec le sélecteur du bureau, puis import |
 | `src/filter.rs` | Filtre d'état variable stéréo |
 | `src/wav.rs` | Lecture, contrôle et écriture des fichiers WAV, sans dépendance |
 | `src/modulation/` | Sources, LFO, matrice et leurs paramètres |

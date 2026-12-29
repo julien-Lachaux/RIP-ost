@@ -9,6 +9,9 @@ mod dsp;
 mod effects;
 mod effects_params;
 mod envelope;
+// shortcut: le temps que la vue Voix l'utilise.
+#[allow(dead_code)]
+mod file_dialog;
 mod filter;
 mod modulation;
 mod noise;
