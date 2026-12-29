@@ -4,6 +4,7 @@ use std::f32::consts::TAU;
 
 use crate::envelope::{Adsr, Envelope, Rates};
 use crate::filter::{Filter, FilterType};
+use crate::warp::Warp;
 
 pub const MAX_VOICES: usize = 16;
 pub const MAX_UNISON: usize = 8;
@@ -69,13 +70,13 @@ impl Wavetable {
     }
 
     /// Niveau le plus riche dont aucune harmonique ne dépasse Nyquist, `inc` en cycles par échantillon.
-    fn mip_level(inc: f32) -> usize {
+    pub fn mip_level(inc: f32) -> usize {
         let max_harmonics = (0.5 / inc.max(f32::MIN_POSITIVE)).clamp(1.0, 1024.0);
         max_harmonics.log2() as usize
     }
 
     /// `position` de 0 à 1 parcourt les trames, `phase` est dans [0, 1[.
-    fn sample(&self, position: f32, level: usize, phase: f32) -> f32 {
+    pub fn sample(&self, position: f32, level: usize, phase: f32) -> f32 {
         let x = phase * TABLE_LEN as f32;
         let i = (x as usize).min(TABLE_LEN - 1);
         let read = |frame: usize| {
@@ -136,6 +137,7 @@ pub struct OscMix {
     pub pan: f32,
     /// Largeur stéréo de l'unisson, de 0 à 1.
     pub width: f32,
+    pub warp: Warp,
 }
 
 #[derive(Clone, Copy)]
@@ -167,6 +169,8 @@ struct Voice {
     phase: [[f32; MAX_UNISON]; 2],
     inc: [f32; 2],
     mip: [usize; 2],
+    /// Deux dernières valeurs de chaque oscillateur, avant son niveau, la plus récente d'abord. Sert à la FM.
+    last: [[f32; 2]; 2],
     sub_phase: f32,
     sub_inc: f32,
     amp: Envelope,
@@ -398,6 +402,7 @@ impl Engine {
             phase,
             inc: [0.0; 2],
             mip: [0; 2],
+            last: [[0.0; 2]; 2],
             sub_phase: 0.0,
             sub_inc: 0.0,
             amp: Envelope::new(),
@@ -509,16 +514,24 @@ impl Engine {
             let mut x = [0.0; 2];
             for (o, m) in mix.osc.iter().enumerate() {
                 let unison = &self.unison[o];
+                let modulator = v.last[1 - o];
+                let mut sum = 0.0;
                 for u in 0..unison.voices {
                     let inc = v.inc[o] * unison.ratio[u];
                     // Au-dessus de Nyquist même la fondamentale se replierait.
                     if inc < 0.5 {
-                        let s = self.table.sample(m.position, v.mip[o], v.phase[o][u]);
+                        let phase = v.phase[o][u];
+                        let s =
+                            m.warp
+                                .read(&self.table, m.position, v.mip[o], inc, phase, modulator);
+                        sum += s;
                         x[0] += s * gains[o][u][0];
                         x[1] += s * gains[o][u][1];
-                        v.phase[o][u] = (v.phase[o][u] + inc).fract();
+                        v.phase[o][u] = (phase + inc).fract();
                     }
                 }
+                // Même puissance quel que soit l'unisson, comme dans `Unison::gains`.
+                v.last[o] = [sum / (unison.voices as f32).sqrt(), v.last[o][0]];
             }
             let mut center = 0.0;
             if v.sub_inc < 0.5 {
@@ -563,6 +576,7 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::warp::WarpMode;
 
     const SR: f32 = 48_000.0;
     const OSC: OscMix = OscMix {
@@ -570,6 +584,10 @@ mod tests {
         level: 1.0,
         pan: 0.0,
         width: 0.0,
+        warp: Warp {
+            mode: WarpMode::Off,
+            amount: 0.0,
+        },
     };
     const MUTE: OscMix = OscMix { level: 0.0, ..OSC };
     const SINE: Mix = Mix {
@@ -650,6 +668,25 @@ mod tests {
         let x: Vec<f32> = x.iter().map(|x| x[0]).collect();
         assert!((magnitude(&x, 440.0) - 1.0).abs() < 0.01);
         assert!(magnitude(&x, 880.0) < 0.01);
+    }
+
+    #[test]
+    fn un_oscillateur_muet_module_l_autre() {
+        let mut p = patch();
+        p.osc[1].semis = 12.0;
+        for carrier in [0, 1] {
+            let mut e = engine();
+            e.note_on(69, 0, None, 1.0);
+            let mut mix = SINE;
+            mix.osc = [MUTE; 2];
+            mix.osc[carrier].level = 1.0;
+            mix.osc[carrier].warp = Warp {
+                mode: WarpMode::Fm,
+                amount: 0.2,
+            };
+            let x = render(&mut e, &p, &mix, SR as usize);
+            assert!(magnitude(&x, 1320.0) > 0.1, "porteuse {carrier}");
+        }
     }
 
     #[test]

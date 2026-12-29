@@ -5,6 +5,7 @@ mod editor;
 mod envelope;
 mod filter;
 mod params;
+mod warp;
 
 use std::sync::Arc;
 
@@ -14,6 +15,7 @@ use nice_plug_egui::EguiEditor;
 use dsp::{Engine, Mix, OscMix, OscPatch, Patch};
 use envelope::Adsr;
 use params::SynthParams;
+use warp::Warp;
 
 const BEND_RANGE_SEMIS: f32 = 2.0;
 
@@ -75,6 +77,10 @@ impl RipOst {
                 level: p.osc[o].level.smoothed.next(),
                 pan: p.osc[o].pan.smoothed.next(),
                 width: p.osc[o].width.smoothed.next(),
+                warp: Warp {
+                    mode: p.osc[o].warp.value(),
+                    amount: p.osc[o].warp_amount.smoothed.next(),
+                },
             }),
             sub: p.sub.smoothed.next(),
             noise: p.noise.smoothed.next(),

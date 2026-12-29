@@ -40,7 +40,7 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 ## Jalon 4 : wavetables et presets
 
 - [ ] Import de wavetables WAV, dont le découpage en trames de 2048 échantillons utilisé par Serum
-- [ ] Modes de déformation (sync, bend, FM entre oscillateurs)
+- [x] Modes de déformation (sync, bend, FM entre oscillateurs)
 - [ ] Navigateur de presets et banque d'origine
 - [ ] Éditeur de wavetables
 
