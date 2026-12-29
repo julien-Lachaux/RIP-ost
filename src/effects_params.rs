@@ -9,6 +9,7 @@ use crate::effects::{
     CHAINS, COPIES, ChorusSettings, CompSettings, DelaySettings, DistortionSettings, EqSettings,
     Kind, MAX_DELAY, ReverbSettings, SLOTS, Settings,
 };
+use crate::params;
 use crate::params::{percent, seconds, volume};
 
 /// `COPIES` exemplaires de chaque effet, tous absents au départ.
@@ -377,8 +378,8 @@ fn decibels(name: String, default: f32, min: f32, max: f32) -> FloatParam {
 fn hertz(name: String, default: f32, min: f32, max: f32) -> FloatParam {
     let factor = FloatRange::skew_factor(-2.0);
     FloatParam::new(name, default, FloatRange::Skewed { min, max, factor })
-        .with_unit(" Hz")
-        .with_value_to_string(formatters::v2s_f32_rounded(2))
+        .with_value_to_string(params::hertz())
+        .with_string_to_value(formatters::s2v_f32_hz_then_khz())
 }
 
 #[cfg(test)]
