@@ -107,7 +107,6 @@ impl FileSlot<Wavetable> {
 
 impl FileSlot<Sample> {
     /// Barres du sample, `None` tant qu'aucun n'est chargé. Peut attendre : jamais sur le thread audio.
-    #[allow(dead_code)]
     pub fn bars(&self) -> Option<Arc<Sample>> {
         self.shown.read().unwrap().clone()
     }

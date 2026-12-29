@@ -1,4 +1,4 @@
-//! Dessin de l'onde d'un oscillateur, et écran d'édition de sa wavetable.
+//! Écran d'édition de la wavetable d'un oscillateur.
 
 use egui::{
     Button, CornerRadius, EventFilter, Key, Painter, Rect, Response, Role, Sense, Slider, Stroke,
@@ -6,28 +6,13 @@ use egui::{
 };
 
 use crate::banks;
-use crate::dsp::{TABLE_LEN, Wavetable};
+use crate::dsp::TABLE_LEN;
 use crate::wave_edit::{COLUMNS, WaveEdit};
 use crate::wavetables::{self, SaveError, WavetableSlot};
 
-const VIEW_HEIGHT: f32 = 56.0;
 const CANVAS_HEIGHT: f32 = 400.0;
 /// Pas des flèches haut et bas, sur une amplitude de -1 à 1.
 const KEY_STEP: f32 = 0.05;
-
-/// Onde de la table à cette position, avant les modulations et la déformation.
-pub fn waveform(ui: &mut Ui, table: &Wavetable, position: f32) {
-    let size = vec2(ui.available_width(), VIEW_HEIGHT);
-    let (response, painter) = ui.allocate_painter(size, Sense::hover());
-    describe(&response, Role::Image, "Forme de l'onde");
-    background(ui, &painter, response.rect, false);
-    let points = response.rect.width().max(1.0) as usize;
-    let wave = (0..=points).map(|i| {
-        let phase = i as f32 / points as f32;
-        (phase, table.sample(position, 0, phase))
-    });
-    curve(ui, &painter, response.rect, wave);
-}
 
 fn describe(response: &Response, role: Role, label: &str) {
     response.widget_info(|| WidgetInfo::labeled(role, true, label));

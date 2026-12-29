@@ -243,13 +243,11 @@ mod tests {
     }
 
     #[test]
-    fn les_vues_et_les_pages_se_choisissent_au_clavier() {
+    fn les_vues_se_choisissent_au_clavier() {
         // Cinq éléments dans la barre de presets.
         for (i, (view, _)) in VIEWS.into_iter().enumerate() {
             assert_eq!(choose(5 + i + 1).view, view);
         }
-        let state = choose(5 + VIEWS.len() + 2);
-        assert!(state.voix.page == voix::Page::SubNoise);
     }
 
     #[test]
@@ -271,17 +269,13 @@ mod tests {
         }
         // Écran plus haut que la fenêtre, car egui ne dessine pas ce qui en dépasse.
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(WIDTH, 4.0 * HEIGHT));
-        let voices = voix::PAGES.map(|(page, name)| (View::Voix, page, name));
-        let page = voix::Page::Oscillators;
-        let views = VIEWS.map(|(view, name)| (view, page, name));
-        let editor = (View::Tables, page, "Éditeur");
-        for (view, page, name) in voices.into_iter().chain(views).chain([editor]) {
+        let editor = (View::Tables, "Éditeur");
+        for (view, name) in VIEWS.into_iter().chain([editor]) {
             let ctx = egui::Context::default();
             let mut state = State::new(Browser::new(None));
             state.view = view;
-            state.voix.page = page;
             state.message = knob::FULL.into();
-            if name == editor.2 {
+            if name == editor.1 {
                 state.tables.open(0, &FileSlot::default());
             }
             let mut bottom = 0.0f32;
