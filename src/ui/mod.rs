@@ -98,9 +98,11 @@ pub struct Cx<'a> {
 }
 
 impl Cx<'_> {
-    /// Ouvre l'éditeur de wavetable de l'oscillateur `o`, à partir de zéro.
+    /// Mène à la vue Tables, réglée sur l'oscillateur `o`.
     pub fn open_tables(&mut self, o: usize) {
-        self.state.tables.open(o, &self.params.osc[o].wavetable);
+        self.state.view = View::Tables;
+        self.state.message.clear();
+        self.state.tables.edit(o);
     }
 }
 
@@ -175,14 +177,6 @@ fn draw(ui: &mut Ui, params: &SynthParams, context: &GuiContext, state: &mut Sta
     // Tout se dessine pour cette taille : le coin de la fenêtre change le zoom.
     let window = Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, HEIGHT));
     ui.painter().rect_filled(ui.max_rect(), 0.0, theme.bg);
-    // L'éditeur garde un dessin non enregistré : il se ferme par ses propres boutons.
-    if cx.state.tables.is_editing() {
-        ui.painter().rect_filled(window, 0.0, theme.pan);
-        area(ui, window.shrink2(vec2(16.0, 12.0)), |ui| {
-            tables::show(ui, cx);
-        });
-        return resize_corner(ui, &mut cx.state.resize);
-    }
     if cx.state.armed.is_some() && ui.input(|i| i.key_pressed(Key::Escape)) {
         cx.state.armed = None;
         cx.state.message.clear();
@@ -384,7 +378,6 @@ mod tests {
     use super::testing::{Host, key};
     use super::*;
     use crate::dsp::FILTERS;
-    use crate::wavetables::FileSlot;
 
     /// Affiche la fenêtre, puis avance de `tabs` éléments et valide.
     fn choose(tabs: usize) -> State {
@@ -506,22 +499,12 @@ mod tests {
         let voices = voix::PAGES.map(|(page, name)| (View::Voix, page, name));
         let page = voix::Page::Oscillators;
         let views = VIEWS.map(|(view, name)| (view, page, name));
-        let editor = (View::Tables, page, "Éditeur");
-        for (view, page, name) in voices.into_iter().chain(views).chain([editor]) {
+        for (view, page, name) in voices.into_iter().chain(views) {
             let ctx = egui::Context::default();
             let mut state = State::new(Browser::new(None));
             state.view = view;
             state.voix.page = page;
             state.message = knob::FULL.into();
-            if name == editor.2 {
-                state.tables.open(0, &FileSlot::default());
-            }
-            let editing = state.tables.is_editing();
-            let limit = if editing {
-                HEIGHT
-            } else {
-                HEIGHT - FOOTER - 12.0
-            };
             let mut bottom = 0.0f32;
             for _ in 0..3 {
                 let input = RawInput {
@@ -542,7 +525,7 @@ mod tests {
                         }
                         let rect = text.visual_bounding_rect();
                         // La barre du bas commence sous la vue.
-                        if editing || rect.top() < HEIGHT - FOOTER {
+                        if rect.top() < HEIGHT - FOOTER {
                             bottom = bottom.max(rect.bottom());
                         }
                         assert!(rect.bottom() <= HEIGHT, "{name} : {rect}");
@@ -550,7 +533,7 @@ mod tests {
                     }
                 }
             }
-            assert!(bottom <= limit, "{name} : {bottom}");
+            assert!(bottom <= HEIGHT - FOOTER - 12.0, "{name} : {bottom}");
         }
     }
 }
