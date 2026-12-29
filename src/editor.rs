@@ -1,4 +1,4 @@
-//! Fenêtre du plugin : réglages des oscillateurs, du filtre, des enveloppes et du jeu.
+//! Fenêtre du plugin : réglages des sources, de leurs filtres, des enveloppes et du jeu, répartis en pages.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,21 +12,66 @@ use nice_plug_egui::{
     create_egui_editor,
 };
 
-use crate::banks::{self, BANKS};
+use crate::banks::{self, BANKS, Bank};
+use crate::dsp::Wavetable;
+use crate::modulation::params::EnvParams;
+use crate::noise::Sample;
 use crate::params::SynthParams;
 use crate::wave_view::{WaveEditor, waveform};
-use crate::wavetables::{self, WavetableSlot};
+use crate::wavetables::{self, FileSlot, UserFile};
 
 const WIDTH: f32 = 960.0;
-const HEIGHT: f32 = 642.0;
+const HEIGHT: f32 = 700.0;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    Oscillators,
+    SubNoise,
+    Filters,
+    Envelopes,
+}
+
+const PAGES: [(Page, &str); 4] = [
+    (Page::Oscillators, "Oscillateurs"),
+    (Page::SubNoise, "Sub et bruits"),
+    (Page::Filters, "Filtres"),
+    (Page::Envelopes, "Enveloppes et jeu"),
+];
+
+const SOURCE_NAMES: [&str; crate::dsp::SOURCES] = [
+    "Oscillateur 1",
+    "Oscillateur 2",
+    "Oscillateur 3",
+    "Sub",
+    "Bruit 1",
+    "Bruit 2",
+];
+
+/// Ce que la fenêtre retient entre deux images.
+struct View {
+    page: Page,
+    /// Fichiers proposés, relus à chaque ouverture d'un menu.
+    wavetables: Vec<String>,
+    samples: Vec<String>,
+    /// Écran d'édition d'une wavetable, à la place des réglages quand il est ouvert.
+    wave_editor: Option<WaveEditor>,
+}
+
+impl View {
+    fn new() -> Self {
+        Self {
+            page: Page::Oscillators,
+            wavetables: Vec::new(),
+            samples: Vec::new(),
+            wave_editor: None,
+        }
+    }
+}
 
 pub struct Gui {
     params: Arc<SynthParams>,
     context: Option<GuiContext>,
-    /// Wavetables proposées, relues à chaque ouverture d'un menu.
-    wavetables: Vec<String>,
-    /// Écran d'édition, à la place des réglages quand il est ouvert.
-    wave_editor: Option<WaveEditor>,
+    view: View,
 }
 
 pub fn create(params: Arc<SynthParams>) -> Option<EguiEditor<Gui>> {
@@ -37,8 +82,7 @@ pub fn create(params: Arc<SynthParams>) -> Option<EguiEditor<Gui>> {
         Gui {
             params,
             context: None,
-            wavetables: Vec::new(),
-            wave_editor: None,
+            view: View::new(),
         },
     )
 }
@@ -52,88 +96,151 @@ impl NiceEguiApp for Gui {
     ) -> Result<(), HandlerError> {
         egui_ctx.set_theme(egui::Theme::Dark);
         self.context = Some(context);
-        self.wavetables = wavetables::list();
+        self.view.wavetables = wavetables::list::<Wavetable>();
+        self.view.samples = wavetables::list::<Sample>();
         Ok(())
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
-        if let Some(editor) = &mut self.wave_editor {
-            let slot = &self.params.osc[editor.osc].wavetable;
-            let closed = egui::CentralPanel::default().show(ui, |ui| editor.show(ui, slot));
-            if closed.inner {
-                self.wave_editor = None;
-                self.wavetables = wavetables::list();
-            }
-        } else if let Some(context) = &self.context {
-            let edited = draw(
-                ui,
-                &self.params,
-                &context.param_setter(),
-                &mut self.wavetables,
-            );
-            self.wave_editor = edited.map(|o| WaveEditor::new(o, &self.params.osc[o].wavetable));
+        if let Some(context) = &self.context {
+            draw(ui, &self.params, &context.param_setter(), &mut self.view);
         }
     }
 }
 
-/// Rend l'oscillateur dont l'utilisateur veut éditer la wavetable.
-fn draw(
+fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, view: &mut View) {
+    if let Some(editor) = &mut view.wave_editor {
+        let slot = &params.osc[editor.osc].wavetable;
+        let closed = egui::CentralPanel::default().show(ui, |ui| editor.show(ui, slot));
+        if closed.inner {
+            view.wave_editor = None;
+            view.wavetables = wavetables::list::<Wavetable>();
+        }
+        return;
+    }
+    egui::CentralPanel::default().show(ui, |ui| {
+        ui.spacing_mut().slider_width = 140.0;
+        ui.horizontal(|ui| {
+            for (page, name) in PAGES {
+                ui.selectable_value(&mut view.page, page, name);
+            }
+        });
+        ui.separator();
+        match view.page {
+            Page::Oscillators => oscillators(ui, params, setter, view),
+            Page::SubNoise => sub_and_noises(ui, params, setter, &mut view.samples),
+            Page::Filters => filters(ui, params, setter),
+            Page::Envelopes => envelopes(ui, params, setter),
+        }
+    });
+}
+
+fn oscillators(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, view: &mut View) {
+    ui.columns(params.osc.len(), |columns| {
+        for (o, (ui, osc)) in columns.iter_mut().zip(&params.osc).enumerate() {
+            ui.heading(SOURCE_NAMES[o]);
+            control(ui, setter, "Actif", &osc.on);
+            let slot = &osc.wavetable;
+            if file_menu(ui, "Wavetable", "Intégrée", slot, &view.wavetables, &BANKS) {
+                view.wavetables = wavetables::list::<Wavetable>();
+            }
+            waveform(ui, &slot.shown(), osc.position.value());
+            if ui.button("Éditer la wavetable").clicked() {
+                view.wave_editor = Some(WaveEditor::new(o, slot));
+            }
+            control(ui, setter, "Position", &osc.position);
+            control(ui, setter, "Niveau", &osc.level);
+            control(ui, setter, "Demi-tons", &osc.semis);
+            control(ui, setter, "Accord fin", &osc.fine);
+            control(ui, setter, "Unisson", &osc.unison);
+            control(ui, setter, "Désaccord", &osc.detune);
+            control(ui, setter, "Largeur", &osc.width);
+            control(ui, setter, "Panoramique", &osc.pan);
+            control(ui, setter, "Phase de départ", &osc.phase);
+            control(ui, setter, "Déformation", &osc.warp);
+            control(ui, setter, "Quantité de déformation", &osc.warp_amount);
+        }
+    });
+}
+
+fn sub_and_noises(
     ui: &mut Ui,
     params: &SynthParams,
     setter: &ParamSetter,
     files: &mut Vec<String>,
-) -> Option<usize> {
-    let mut edited = None;
-    egui::CentralPanel::default().show(ui, |ui| {
-        ui.spacing_mut().slider_width = 140.0;
-        ui.columns(4, |columns| {
-            for (o, osc) in params.osc.iter().enumerate() {
-                let ui = &mut columns[o];
-                ui.heading(format!("Oscillateur {}", o + 1));
-                if wavetable_menu(ui, &osc.wavetable, files) {
-                    *files = wavetables::list();
-                }
-                waveform(ui, &osc.wavetable.shown(), osc.position.value());
-                if ui.button("Éditer la wavetable").clicked() {
-                    edited = Some(o);
-                }
-                control(ui, setter, "Position", &osc.position);
-                control(ui, setter, "Niveau", &osc.level);
-                control(ui, setter, "Demi-tons", &osc.semis);
-                control(ui, setter, "Accord fin", &osc.fine);
-                control(ui, setter, "Unisson", &osc.unison);
-                control(ui, setter, "Désaccord", &osc.detune);
-                control(ui, setter, "Largeur", &osc.width);
-                control(ui, setter, "Panoramique", &osc.pan);
-                control(ui, setter, "Phase de départ", &osc.phase);
-                control(ui, setter, "Déformation", &osc.warp);
-                control(ui, setter, "Quantité de déformation", &osc.warp_amount);
+) {
+    ui.columns(1 + params.noise.len(), |columns| {
+        let ui = &mut columns[0];
+        let sub = &params.sub;
+        ui.heading("Sub");
+        control(ui, setter, "Actif", &sub.on);
+        control(ui, setter, "Forme", &sub.wave);
+        control(ui, setter, "Niveau", &sub.level);
+        control(ui, setter, "Octave", &sub.octave);
+        control(ui, setter, "Accord fin", &sub.fine);
+        control(ui, setter, "Panoramique", &sub.pan);
+        control(ui, setter, "Phase de départ", &sub.phase);
+        for (n, (ui, noise)) in columns[1..].iter_mut().zip(&params.noise).enumerate() {
+            ui.heading(format!("Bruit {}", n + 1));
+            control(ui, setter, "Actif", &noise.on);
+            control(ui, setter, "Type", &noise.kind);
+            control(ui, setter, "Niveau", &noise.level);
+            control(ui, setter, "Panoramique", &noise.pan);
+            ui.label("Avec le type Sample :");
+            if file_menu(ui, "Fichier", "Aucun", &noise.sample, files, &[]) {
+                *files = wavetables::list::<Sample>();
             }
-            let ui = &mut columns[2];
-            ui.heading("Filtre");
-            let f = &params.filter;
-            control(ui, setter, "Type", &f.kind);
-            control(ui, setter, "Coupure", &f.cutoff);
-            control(ui, setter, "Résonance", &f.resonance);
-            control(ui, setter, "Effet de l'enveloppe", &f.amount);
-            control(ui, setter, "Attaque", &f.attack);
-            control(ui, setter, "Déclin", &f.decay);
-            control(ui, setter, "Maintien", &f.sustain);
-            control(ui, setter, "Relâchement", &f.release);
-            let ui = &mut columns[3];
-            ui.heading("Volume et jeu");
-            control(ui, setter, "Attaque", &params.attack);
-            control(ui, setter, "Déclin", &params.decay);
-            control(ui, setter, "Maintien", &params.sustain);
-            control(ui, setter, "Relâchement", &params.release);
-            control(ui, setter, "Sub", &params.sub);
-            control(ui, setter, "Bruit", &params.noise);
-            control(ui, setter, "Mode", &params.mono);
-            control(ui, setter, "Glissando", &params.glide);
-            control(ui, setter, "Gain", &params.gain);
-        });
+            control(ui, setter, "Hauteur", &noise.semis);
+            control(ui, setter, "Début", &noise.start);
+            control(ui, setter, "Boucle", &noise.repeat);
+            control(ui, setter, "Suivi du clavier", &noise.track);
+        }
     });
-    edited
+}
+
+fn filters(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter) {
+    ui.columns(3, |columns| {
+        for (s, source) in params.sources().iter().enumerate() {
+            let ui = &mut columns[s % 3];
+            ui.heading(SOURCE_NAMES[s]);
+            control(ui, setter, "Type", &source.filter.kind);
+            control(ui, setter, "Coupure", &source.filter.cutoff);
+            control(ui, setter, "Résonance", &source.filter.resonance);
+            control(ui, setter, "Effet de l'enveloppe", &source.filter.amount);
+            ui.add_space(12.0);
+        }
+    });
+}
+
+fn envelopes(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter) {
+    let env = |ui: &mut Ui, name: &str, delay: Option<&FloatParam>, env: &EnvParams| {
+        ui.heading(name);
+        if let Some(delay) = delay {
+            control(ui, setter, "Délai", delay);
+        }
+        control(ui, setter, "Attaque", &env.attack);
+        control(ui, setter, "Déclin", &env.decay);
+        control(ui, setter, "Maintien", &env.sustain);
+        control(ui, setter, "Relâchement", &env.release);
+        ui.add_space(12.0);
+    };
+    ui.columns(3, |columns| {
+        env(&mut columns[0], "Oscillateurs", None, &params.env);
+        env(&mut columns[1], "Filtres", None, &params.filter_env);
+        let ui = &mut columns[2];
+        ui.heading("Jeu");
+        control(ui, setter, "Mode", &params.mono);
+        control(ui, setter, "Glissando", &params.glide);
+        control(ui, setter, "Gain", &params.gain);
+        let volumes = [
+            ("Sub", &params.sub.volume),
+            ("Bruit 1", &params.noise[0].volume),
+            ("Bruit 2", &params.noise[1].volume),
+        ];
+        for (ui, (name, volume)) in columns.iter_mut().zip(volumes) {
+            env(ui, name, Some(&volume.delay), &volume.env);
+        }
+    });
 }
 
 /// Ligne d'un menu déroulant, vraie quand elle est choisie. egui ne fait pas défiler la liste jusqu'au focus clavier.
@@ -145,12 +252,18 @@ fn menu_item(ui: &mut Ui, selected: bool, text: &str) -> bool {
     response.clicked()
 }
 
-/// Choix de la wavetable, et raison d'un échec de chargement. Vrai quand le menu vient d'être ouvert ou fermé.
-fn wavetable_menu(ui: &mut Ui, slot: &WavetableSlot, files: &[String]) -> bool {
-    let label = ui.label("Wavetable");
+/// Choix d'un fichier de l'utilisateur ou d'une table des banques, et raison d'un échec de chargement. Vrai quand le menu vient d'être ouvert ou fermé.
+fn file_menu<T: UserFile>(
+    ui: &mut Ui,
+    label: &str,
+    default: &str,
+    slot: &FileSlot<T>,
+    files: &[String],
+    banks: &[Bank],
+) -> bool {
+    let label = ui.label(label);
     let current = slot.name();
-    let built_in = "Intégrée";
-    let selected_text = current.as_deref().map_or(built_in, |name| {
+    let selected_text = current.as_deref().map_or(default, |name| {
         banks::find(name).map_or(name, |(table, _)| table.name)
     });
     let response = ComboBox::from_id_salt(label.id)
@@ -159,7 +272,7 @@ fn wavetable_menu(ui: &mut Ui, slot: &WavetableSlot, files: &[String]) -> bool {
         .height(320.0)
         .selected_text(selected_text)
         .show_ui(ui, |ui| {
-            if menu_item(ui, current.is_none(), built_in) {
+            if menu_item(ui, current.is_none(), default) {
                 slot.select(None);
             }
             ui.strong("Mes fichiers");
@@ -170,11 +283,11 @@ fn wavetable_menu(ui: &mut Ui, slot: &WavetableSlot, files: &[String]) -> bool {
                 }
             }
             if files.is_empty()
-                && let Some(dir) = wavetables::user_dir()
+                && let Some(dir) = wavetables::user_dir::<T>()
             {
                 ui.label(format!("Dépose tes fichiers WAV dans {}", dir.display()));
             }
-            for bank in &BANKS {
+            for bank in banks {
                 ui.separator();
                 ui.strong(bank.name);
                 for table in bank.tables {
@@ -303,13 +416,38 @@ mod tests {
             .to_vec()
     }
 
+    #[test]
+    fn les_pages_se_choisissent_au_clavier() {
+        let (ctx, host) = (egui::Context::default(), Host::default());
+        let (p, mut view) = (SynthParams::default(), View::new());
+        for events in [vec![], key(Key::Tab), key(Key::Tab), key(Key::Enter)] {
+            let input = RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                draw(ui, &p, &ParamSetter::new(&host), &mut view);
+            });
+            output.textures_delta.clear();
+        }
+        assert!(view.page == Page::SubNoise);
+        assert!(host.take().is_empty());
+    }
+
     fn clavier<P: Param>(param: &P) {
         let (ctx, host) = (egui::Context::default(), Host::default());
         frame(&ctx, &host, param, vec![]);
         frame(&ctx, &host, param, vec![]);
         assert!(host.take().is_empty(), "rien n'est envoyé sans action");
         frame(&ctx, &host, param, key(Key::Tab));
-        frame(&ctx, &host, param, key(Key::ArrowRight));
+        // Un réglage déjà au maximum ne peut que descendre.
+        let at_max = param.unmodulated_normalized_value() >= 1.0;
+        let arrow = if at_max {
+            Key::ArrowLeft
+        } else {
+            Key::ArrowRight
+        };
+        frame(&ctx, &host, param, key(arrow));
         frame(&ctx, &host, param, vec![]);
         assert_eq!(host.take(), ["begin", "set", "end"], "{}", param.name());
     }
@@ -317,38 +455,56 @@ mod tests {
     #[test]
     fn chaque_reglage_repond_au_clavier() {
         let p = SynthParams::default();
+        let env = |env: &EnvParams| {
+            for param in [&env.attack, &env.decay, &env.sustain, &env.release] {
+                clavier(param);
+            }
+        };
         for osc in &p.osc {
             clavier(&osc.semis);
-            clavier(&osc.fine);
             clavier(&osc.unison);
             clavier(&osc.warp);
             for param in [
+                &osc.position,
+                &osc.fine,
                 &osc.detune,
                 &osc.width,
-                &osc.pan,
                 &osc.phase,
                 &osc.warp_amount,
             ] {
                 clavier(param);
             }
         }
-        let f = &p.filter;
-        clavier(&f.kind);
-        for param in [&f.cutoff, &f.resonance, &f.amount] {
-            clavier(param);
+        for source in p.sources() {
+            clavier(source.on);
+            clavier(source.level);
+            clavier(source.pan);
+            let f = source.filter;
+            clavier(&f.kind);
+            for param in [&f.cutoff, &f.resonance, &f.amount] {
+                clavier(param);
+            }
         }
-        for param in [&f.attack, &f.decay, &f.sustain, &f.release] {
-            clavier(param);
+        clavier(&p.sub.wave);
+        clavier(&p.sub.octave);
+        clavier(&p.sub.fine);
+        clavier(&p.sub.phase);
+        for noise in &p.noise {
+            clavier(&noise.kind);
+            clavier(&noise.semis);
+            clavier(&noise.start);
+            clavier(&noise.repeat);
+            clavier(&noise.track);
         }
+        for volume in [&p.sub.volume, &p.noise[0].volume, &p.noise[1].volume] {
+            clavier(&volume.delay);
+            env(&volume.env);
+        }
+        env(&p.env);
+        env(&p.filter_env);
         clavier(&p.mono);
-        for param in [&p.sub, &p.noise, &p.glide] {
-            clavier(param);
-        }
-        clavier(&p.osc[1].position);
-        clavier(&p.osc[1].level);
-        for param in [&p.attack, &p.decay, &p.sustain, &p.release, &p.gain] {
-            clavier(param);
-        }
+        clavier(&p.glide);
+        clavier(&p.gain);
     }
 
     #[test]
@@ -378,7 +534,7 @@ mod tests {
 
     #[test]
     fn la_wavetable_se_choisit_au_clavier() {
-        let (ctx, slot) = (egui::Context::default(), WavetableSlot::default());
+        let (ctx, slot) = (egui::Context::default(), FileSlot::<Wavetable>::default());
         let files = ["a.wav".to_owned(), "b.wav".to_owned()];
         let mut opened = 0;
         let mut frame = |events| {
@@ -387,7 +543,14 @@ mod tests {
                 ..Default::default()
             };
             let mut output = ctx.run_ui(input, |ui| {
-                opened += usize::from(wavetable_menu(ui, &slot, &files));
+                opened += usize::from(file_menu(
+                    ui,
+                    "Wavetable",
+                    "Intégrée",
+                    &slot,
+                    &files,
+                    &BANKS,
+                ));
             });
             output.textures_delta.clear();
         };
@@ -411,7 +574,7 @@ mod tests {
 
     #[test]
     fn la_derniere_table_des_banques_s_atteint_au_clavier() {
-        let (ctx, slot) = (egui::Context::default(), WavetableSlot::default());
+        let (ctx, slot) = (egui::Context::default(), FileSlot::<Wavetable>::default());
         let last = BANKS.last().unwrap().tables.last().unwrap();
         let mut visible = false;
         let mut frame = |events| {
@@ -420,7 +583,7 @@ mod tests {
                 ..Default::default()
             };
             let mut output = ctx.run_ui(input, |ui| {
-                wavetable_menu(ui, &slot, &[]);
+                file_menu(ui, "Wavetable", "Intégrée", &slot, &[], &BANKS);
             });
             output.textures_delta.clear();
             visible = output.shapes.iter().any(|s| {
@@ -446,50 +609,57 @@ mod tests {
 
     #[test]
     fn tout_tient_dans_la_fenetre() {
-        let (ctx, host) = (egui::Context::default(), Host::default());
+        let host = Host::default();
         let p = SynthParams::default();
+        // Refusés sans accès disque : le message d'erreur s'affiche.
+        let refused = || Some(format!("../{}.wav", "long".repeat(40)));
         for osc in &p.osc {
-            // Refusé sans accès disque : le message d'erreur s'affiche.
-            osc.wavetable
-                .select(Some(format!("../{}.wav", "long".repeat(40))));
+            osc.wavetable.select(refused());
             osc.wavetable.load();
+        }
+        for noise in &p.noise {
+            noise.sample.select(refused());
+            noise.sample.load();
         }
         // Écran plus haut que la fenêtre, car egui ne dessine pas ce qui en dépasse.
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(WIDTH, 4.0 * HEIGHT));
-        let mut bottom = 0.0f32;
-        let mut editor = WaveEditor::new(0, &WavetableSlot::default());
-        for pass in 0..6 {
-            let input = RawInput {
-                screen_rect: Some(screen),
-                ..Default::default()
-            };
-            let mut output = ctx.run_ui(input, |ui| {
-                if pass < 3 {
-                    draw(ui, &p, &ParamSetter::new(&host), &mut Vec::new());
-                } else {
-                    let slot = &p.osc[0].wavetable;
-                    egui::CentralPanel::default().show(ui, |ui| editor.show(ui, slot));
-                }
-            });
-            output.textures_delta.clear();
-            for shape in output.shapes {
-                if let egui::Shape::Text(text) = shape.shape {
-                    // egui signale ainsi deux menus qui s'ouvriraient ensemble.
-                    assert!(!text.galley.text().contains("use of widget ID"));
-                    let rect = text.visual_bounding_rect();
-                    bottom = bottom.max(rect.bottom());
-                    assert!(rect.right() <= WIDTH, "{} {rect}", text.galley.text());
+        let editor = (Page::Oscillators, "Éditeur");
+        for (page, name) in PAGES.into_iter().chain([editor]) {
+            let ctx = egui::Context::default();
+            let mut view = View::new();
+            view.page = page;
+            if name == editor.1 {
+                view.wave_editor = Some(WaveEditor::new(0, &FileSlot::default()));
+            }
+            let mut bottom = 0.0f32;
+            for _ in 0..3 {
+                let input = RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| {
+                    draw(ui, &p, &ParamSetter::new(&host), &mut view);
+                });
+                output.textures_delta.clear();
+                for shape in output.shapes {
+                    if let egui::Shape::Text(text) = shape.shape {
+                        // egui signale ainsi deux menus qui s'ouvriraient ensemble.
+                        assert!(!text.galley.text().contains("use of widget ID"));
+                        let rect = text.visual_bounding_rect();
+                        bottom = bottom.max(rect.bottom());
+                        assert!(rect.right() <= WIDTH, "{} {rect}", text.galley.text());
+                    }
                 }
             }
+            assert!(bottom <= HEIGHT, "{name} : {bottom}");
         }
-        assert!(bottom <= HEIGHT, "{bottom}");
     }
 
     #[test]
     fn un_glissement_forme_un_seul_geste() {
         let p = SynthParams::default();
         let (ctx, host) = (egui::Context::default(), Host::default());
-        let rect = frame(&ctx, &host, &p.sustain, vec![]).rect;
+        let rect = frame(&ctx, &host, &p.env.sustain, vec![]).rect;
         let button = |x, pressed| Event::PointerButton {
             pos: egui::pos2(x, rect.center().y),
             button: egui::PointerButton::Primary,
@@ -498,12 +668,12 @@ mod tests {
         };
         let to = |x| Event::PointerMoved(egui::pos2(x, rect.center().y));
         let x = rect.left() + 10.0;
-        frame(&ctx, &host, &p.sustain, vec![to(x)]);
-        frame(&ctx, &host, &p.sustain, vec![button(x, true)]);
-        frame(&ctx, &host, &p.sustain, vec![to(x + 20.0)]);
-        frame(&ctx, &host, &p.sustain, vec![to(x + 40.0)]);
-        frame(&ctx, &host, &p.sustain, vec![button(x + 40.0, false)]);
-        frame(&ctx, &host, &p.sustain, vec![]);
+        frame(&ctx, &host, &p.env.sustain, vec![to(x)]);
+        frame(&ctx, &host, &p.env.sustain, vec![button(x, true)]);
+        frame(&ctx, &host, &p.env.sustain, vec![to(x + 20.0)]);
+        frame(&ctx, &host, &p.env.sustain, vec![to(x + 40.0)]);
+        frame(&ctx, &host, &p.env.sustain, vec![button(x + 40.0, false)]);
+        frame(&ctx, &host, &p.env.sustain, vec![]);
         let calls = host.take();
         assert_eq!(calls.first(), Some(&"begin"));
         assert_eq!(calls.last(), Some(&"end"));

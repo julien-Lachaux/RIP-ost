@@ -25,15 +25,15 @@ pub struct ModParams {
 }
 
 #[derive(Params)]
-struct EnvParams {
+pub struct EnvParams {
     #[id = "attack"]
-    attack: FloatParam,
+    pub attack: FloatParam,
     #[id = "decay"]
-    decay: FloatParam,
+    pub decay: FloatParam,
     #[id = "sustain"]
-    sustain: FloatParam,
+    pub sustain: FloatParam,
     #[id = "release"]
-    release: FloatParam,
+    pub release: FloatParam,
 }
 
 #[derive(Params)]
@@ -65,16 +65,16 @@ struct RouteParams {
 }
 
 impl EnvParams {
-    fn new(n: usize) -> Self {
+    pub fn new(name: &str, sustain: f32) -> Self {
         Self {
-            attack: seconds(&format!("Env {n} Attaque"), 0.005, 0.001, 10.0),
-            decay: seconds(&format!("Env {n} Déclin"), 0.3, 0.001, 10.0),
-            sustain: percent(format!("Env {n} Maintien"), 0.0),
-            release: seconds(&format!("Env {n} Relâchement"), 0.2, 0.001, 10.0),
+            attack: seconds(&format!("{name} Attaque"), 0.005, 0.001, 10.0),
+            decay: seconds(&format!("{name} Déclin"), 0.3, 0.001, 10.0),
+            sustain: percent(format!("{name} Maintien"), sustain),
+            release: seconds(&format!("{name} Relâchement"), 0.2, 0.001, 10.0),
         }
     }
 
-    fn adsr(&self) -> Adsr {
+    pub fn adsr(&self) -> Adsr {
         Adsr {
             attack: self.attack.value(),
             decay: self.decay.value(),
@@ -87,8 +87,8 @@ impl EnvParams {
 impl Default for ModParams {
     fn default() -> Self {
         Self {
-            env2: EnvParams::new(2),
-            env3: EnvParams::new(3),
+            env2: EnvParams::new("Env 2", 0.0),
+            env3: EnvParams::new("Env 3", 0.0),
             lfos: std::array::from_fn(|i| LfoParams {
                 shape: EnumParam::new(format!("LFO {} Forme", i + 1), Shape::Sine),
                 sync: EnumParam::new(format!("LFO {} Synchro", i + 1), Sync::Free),

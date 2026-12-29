@@ -2,19 +2,30 @@
 
 use std::f32::consts::TAU;
 
+use nice_plug::prelude::Enum;
+
 use crate::envelope::{Adsr, Envelope, Rates};
 use crate::filter::{Filter, FilterType};
 use crate::modulation::{Modulator, VoiceMod};
+use crate::noise::{Generator, NoiseKind, NoisePatch, NoiseVoice, Sample};
 use crate::warp::Warp;
 
 pub const MAX_VOICES: usize = 16;
+pub const OSCS: usize = 3;
+pub const NOISES: usize = 2;
+/// Sources d'une voix, dans l'ordre : les oscillateurs, le sub, les bruits.
+pub const SOURCES: usize = OSCS + 1 + NOISES;
+const SUB: usize = OSCS;
+const NOISE: usize = SUB + 1;
+/// Enveloppes de volume : une pour les oscillateurs, puis une pour le sub et une par bruit.
+pub const VOLUMES: usize = 2 + NOISES;
 pub const MAX_UNISON: usize = 8;
 
 pub const TABLE_LEN: usize = 2048;
 /// Le niveau `l` contient 2^l harmoniques, jusqu'à 1024.
 pub const MIP_LEVELS: usize = 11;
 const FRAMES: usize = 4;
-/// Durée du fondu d'une voix volée ou coupée.
+/// Durée du fondu d'une voix volée ou coupée, et d'une source activée ou désactivée.
 const FADE_SECONDS: f32 = 0.005;
 /// Notes gardées en mémoire en mode mono.
 const MAX_HELD: usize = 32;
@@ -95,18 +106,79 @@ impl Wavetable {
     }
 }
 
+impl Default for Wavetable {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[derive(Enum, Clone, Copy, PartialEq, Debug)]
+pub enum SubWave {
+    // Identifiants enregistrés dans les projets : ne jamais les changer. L'ordre des quatre premières formes est celui
+    // des trames de la table intégrée.
+    #[id = "sine"]
+    #[name = "Sinus"]
+    Sine,
+    #[id = "triangle"]
+    #[name = "Triangle"]
+    Triangle,
+    #[id = "saw"]
+    #[name = "Dent de scie"]
+    Saw,
+    #[id = "square"]
+    #[name = "Carré"]
+    Square,
+    #[id = "pulse"]
+    #[name = "Impulsion 25 %"]
+    Pulse,
+}
+
+impl SubWave {
+    fn sample(self, table: &Wavetable, level: usize, phase: f32) -> f32 {
+        let frame = |i: usize, phase| table.sample(i as f32 / (FRAMES - 1) as f32, level, phase);
+        match self {
+            // L'écart de deux dents de scie est une impulsion, limitée en bande comme elles, ramenée à une crête de 1.
+            Self::Pulse => {
+                let saw = Self::Saw as usize;
+                (frame(saw, phase) - frame(saw, (phase + 0.75).fract())) / 1.5
+            }
+            _ => frame(self as usize, phase),
+        }
+    }
+}
+
 /// Réglages constants entre deux événements.
 #[derive(Clone, Copy)]
 pub struct Patch {
-    pub osc: [OscPatch; 2],
-    /// Pitch bend en demi-tons, déjà compris dans `OscPatch::semis`.
+    pub on: [bool; SOURCES],
+    pub osc: [OscPatch; OSCS],
+    pub sub: SubPatch,
+    pub noise: [NoisePatch; NOISES],
+    /// Pitch bend en demi-tons, déjà compris dans `OscPatch::semis` et `SubPatch::semis`.
     pub bend: f32,
-    pub amp: Adsr,
-    pub filter: FilterType,
+    pub volume: [Volume; VOLUMES],
+    pub filter: [FilterType; SOURCES],
+    /// Enveloppe commune à tous les filtres.
     pub filter_env: Adsr,
     pub mono: bool,
     /// Durée du glissando en secondes, 0 pour aucun.
     pub glide: f32,
+}
+
+#[derive(Clone, Copy)]
+pub struct Volume {
+    /// Attente après la note, en secondes. La source ne démarre qu'à la fin.
+    pub delay: f32,
+    pub env: Adsr,
+}
+
+#[derive(Clone, Copy)]
+pub struct SubPatch {
+    pub wave: SubWave,
+    /// Décalage en demi-tons, octave et pitch bend compris.
+    pub semis: f32,
+    /// Phase de départ, de 0 à 1.
+    pub phase: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -124,25 +196,28 @@ pub struct OscPatch {
 /// Réglages lissés, lus à chaque échantillon.
 #[derive(Clone, Copy)]
 pub struct Mix {
-    pub osc: [OscMix; 2],
-    pub sub: f32,
-    pub noise: f32,
-    /// Fréquence de coupure en hertz.
-    pub cutoff: f32,
-    pub resonance: f32,
-    /// Effet de l'enveloppe du filtre sur la coupure, en demi-tons.
-    pub filter_amount: f32,
+    pub osc: [OscMix; OSCS],
+    pub source: [SourceMix; SOURCES],
 }
 
 #[derive(Clone, Copy)]
 pub struct OscMix {
     pub position: f32,
-    pub level: f32,
-    /// De -1 (gauche) à 1 (droite).
-    pub pan: f32,
     /// Largeur stéréo de l'unisson, de 0 à 1.
     pub width: f32,
     pub warp: Warp,
+}
+
+#[derive(Clone, Copy)]
+pub struct SourceMix {
+    pub level: f32,
+    /// De -1 (gauche) à 1 (droite).
+    pub pan: f32,
+    /// Fréquence de coupure en hertz.
+    pub cutoff: f32,
+    pub resonance: f32,
+    /// Effet de l'enveloppe des filtres sur la coupure, en demi-tons.
+    pub filter_amount: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -162,6 +237,49 @@ impl Note {
     }
 }
 
+/// Volume d'une source ou d'un groupe de sources dans une voix.
+#[derive(Clone, Copy)]
+struct VoiceVolume {
+    /// Échantillons à attendre avant de démarrer.
+    wait: f32,
+    env: Envelope,
+    done: bool,
+}
+
+impl VoiceVolume {
+    fn new(p: &Volume, sample_rate: f32) -> Self {
+        Self {
+            wait: (p.delay * sample_rate).round(),
+            env: Envelope::new(),
+            done: false,
+        }
+    }
+
+    fn release(&mut self) {
+        // Touche relâchée pendant l'attente : la source ne sonnera pas. Sans cette ligne, elle sonnerait brièvement.
+        self.done |= self.wait > 0.0;
+        self.env.release();
+    }
+
+    /// Avance d'un échantillon ; vrai si la source produit du son.
+    fn advance(&mut self, rates: &Rates) -> bool {
+        if self.done {
+            return false;
+        }
+        if self.wait > 0.0 {
+            self.wait -= 1.0;
+            return false;
+        }
+        self.done = !self.env.advance(rates);
+        true
+    }
+}
+
+/// Enveloppe de volume de la source `s`.
+fn volume_of(s: usize) -> usize {
+    (s + 1).saturating_sub(OSCS)
+}
+
 #[derive(Clone, Copy)]
 struct Voice {
     note: Note,
@@ -171,16 +289,19 @@ struct Voice {
     pitch: f64,
     /// Pas du glissando par échantillon, 0 à l'arrivée.
     slide: f64,
-    phase: [[f32; MAX_UNISON]; 2],
-    inc: [f32; 2],
-    mip: [usize; 2],
+    phase: [[f32; MAX_UNISON]; OSCS],
+    inc: [f32; OSCS],
+    mip: [usize; OSCS],
     /// Deux dernières valeurs de chaque oscillateur, avant son niveau, la plus récente d'abord. Sert à la FM.
-    last: [[f32; 2]; 2],
+    last: [[f32; 2]; OSCS],
     sub_phase: f32,
     sub_inc: f32,
-    amp: Envelope,
+    sub_mip: usize,
+    noise: [NoiseVoice; NOISES],
+    /// Le premier volume est celui des oscillateurs ; il sert aussi de source de modulation.
+    volume: [VoiceVolume; VOLUMES],
     filter_env: Envelope,
-    filter: Filter,
+    filter: [Filter; SOURCES],
     modulation: VoiceMod,
     /// Touche relâchée, note tenue par la pédale.
     sustained: bool,
@@ -204,7 +325,9 @@ impl Voice {
     }
 
     fn release(&mut self) {
-        self.amp.release();
+        for volume in &mut self.volume {
+            volume.release();
+        }
         self.filter_env.release();
         self.modulation.release();
     }
@@ -220,14 +343,32 @@ impl Voice {
 
     // shortcut: le niveau de table change d'un coup à chaque octave (vers 375, 750, 1500 Hz à 48 kHz), ce qui retire ou
     // rend les harmoniques au-dessus de 12 kHz environ. À fondre si un glissando ou un pitch bend le laisse entendre.
-    fn tune(&mut self, p: &Patch, unison: &[Unison; 2], sample_rate: f32) {
+    fn tune(
+        &mut self,
+        p: &Patch,
+        unison: &[Unison; OSCS],
+        samples: &[Box<Sample>; NOISES],
+        sample_rate: f32,
+    ) {
         let pitch = self.pitch as f32;
         let inc = |semis: f32| 440.0 * ((pitch - 69.0 + semis) / 12.0).exp2() / sample_rate;
-        self.sub_inc = inc(p.bend - 12.0);
-        self.inc = [0, 1].map(|o| inc(p.osc[o].semis + self.modulation.semis(o)));
         for (o, unison) in unison.iter().enumerate() {
+            self.inc[o] = inc(p.osc[o].semis + self.modulation.semis(o));
             // La voix la plus aiguë de l'unisson fixe la limite de bande.
             self.mip[o] = Wavetable::mip_level(self.inc[o] * unison.ratio[unison.voices - 1]);
+        }
+        self.sub_inc = inc(p.sub.semis + self.modulation.semis(SUB));
+        self.sub_mip = Wavetable::mip_level(self.sub_inc);
+        for (n, noise) in self.noise.iter_mut().enumerate() {
+            let modulation = self.modulation.semis(NOISE + n);
+            noise.tune(
+                &p.noise[n],
+                &samples[n],
+                self.pitch,
+                p.bend,
+                modulation,
+                sample_rate,
+            );
         }
     }
 }
@@ -261,25 +402,36 @@ impl Unison {
 
     /// Gains gauche et droite de chaque voix, à puissance constante. Au centre et sans unisson, le gain est 1 :
     /// le niveau dépend de la voix.
-    fn gains(&self, m: &OscMix) -> [[f32; 2]; MAX_UNISON] {
+    fn gains(&self, pan: f32, width: f32) -> [[f32; 2]; MAX_UNISON] {
         let level = 1.0 / (self.voices as f32).sqrt();
         let mut gains = [[0.0; 2]; MAX_UNISON];
         for (u, g) in gains[..self.voices].iter_mut().enumerate() {
-            let pan = (m.pan + m.width * Self::spread(u, self.voices)).clamp(-1.0, 1.0);
-            *g = [level * (1.0 - pan).sqrt(), level * (1.0 + pan).sqrt()];
+            let pan = pan + width * Self::spread(u, self.voices);
+            *g = pan_gains(pan).map(|g| g * level);
         }
         gains
     }
 }
 
+/// Gains gauche et droite à puissance constante, 1 au centre.
+fn pan_gains(pan: f32) -> [f32; 2] {
+    let pan = pan.clamp(-1.0, 1.0);
+    [(1.0 - pan).sqrt(), (1.0 + pan).sqrt()]
+}
+
 pub struct Engine {
-    tables: [Box<Wavetable>; 2],
+    tables: [Box<Wavetable>; OSCS],
+    /// Formes du sub : les tables des oscillateurs peuvent être remplacées.
+    sub_table: Wavetable,
+    samples: [Box<Sample>; NOISES],
     /// Les voix jouées (`MAX_VOICES` au plus) et celles qui finissent leur fondu.
     voices: [Option<Voice>; 2 * MAX_VOICES],
     sample_rate: f32,
     patch: Patch,
-    unison: [Unison; 2],
-    amp_rates: Rates,
+    unison: [Unison; OSCS],
+    /// Fondu d'activation de chaque source, de 0 à 1.
+    gate: [f32; SOURCES],
+    volume_rates: [Rates; VOLUMES],
     filter_rates: Rates,
     next_age: u64,
     /// Touches enfoncées en mode mono, la plus récente à la fin. Capacité réservée une fois pour toutes.
@@ -288,7 +440,7 @@ pub struct Engine {
     pedal: [bool; 16],
     /// Hauteur finale de la dernière note, départ du prochain glissando quand plus rien ne sonne.
     last_pitch: Option<f64>,
-    noise: u32,
+    noise: Generator,
     /// Notes terminées, à signaler à l'hôte. Vidée après chaque événement et chaque échantillon.
     ended: Vec<Note>,
     pub modulation: Modulator,
@@ -302,6 +454,13 @@ impl Engine {
             unison: 1,
             detune: 0.0,
         };
+        const NOISE: NoisePatch = NoisePatch {
+            kind: NoiseKind::White,
+            semis: 0.0,
+            track: false,
+            start: 0.0,
+            repeat: true,
+        };
         const ENV: Adsr = Adsr {
             attack: 0.001,
             decay: 0.1,
@@ -309,26 +468,39 @@ impl Engine {
             release: 0.05,
         };
         let mut engine = Self {
-            tables: [0, 1].map(|_| Box::new(Wavetable::new())),
+            tables: std::array::from_fn(|_| Box::default()),
+            sub_table: Wavetable::new(),
+            samples: std::array::from_fn(|_| Box::default()),
             voices: [None; 2 * MAX_VOICES],
             sample_rate: 44_100.0,
             patch: Patch {
-                osc: [OSC; 2],
+                on: [true; SOURCES],
+                osc: [OSC; OSCS],
+                sub: SubPatch {
+                    wave: SubWave::Sine,
+                    semis: -12.0,
+                    phase: 0.0,
+                },
+                noise: [NOISE; NOISES],
                 bend: 0.0,
-                amp: ENV,
-                filter: FilterType::Off,
+                volume: [Volume {
+                    delay: 0.0,
+                    env: ENV,
+                }; VOLUMES],
+                filter: [FilterType::Off; SOURCES],
                 filter_env: ENV,
                 mono: false,
                 glide: 0.0,
             },
-            unison: [Unison::new(&OSC); 2],
-            amp_rates: Rates::default(),
+            unison: [Unison::new(&OSC); OSCS],
+            gate: [0.0; SOURCES],
+            volume_rates: [Rates::default(); VOLUMES],
             filter_rates: Rates::default(),
             next_age: 0,
             held: Vec::with_capacity(MAX_HELD),
             pedal: [false; 16],
             last_pitch: None,
-            noise: 0x9E37_79B9,
+            noise: Generator::new(44_100.0),
             ended: Vec::with_capacity(MAX_ENDED),
             modulation: Modulator::default(),
         };
@@ -338,12 +510,18 @@ impl Engine {
 
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         self.sample_rate = sample_rate;
+        self.noise = Generator::new(sample_rate);
         self.modulation.set_sample_rate(sample_rate);
     }
 
     /// Remplace la table d'un oscillateur et rend l'ancienne, à libérer hors du thread audio.
     pub fn swap_table(&mut self, osc: usize, table: Box<Wavetable>) -> Box<Wavetable> {
         std::mem::replace(&mut self.tables[osc], table)
+    }
+
+    /// Remplace le sample d'un bruit et rend l'ancien, à libérer hors du thread audio.
+    pub fn swap_sample(&mut self, noise: usize, sample: Box<Sample>) -> Box<Sample> {
+        std::mem::replace(&mut self.samples[noise], sample)
     }
 
     /// Coupe tout sans fondu, quand l'hôte arrête le son.
@@ -415,7 +593,7 @@ impl Engine {
             let glide = self.glide_samples();
             let voice = self
                 .playing()
-                .find(|v| legato && !v.amp.is_released())
+                .find(|v| legato && !v.filter_env.is_released())
                 .map(|v| {
                     let old = v.note;
                     v.go_to(note, glide);
@@ -437,7 +615,7 @@ impl Engine {
         while self.playing().count() >= limit {
             // Une note relâchée part d'abord, puis une note tenue par la pédale, puis la plus ancienne.
             let victim = self.playing().min_by_key(|v| {
-                let rank = if v.amp.is_released() {
+                let rank = if v.filter_env.is_released() {
                     0
                 } else if v.sustained {
                     1
@@ -453,7 +631,7 @@ impl Engine {
         let newest = self.voices.iter().flatten().max_by_key(|v| v.age);
         let from = newest.map(|v| v.pitch).or(self.last_pitch);
 
-        let mut phase = [[0.0; MAX_UNISON]; 2];
+        let mut phase = [[0.0; MAX_UNISON]; OSCS];
         for (phases, osc) in phase.iter_mut().zip(&self.patch.osc) {
             for (u, phase) in phases.iter_mut().enumerate() {
                 *phase = (osc.phase + u as f32 * UNISON_PHASE).fract();
@@ -465,14 +643,19 @@ impl Engine {
             pitch: from.unwrap_or(f64::from(note.key)),
             slide: 0.0,
             phase,
-            inc: [0.0; 2],
-            mip: [0; 2],
-            last: [[0.0; 2]; 2],
-            sub_phase: 0.0,
+            inc: [0.0; OSCS],
+            mip: [0; OSCS],
+            last: [[0.0; 2]; OSCS],
+            sub_phase: self.patch.sub.phase.fract(),
             sub_inc: 0.0,
-            amp: Envelope::new(),
+            sub_mip: 0,
+            noise: std::array::from_fn(|n| NoiseVoice::new(&self.patch.noise[n], &self.samples[n])),
+            volume: self
+                .patch
+                .volume
+                .map(|p| VoiceVolume::new(&p, self.sample_rate)),
             filter_env: Envelope::new(),
-            filter: Filter::default(),
+            filter: [Filter::default(); SOURCES],
             modulation: VoiceMod::new(),
             sustained: false,
             dying: false,
@@ -585,18 +768,27 @@ impl Engine {
             self.all_notes_off();
         }
         self.patch = *p;
-        self.unison = [Unison::new(&p.osc[0]), Unison::new(&p.osc[1])];
-        self.amp_rates = Rates::new(&p.amp, self.sample_rate);
+        self.unison = p.osc.each_ref().map(Unison::new);
+        self.volume_rates = p.volume.map(|v| Rates::new(&v.env, self.sample_rate));
         self.filter_rates = Rates::new(&p.filter_env, self.sample_rate);
         for v in self.voices.iter_mut().flatten() {
-            v.tune(p, &self.unison, self.sample_rate);
+            v.tune(p, &self.unison, &self.samples, self.sample_rate);
+        }
+        // Sans note en cours, rien à fondre : la première garde toute son attaque.
+        if self.active_voices() == 0 {
+            self.gate = p.on.map(|on| if on { 1.0 } else { 0.0 });
         }
     }
 
     /// Rend un échantillon, gauche et droite.
     pub fn tick(&mut self, mix: &Mix) -> [f32; 2] {
-        let gains = [0, 1].map(|o| self.unison[o].gains(&mix.osc[o]));
+        let osc_gains: [_; OSCS] =
+            std::array::from_fn(|o| self.unison[o].gains(mix.source[o].pan, mix.osc[o].width));
+        let pans = mix.source.map(|m| pan_gains(m.pan));
         let fade_step = 1.0 / (FADE_SECONDS * self.sample_rate);
+        for (gate, on) in self.gate.iter_mut().zip(self.patch.on) {
+            *gate = (*gate + if on { fade_step } else { -fade_step }).clamp(0.0, 1.0);
+        }
         let mut out = [0.0; 2];
         let update = self.modulation.tick();
         for slot in &mut self.voices {
@@ -604,73 +796,96 @@ impl Engine {
             let update = update || !v.modulation.started();
             if update {
                 self.modulation
-                    .update(&mut v.modulation, v.amp.level, v.velocity);
+                    .update(&mut v.modulation, v.volume[0].env.level, v.velocity);
             }
             v.modulation.advance();
             if v.slide != 0.0 {
                 v.advance_glide();
             }
             if update || v.slide != 0.0 {
-                v.tune(&self.patch, &self.unison, self.sample_rate);
+                v.tune(&self.patch, &self.unison, &self.samples, self.sample_rate);
             }
 
-            let mut x = [0.0; 2];
-            for (o, m) in mix.osc.iter().enumerate() {
-                let unison = &self.unison[o];
-                let level = (m.level + v.modulation.level(o)).clamp(0.0, 1.0);
-                let position = m.position + v.modulation.position(o);
-                // Source de la FM : l'oscillateur suivant, le dernier prenant le premier.
-                let modulator = v.last[(o + 1) % v.last.len()];
-                let mut sum = 0.0;
-                for u in 0..unison.voices {
-                    let inc = v.inc[o] * unison.ratio[u];
-                    // Au-dessus de Nyquist même la fondamentale se replierait.
-                    if inc < 0.5 {
-                        let phase = v.phase[o][u];
-                        let s =
-                            m.warp
-                                .read(&self.tables[o], position, v.mip[o], inc, phase, modulator);
-                        sum += s;
-                        let s = level * s;
-                        x[0] += s * gains[o][u][0];
-                        x[1] += s * gains[o][u][1];
-                        let next = phase + inc;
-                        v.phase[o][u] = if next >= 1.0 { next - 1.0 } else { next };
-                    }
-                }
-                // Même puissance quel que soit l'unisson, comme dans `Unison::gains`.
-                v.last[o] = [sum / (unison.voices as f32).sqrt(), v.last[o][0]];
-            }
-            let mut center = 0.0;
-            if v.sub_inc < 0.5 {
-                // Calculé, car les tables des oscillateurs peuvent être remplacées.
-                center += mix.sub * (TAU * v.sub_phase).sin();
-                v.sub_phase = (v.sub_phase + v.sub_inc).fract();
-            }
-            // Bruit blanc par xorshift.
-            self.noise ^= self.noise << 13;
-            self.noise ^= self.noise >> 17;
-            self.noise ^= self.noise << 5;
-            center += mix.noise * (self.noise as i32 as f32 / i32::MAX as f32);
-
-            let mut alive = v.amp.advance(&self.amp_rates);
-            // Seule l'enveloppe d'amplitude termine une voix.
+            // Une voix dure tant qu'une de ses sources actives n'a pas fini.
+            let mut alive = false;
+            let sounding: [bool; VOLUMES] =
+                std::array::from_fn(|i| v.volume[i].advance(&self.volume_rates[i]));
             v.filter_env.advance(&self.filter_rates);
-            let cutoff = mix.cutoff
-                * ((mix.filter_amount * v.filter_env.level + v.modulation.cutoff()) / 12.0).exp2();
-            let x = v.filter.process(
-                self.patch.filter,
-                cutoff / self.sample_rate,
-                mix.resonance + v.modulation.resonance(),
-                x.map(|x| x + center),
-            );
+
+            let mut sum = [0.0; 2];
+            for (s, m) in mix.source.iter().enumerate() {
+                let volume = &v.volume[volume_of(s)];
+                // L'oscillateur suivant module celui-ci, le dernier est modulé par le premier : `s` module donc le précédent.
+                let modulates = s < OSCS && mix.osc[(s + OSCS - 1) % OSCS].warp.is_fm();
+                if self.gate[s] == 0.0 && !modulates {
+                    continue;
+                }
+                alive |= self.gate[s] > 0.0 && !volume.done;
+                if !sounding[volume_of(s)] {
+                    continue;
+                }
+                let mut x = [0.0; 2];
+                if s < OSCS {
+                    let unison = &self.unison[s];
+                    let osc = &mix.osc[s];
+                    let position = osc.position + v.modulation.position(s);
+                    let modulator = v.last[(s + 1) % OSCS];
+                    let mut sum = 0.0;
+                    for u in 0..unison.voices {
+                        let inc = v.inc[s] * unison.ratio[u];
+                        // Au-dessus de Nyquist même la fondamentale se replierait.
+                        if inc < 0.5 {
+                            let phase = v.phase[s][u];
+                            let table = &self.tables[s];
+                            let y = osc
+                                .warp
+                                .read(table, position, v.mip[s], inc, phase, modulator);
+                            sum += y;
+                            x[0] += y * osc_gains[s][u][0];
+                            x[1] += y * osc_gains[s][u][1];
+                            let next = phase + inc;
+                            v.phase[s][u] = if next >= 1.0 { next - 1.0 } else { next };
+                        }
+                    }
+                    // Même puissance quel que soit l'unisson, comme dans `Unison::gains`.
+                    v.last[s] = [sum / (unison.voices as f32).sqrt(), v.last[s][0]];
+                    if self.gate[s] == 0.0 {
+                        continue;
+                    }
+                } else {
+                    if s >= NOISE {
+                        let n = s - NOISE;
+                        x = v.noise[n].tick(
+                            &self.patch.noise[n],
+                            &self.samples[n],
+                            &mut self.noise,
+                        );
+                    } else if v.sub_inc < 0.5 {
+                        let wave = self.patch.sub.wave;
+                        x = [wave.sample(&self.sub_table, v.sub_mip, v.sub_phase); 2];
+                        v.sub_phase = (v.sub_phase + v.sub_inc).fract();
+                    }
+                    x = [x[0] * pans[s][0], x[1] * pans[s][1]];
+                }
+                let kind = self.patch.filter[s];
+                if kind != FilterType::Off {
+                    let semis = m.filter_amount * v.filter_env.level + v.modulation.cutoff(s);
+                    let cutoff = m.cutoff * (semis / 12.0).exp2() / self.sample_rate;
+                    let resonance = m.resonance + v.modulation.resonance(s);
+                    x = v.filter[s].process(kind, cutoff, resonance, x);
+                }
+                let level = (m.level + v.modulation.level(s)).clamp(0.0, 1.0);
+                let gain = level * volume.env.level * self.gate[s];
+                sum[0] += x[0] * gain;
+                sum[1] += x[1] * gain;
+            }
             if v.dying {
                 v.fade -= fade_step;
                 alive &= v.fade > 0.0;
             }
-            let gain = v.amp.level * v.velocity * v.fade.max(0.0);
-            out[0] += x[0] * gain;
-            out[1] += x[1] * gain;
+            let gain = v.velocity * v.fade.max(0.0);
+            out[0] += sum[0] * gain;
+            out[1] += sum[1] * gain;
             if !alive {
                 if v.age + 1 == self.next_age {
                     self.last_pitch = Some(v.pitch);
@@ -694,32 +909,37 @@ mod tests {
     use crate::warp::WarpMode;
 
     const SR: f32 = 48_000.0;
-    const OSC: OscMix = OscMix {
-        position: 0.0,
+    const FULL: SourceMix = SourceMix {
         level: 1.0,
         pan: 0.0,
-        width: 0.0,
-        warp: Warp::OFF,
-    };
-    const MUTE: OscMix = OscMix { level: 0.0, ..OSC };
-    const SINE: Mix = Mix {
-        osc: [OSC, MUTE],
-        sub: 0.0,
-        noise: 0.0,
         cutoff: 1_000.0,
         resonance: 0.0,
         filter_amount: 0.0,
     };
+    const MUTE: SourceMix = SourceMix { level: 0.0, ..FULL };
+    /// Oscillateur 1 seul, en sinus.
+    const SINE: Mix = Mix {
+        osc: [OscMix {
+            position: 0.0,
+            width: 0.0,
+            warp: Warp::OFF,
+        }; OSCS],
+        source: [FULL, MUTE, MUTE, MUTE, MUTE, MUTE],
+    };
     const SAW: Mix = Mix {
-        osc: [
-            OscMix {
-                position: 2.0 / 3.0,
-                ..OSC
-            },
-            MUTE,
-        ],
+        osc: [OscMix {
+            position: 2.0 / 3.0,
+            width: 0.0,
+            warp: Warp::OFF,
+        }; OSCS],
         ..SINE
     };
+
+    /// Joue seulement ces sources, à plein niveau.
+    fn only(sources: &[usize]) -> Mix {
+        let source = std::array::from_fn(|s| if sources.contains(&s) { FULL } else { MUTE });
+        Mix { source, ..SINE }
+    }
 
     fn engine() -> Engine {
         let mut e = Engine::new();
@@ -783,34 +1003,34 @@ mod tests {
     }
 
     #[test]
-    fn un_oscillateur_muet_module_l_autre() {
-        let mut p = patch();
-        p.osc[1].semis = 12.0;
-        for carrier in [0, 1] {
-            let mut e = engine();
-            e.note_on(69, 0, None, 1.0);
-            let mut mix = SINE;
-            mix.osc = [MUTE; 2];
-            mix.osc[carrier].level = 1.0;
-            mix.osc[carrier].warp = Warp::new(WarpMode::Fm, 0.2);
-            let x = render(&mut e, &p, &mix, SR as usize);
-            assert!(magnitude(&x, 1320.0) > 0.1, "porteuse {carrier}");
+    fn un_oscillateur_muet_ou_desactive_module_le_precedent() {
+        for carrier in 0..OSCS {
+            for on in [true, false] {
+                let modulator = (carrier + 1) % OSCS;
+                let mut p = patch();
+                p.osc[modulator].semis = 12.0;
+                p.on[modulator] = on;
+                p.on[carrier] = true;
+                let mut e = engine();
+                e.prepare(&p);
+                e.note_on(69, 0, None, 1.0);
+                let mut mix = only(&[carrier]);
+                mix.osc[carrier].warp = Warp::new(WarpMode::Fm, 0.2);
+                let x = render(&mut e, &p, &mix, SR as usize);
+                assert!(magnitude(&x, 1320.0) > 0.1, "porteuse {carrier}, {on}");
+            }
         }
     }
 
     #[test]
-    fn les_deux_oscillateurs_et_le_sub_s_accordent_separement() {
+    fn les_oscillateurs_et_le_sub_s_accordent_separement() {
         let mut e = engine();
         e.note_on(69, 0, None, 1.0);
         let mut p = patch();
         p.osc[1].semis = 12.0;
-        let mix = Mix {
-            osc: [OSC; 2],
-            sub: 1.0,
-            ..SINE
-        };
-        let x = render(&mut e, &p, &mix, SR as usize);
-        for hz in [220.0, 440.0, 880.0] {
+        p.osc[2].semis = 24.0;
+        let x = render(&mut e, &p, &only(&[0, 1, 2, SUB]), SR as usize);
+        for hz in [220.0, 440.0, 880.0, 1760.0] {
             assert!(magnitude(&x, hz) > 0.98);
         }
     }
@@ -857,10 +1077,9 @@ mod tests {
             let mut p = patch();
             p.osc[0].unison = unison;
             p.osc[0].detune = 50.0;
-            let mix = Mix {
-                osc: [OscMix { pan, width, ..OSC }, MUTE],
-                ..SINE
-            };
+            let mut mix = SINE;
+            mix.osc[0].width = width;
+            mix.source[0].pan = pan;
             let mut e = engine();
             e.note_on(69, 0, None, 1.0);
             let x = render_stereo(&mut e, &p, &mix, SR as usize);
@@ -880,7 +1099,7 @@ mod tests {
     #[test]
     fn la_phase_de_depart_decale_l_onde() {
         let mut p = patch();
-        p.amp.attack = 1e-6;
+        p.volume[0].env.attack = 1e-6;
         p.osc[0].phase = 0.25;
         let mut e = engine();
         e.prepare(&p);
@@ -892,12 +1111,7 @@ mod tests {
     fn le_bruit_couvre_le_spectre_sans_composante_continue() {
         let mut e = engine();
         e.note_on(69, 0, None, 1.0);
-        let mix = Mix {
-            osc: [MUTE; 2],
-            noise: 1.0,
-            ..SINE
-        };
-        let x = render(&mut e, &patch(), &mix, SR as usize);
+        let x = render(&mut e, &patch(), &only(&[NOISE]), SR as usize);
         assert!((rms(&x) - 1.0 / 3f32.sqrt()).abs() < 0.02);
         assert!((x.iter().sum::<f32>() / SR).abs() < 0.02);
         assert!(x.iter().all(|s| s.abs() <= 1.0));
@@ -906,18 +1120,16 @@ mod tests {
     #[test]
     fn l_enveloppe_du_filtre_ouvre_puis_referme_sans_couper_la_note() {
         let mut p = patch();
-        p.filter = FilterType::Low;
+        p.filter[0] = FilterType::Low;
         p.filter_env = Adsr {
             attack: 0.001,
             decay: 0.1,
             sustain: 0.0,
             release: 0.05,
         };
-        let mix = Mix {
-            cutoff: 200.0,
-            filter_amount: 72.0,
-            ..SAW
-        };
+        let mut mix = SAW;
+        mix.source[0].cutoff = 200.0;
+        mix.source[0].filter_amount = 72.0;
         let mut e = engine();
         e.note_on(57, 0, None, 1.0);
         let x = render(&mut e, &p, &mix, SR as usize);
@@ -935,10 +1147,8 @@ mod tests {
         e.swap_table(1, Box::new(saw));
         e.note_on(69, 0, None, 1.0);
         for position in [0.0, 0.5, 1.0] {
-            let mix = Mix {
-                osc: [MUTE, OscMix { position, ..OSC }],
-                ..SINE
-            };
+            let mut mix = only(&[1]);
+            mix.osc[1].position = position;
             let x = render(&mut e, &patch(), &mix, SR as usize);
             assert!(magnitude(&x, 880.0) > 0.3);
         }
@@ -949,7 +1159,7 @@ mod tests {
     #[test]
     fn le_sub_reste_un_sinus_quand_les_tables_changent() {
         let mut e = engine();
-        for o in 0..2 {
+        for o in 0..OSCS {
             let mut flat = Wavetable::new();
             for wave in flat.frames.iter_mut().flatten() {
                 wave.fill(0.0);
@@ -957,10 +1167,162 @@ mod tests {
             e.swap_table(o, Box::new(flat));
         }
         e.note_on(69, 0, None, 1.0);
-        let mix = Mix { sub: 1.0, ..SINE };
-        let x = render(&mut e, &patch(), &mix, SR as usize);
+        let x = render(&mut e, &patch(), &only(&[SUB]), SR as usize);
         assert!((magnitude(&x, 220.0) - 1.0).abs() < 0.01);
         assert!(magnitude(&x, 440.0) < 0.01);
+    }
+
+    #[test]
+    fn chaque_forme_du_sub_a_ses_harmoniques_sans_repliement() {
+        // Amplitudes des harmoniques 1 à 4.
+        let pi = std::f32::consts::PI;
+        let pulse = |h: f32| 4.0 / (pi * h) * (pi * h / 4.0).sin() / 1.5;
+        for (wave, want) in [
+            (SubWave::Sine, [1.0, 0.0, 0.0, 0.0]),
+            (SubWave::Triangle, [0.811, 0.0, 0.09, 0.0]),
+            // 2 / (π h).
+            (SubWave::Saw, [1.0, 2.0, 3.0, 4.0].map(|h| 2.0 / (pi * h))),
+            (SubWave::Square, [1.273, 0.0, 0.424, 0.0]),
+            (SubWave::Pulse, [pulse(1.0), pulse(2.0), pulse(3.0), 0.0]),
+        ] {
+            let mut p = patch();
+            p.sub.wave = wave;
+            let mut e = engine();
+            e.note_on(69, 0, None, 1.0);
+            let x = render(&mut e, &p, &only(&[SUB]), SR as usize);
+            for (h, want) in want.into_iter().enumerate() {
+                let got = magnitude(&x, 220.0 * (h + 1) as f32);
+                assert!((got - want).abs() < 0.02, "{wave:?} {} : {got}", h + 1);
+            }
+            // 3520 Hz : la 7e harmonique se replierait à 23360 Hz.
+            let mut e = engine();
+            e.note_on(117, 0, None, 1.0);
+            let x = render(&mut e, &p, &only(&[SUB]), SR as usize);
+            assert!(magnitude(&x, 23_360.0) < 0.001, "{wave:?}");
+        }
+    }
+
+    #[test]
+    fn chaque_source_a_son_filtre_son_niveau_et_son_panoramique() {
+        for s in 0..SOURCES {
+            let energy = |filter: Option<usize>, pan: f32| {
+                let mut p = patch();
+                if let Some(f) = filter {
+                    p.filter[f] = FilterType::Low;
+                }
+                let mut mix = only(&[s]);
+                mix.source[s].pan = pan;
+                for m in &mut mix.source {
+                    m.cutoff = 20.0;
+                }
+                let mut e = engine();
+                e.note_on(69, 0, None, 1.0);
+                let x = render_stereo(&mut e, &p, &mix, SR as usize / 2);
+                [0, 1].map(|c| rms(&x.iter().map(|x| x[c]).collect::<Vec<_>>()))
+            };
+            let open = energy(None, 0.0)[0];
+            for f in 0..SOURCES {
+                let filtered = energy(Some(f), 0.0)[0];
+                assert_eq!(filtered < 0.5 * open, f == s, "source {s}, filtre {f}");
+            }
+            let [left, right] = energy(None, 1.0);
+            assert!(left == 0.0 && right > open, "source {s}");
+        }
+    }
+
+    #[test]
+    fn activer_ou_couper_une_source_ne_claque_pas() {
+        let mut p = patch();
+        let mut e = engine();
+        e.note_on(33, 0, None, 1.0);
+        let mix = only(&[0, SUB]);
+        // 55 Hz : l'instant choisi tombe sur une crête.
+        let mut x = render(&mut e, &p, &mix, 12_436);
+        for on in [false, true] {
+            p.on[0] = on;
+            x.extend(render(&mut e, &p, &mix, 12_000));
+        }
+        assert!(jump(&x) < 0.03, "{}", jump(&x));
+        assert!(magnitude(&x[14_000..24_000], 55.0) < 0.1);
+    }
+
+    #[test]
+    fn le_sub_et_les_bruits_ont_leur_delai_et_leur_enveloppe() {
+        for (s, volume) in [(SUB, 1), (NOISE, 2), (NOISE + 1, 3)] {
+            let mut p = patch();
+            p.volume[volume].delay = 0.25;
+            // Les oscillateurs s'éteignent bien avant la fin du délai, sans emporter la voix.
+            p.volume[0].env.decay = 0.01;
+            p.volume[0].env.sustain = 0.0;
+            p.on = std::array::from_fn(|i| i == 0 || i == s);
+            let mix = only(&[s]);
+            let mut e = engine();
+            e.prepare(&p);
+            e.note_on(69, 0, None, 1.0);
+            let x = render(&mut e, &p, &mix, 24_000);
+            assert!(x[..12_000].iter().all(|x| *x == 0.0), "source {s}");
+            assert!(rms(&x[12_100..]) > 0.3, "source {s}");
+            e.note_off(Some(69), None, None);
+            render(&mut e, &p, &mix, 24_000);
+            assert_eq!(e.active_voices(), 0);
+
+            // Relâchée avant la fin du délai : la source ne sonne pas et la voix se termine.
+            e.note_on(69, 0, None, 1.0);
+            render(&mut e, &p, &mix, 4_800);
+            e.note_off(Some(69), None, None);
+            let x = render(&mut e, &p, &mix, 24_000);
+            assert!(x.iter().all(|x| *x == 0.0));
+            assert_eq!(e.active_voices(), 0);
+        }
+    }
+
+    #[test]
+    fn le_sample_demarre_a_la_fin_du_delai() {
+        let mut p = patch();
+        p.noise[1].kind = NoiseKind::Sample;
+        p.noise[1].repeat = false;
+        p.volume[3].delay = 0.1;
+        p.volume[3].env.attack = 1e-6;
+        let mut e = engine();
+        let ramp = (1..=1_000).map(|i| [i as f32 / 1_000.0; 2]).collect();
+        e.swap_sample(
+            1,
+            Box::new(Sample {
+                frames: ramp,
+                rate: SR,
+            }),
+        );
+        e.prepare(&p);
+        e.note_on(69, 0, None, 1.0);
+        let x = render(&mut e, &p, &only(&[NOISE + 1]), 6_000);
+        let first = x.iter().position(|x| *x != 0.0).unwrap();
+        assert_eq!(first, 4_800);
+        assert!(x[first] < 0.01 && x[first + 998] > 0.99);
+    }
+
+    #[test]
+    fn un_fichier_wav_se_joue_a_sa_hauteur() {
+        let dir = std::env::temp_dir().join(format!("rip-ost-{}-sample", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Le fichier annonce 44 100 Hz, le moteur tourne à 48 000 Hz.
+        let sine: Vec<f32> = (0..88_200)
+            .map(|i| (TAU * (i * 441 % 44_100) as f32 / 44_100.0).sin())
+            .collect();
+        std::fs::write(dir.join("la.wav"), crate::wav::tests::float_wav(&sine)).unwrap();
+        let sample = crate::wavetables::load_from::<Sample>(&dir, "la.wav");
+        std::fs::remove_dir_all(&dir).unwrap();
+        let sample = sample.unwrap();
+        assert_eq!((sample.rate, sample.frames.len()), (44_100.0, 88_200));
+
+        let mut p = patch();
+        p.noise[0].kind = NoiseKind::Sample;
+        let mut e = engine();
+        e.swap_sample(0, Box::new(sample));
+        e.prepare(&p);
+        e.note_on(72, 0, None, 1.0);
+        let x = render(&mut e, &p, &only(&[NOISE]), SR as usize);
+        assert!(magnitude(&x, 441.0) > 0.9);
+        assert!(magnitude(&x, 480.0) < 0.05);
     }
 
     #[test]
@@ -1167,7 +1529,9 @@ mod tests {
         let mut e = engine();
         e.note_on(60, 0, None, 1.0);
         let mut p = patch();
-        p.amp.sustain = 0.0;
+        for v in &mut p.volume {
+            v.env.sustain = 0.0;
+        }
         render(&mut e, &p, &SINE, SR as usize);
         assert_eq!(e.active_voices(), 0);
     }
@@ -1187,24 +1551,30 @@ mod tests {
                 detune: 100.0,
             };
             let p = Patch {
-                osc: [osc; 2],
+                osc: [osc; OSCS],
+                sub: SubPatch {
+                    wave: SubWave::Pulse,
+                    semis: bend,
+                    phase: 1.0,
+                },
                 bend,
-                filter: FilterType::Low,
+                filter: [FilterType::Low; SOURCES],
                 glide: 0.01,
                 ..patch()
             };
             let mix = Mix {
                 osc: [OscMix {
                     position: 1.0,
-                    pan: 1.0,
                     width: 1.0,
-                    ..OSC
-                }; 2],
-                sub: 1.0,
-                noise: 1.0,
-                cutoff,
-                resonance: 1.0,
-                filter_amount: amount,
+                    warp: Warp::OFF,
+                }; OSCS],
+                source: [SourceMix {
+                    level: 1.0,
+                    pan: 1.0,
+                    cutoff,
+                    resonance: 1.0,
+                    filter_amount: amount,
+                }; SOURCES],
             };
             for sample_rate in [44_100.0, 192_000.0] {
                 let mut e = Engine::new();
@@ -1222,38 +1592,44 @@ mod tests {
     #[test]
     #[ignore]
     fn cout_processeur() {
-        for (mode, unison) in [
-            WarpMode::Off,
-            WarpMode::Sync,
-            WarpMode::BendPlus,
-            WarpMode::Fm,
-        ]
-        .into_iter()
-        .flat_map(|mode| [(mode, 1), (mode, MAX_UNISON)])
-        {
+        let all: Vec<usize> = (0..SOURCES).collect();
+        for (count, unison, filter, mode) in [
+            (2, 1, FilterType::Off, WarpMode::Off),
+            (2, 1, FilterType::Low, WarpMode::Off),
+            (2, MAX_UNISON, FilterType::Low, WarpMode::Off),
+            (6, 1, FilterType::Low, WarpMode::Off),
+            (6, MAX_UNISON, FilterType::Low, WarpMode::Off),
+            (6, MAX_UNISON, FilterType::Low, WarpMode::Sync),
+            (6, MAX_UNISON, FilterType::Low, WarpMode::BendPlus),
+            (6, MAX_UNISON, FilterType::Low, WarpMode::Fm),
+        ] {
+            let sources = &all[..count];
             let mut p = patch();
+            p.on = std::array::from_fn(|s| sources.contains(&s));
             p.osc = [OscPatch {
                 unison,
                 detune: 20.0,
                 ..p.osc[0]
-            }; 2];
-            p.filter = FilterType::Low;
+            }; OSCS];
+            p.filter = [filter; SOURCES];
             let mix = Mix {
                 osc: [OscMix {
                     warp: Warp::new(mode, 0.4),
                     ..SAW.osc[0]
-                }; 2],
-                ..SAW
+                }; OSCS],
+                source: [FULL; SOURCES],
             };
             let mut e = engine();
+            e.modulation.prepare(&ModParams::default().patch());
+            e.prepare(&p);
             for k in 0..MAX_VOICES as u8 {
                 e.note_on(40 + k, 0, None, 0.1);
             }
             let start = std::time::Instant::now();
-            let x = render(&mut e, &p, &mix, 10 * SR as usize);
-            let load = start.elapsed().as_secs_f32() * 10.0;
+            let x = render(&mut e, &p, &mix, 5 * SR as usize);
+            let load = start.elapsed().as_secs_f32() * 100.0 / 5.0;
             println!(
-                "{mode:?}, 16 voix, unisson {unison} : {load:.1} % d'un coeur ({})",
+                "{count} sources, unisson {unison}, filtre {filter:?}, {mode:?} : {load:.1} % d'un coeur ({})",
                 rms(&x)
             );
         }
@@ -1287,19 +1663,17 @@ mod tests {
             };
             e.modulation.prepare(&routes);
             let mut p = patch();
-            p.filter = FilterType::Low;
-            let mix = Mix {
-                cutoff: 440.0,
-                ..SINE
-            };
+            p.filter[0] = FilterType::Low;
+            let mut mix = SINE;
+            mix.source[0].cutoff = 440.0;
             magnitude(&render(&mut e, &p, &mix, SR as usize), 440.0)
         };
         let close = |x: f32, want: f32| assert!((x / want - 1.0).abs() < 0.05, "{x} {want}");
         close(level(Dest::Osc1Level, 0.0), 0.707);
         close(level(Dest::Osc1Level, -0.5), 0.354);
         // Un quart de 96 demi-tons : la coupure descend de deux octaves, soit 24 dB de moins.
-        close(level(Dest::FilterCutoff, -0.25), 0.0625);
-        close(level(Dest::FilterResonance, 1.0), 16.0);
+        close(level(Dest::Osc1Cutoff, -0.25), 0.0625);
+        close(level(Dest::Osc1Resonance, 1.0), 16.0);
     }
 
     fn ended(e: &mut Engine) -> Vec<i32> {

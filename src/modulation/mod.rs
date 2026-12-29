@@ -6,6 +6,7 @@ pub mod params;
 
 use nice_plug::prelude::Enum;
 
+use crate::dsp::OSCS;
 use crate::envelope::{Adsr, Envelope, Rates};
 use lfo::{Drawings, Lfo};
 
@@ -16,7 +17,7 @@ const ENVS: usize = 2;
 const BLOCK: usize = 16;
 /// Hauteur à 100 %, en demi-tons.
 const PITCH_RANGE: f32 = 24.0;
-/// Coupure à 100 %, en demi-tons, comme « Filtre Modulation ».
+/// Coupure à 100 %, en demi-tons, comme « Filtre Enveloppe ».
 const CUTOFF_RANGE: f32 = 96.0;
 /// Lissage des contrôleurs MIDI et des macros, en secondes.
 const CONTROL_SMOOTHING: f32 = 0.005;
@@ -74,41 +75,102 @@ pub enum Source {
 /// À 100 %, une source parcourt toute la plage du réglage, ou celle que donne `Dest::range`.
 #[derive(Enum, Clone, Copy, Debug, PartialEq)]
 pub enum Dest {
+    // Les variantes d'un même réglage se suivent, dans l'ordre des sources de `dsp`.
     #[id = "osc1_position"]
     #[name = "Osc 1 Position"]
     Osc1Position,
     #[id = "osc2_position"]
     #[name = "Osc 2 Position"]
     Osc2Position,
+    #[id = "osc3_position"]
+    #[name = "Osc 3 Position"]
+    Osc3Position,
     #[id = "osc1_level"]
     #[name = "Osc 1 Niveau"]
     Osc1Level,
     #[id = "osc2_level"]
     #[name = "Osc 2 Niveau"]
     Osc2Level,
+    #[id = "osc3_level"]
+    #[name = "Osc 3 Niveau"]
+    Osc3Level,
+    #[id = "sub_level"]
+    #[name = "Sub Niveau"]
+    SubLevel,
+    #[id = "noise1_level"]
+    #[name = "Bruit 1 Niveau"]
+    Noise1Level,
+    #[id = "noise2_level"]
+    #[name = "Bruit 2 Niveau"]
+    Noise2Level,
     #[id = "osc1_pitch"]
     #[name = "Osc 1 Hauteur"]
     Osc1Pitch,
     #[id = "osc2_pitch"]
     #[name = "Osc 2 Hauteur"]
     Osc2Pitch,
-    #[id = "filter_cutoff"]
-    #[name = "Filtre Coupure"]
-    FilterCutoff,
-    #[id = "filter_resonance"]
-    #[name = "Filtre Résonance"]
-    FilterResonance,
+    #[id = "osc3_pitch"]
+    #[name = "Osc 3 Hauteur"]
+    Osc3Pitch,
+    #[id = "sub_pitch"]
+    #[name = "Sub Hauteur"]
+    SubPitch,
+    #[id = "noise1_pitch"]
+    #[name = "Bruit 1 Hauteur"]
+    Noise1Pitch,
+    #[id = "noise2_pitch"]
+    #[name = "Bruit 2 Hauteur"]
+    Noise2Pitch,
+    #[id = "osc1_cutoff"]
+    #[name = "Osc 1 Coupure"]
+    Osc1Cutoff,
+    #[id = "osc2_cutoff"]
+    #[name = "Osc 2 Coupure"]
+    Osc2Cutoff,
+    #[id = "osc3_cutoff"]
+    #[name = "Osc 3 Coupure"]
+    Osc3Cutoff,
+    #[id = "sub_cutoff"]
+    #[name = "Sub Coupure"]
+    SubCutoff,
+    #[id = "noise1_cutoff"]
+    #[name = "Bruit 1 Coupure"]
+    Noise1Cutoff,
+    #[id = "noise2_cutoff"]
+    #[name = "Bruit 2 Coupure"]
+    Noise2Cutoff,
+    #[id = "osc1_resonance"]
+    #[name = "Osc 1 Résonance"]
+    Osc1Resonance,
+    #[id = "osc2_resonance"]
+    #[name = "Osc 2 Résonance"]
+    Osc2Resonance,
+    #[id = "osc3_resonance"]
+    #[name = "Osc 3 Résonance"]
+    Osc3Resonance,
+    #[id = "sub_resonance"]
+    #[name = "Sub Résonance"]
+    SubResonance,
+    #[id = "noise1_resonance"]
+    #[name = "Bruit 1 Résonance"]
+    Noise1Resonance,
+    #[id = "noise2_resonance"]
+    #[name = "Bruit 2 Résonance"]
+    Noise2Resonance,
 }
 
 /// La dernière destination de la liste.
-const DESTS: usize = Dest::FilterResonance as usize + 1;
+const DESTS: usize = Dest::Noise2Resonance as usize + 1;
 
 impl Dest {
     fn range(self) -> f32 {
-        match self {
-            Self::Osc1Pitch | Self::Osc2Pitch => PITCH_RANGE,
-            Self::FilterCutoff => CUTOFF_RANGE,
-            _ => 1.0,
+        let i = self as usize;
+        if (Self::Osc1Pitch as usize..=Self::Noise2Pitch as usize).contains(&i) {
+            PITCH_RANGE
+        } else if (Self::Osc1Cutoff as usize..=Self::Noise2Cutoff as usize).contains(&i) {
+            CUTOFF_RANGE
+        } else {
+            1.0
         }
     }
 }
@@ -124,15 +186,15 @@ pub enum HostTarget {
 }
 
 impl HostTarget {
-    pub const COUNT: usize = 8 + MACROS;
+    pub const COUNT: usize = 4 * OSCS + MACROS;
 
     pub const fn id(self) -> u32 {
         (match self {
             Self::Position(o) => o,
-            Self::Level(o) => 2 + o,
-            Self::Semis(o) => 4 + o,
-            Self::Fine(o) => 6 + o,
-            Self::Macro(m) => 8 + m,
+            Self::Level(o) => OSCS + o,
+            Self::Semis(o) => 2 * OSCS + o,
+            Self::Fine(o) => 3 * OSCS + o,
+            Self::Macro(m) => 4 * OSCS + m,
         }) as u32
     }
 }
@@ -216,24 +278,24 @@ impl VoiceMod {
         self.value[Dest::Osc1Position as usize + osc]
     }
 
-    /// À ajouter au niveau de l'oscillateur.
-    pub fn level(&self, osc: usize) -> f32 {
-        self.value[Dest::Osc1Level as usize + osc]
+    /// À ajouter au niveau de la source.
+    pub fn level(&self, source: usize) -> f32 {
+        self.value[Dest::Osc1Level as usize + source]
     }
 
-    /// À ajouter à la hauteur de l'oscillateur, en demi-tons.
-    pub fn semis(&self, osc: usize) -> f32 {
-        self.value[Dest::Osc1Pitch as usize + osc]
+    /// À ajouter à la hauteur de la source, en demi-tons.
+    pub fn semis(&self, source: usize) -> f32 {
+        self.value[Dest::Osc1Pitch as usize + source]
     }
 
-    /// À ajouter à la coupure du filtre, en demi-tons.
-    pub fn cutoff(&self) -> f32 {
-        self.value[Dest::FilterCutoff as usize]
+    /// À ajouter à la coupure du filtre de la source, en demi-tons.
+    pub fn cutoff(&self, source: usize) -> f32 {
+        self.value[Dest::Osc1Cutoff as usize + source]
     }
 
-    /// À ajouter à la résonance du filtre.
-    pub fn resonance(&self) -> f32 {
-        self.value[Dest::FilterResonance as usize]
+    /// À ajouter à la résonance du filtre de la source.
+    pub fn resonance(&self, source: usize) -> f32 {
+        self.value[Dest::Osc1Resonance as usize + source]
     }
 }
 
@@ -378,7 +440,7 @@ impl Modulator {
             };
             target[r.dest as usize] += source * r.amount * r.dest.range();
         }
-        for o in 0..2 {
+        for o in 0..OSCS {
             target[Dest::Osc1Position as usize + o] += host(HostTarget::Position(o));
             target[Dest::Osc1Level as usize + o] += host(HostTarget::Level(o));
             // Plages de `OscParams` : 48 demi-tons entiers et 200 centièmes.
@@ -551,6 +613,47 @@ mod tests {
         assert_eq!(modulated.level(0), 0.0);
         assert_eq!(other.position(0), 0.0);
         assert!(close(other.level(1), 0.5));
+    }
+
+    #[test]
+    fn chaque_destination_vise_sa_source() {
+        for i in 0..DESTS {
+            let dest = Dest::from_index(i);
+            let p = patch(&[(Source::Velocity, dest, 1.0)]);
+            let mut v = VoiceMod::new();
+            run(&mut modulator(&p), &mut v, 1);
+            let name = Dest::variants()[i];
+            for (s, source) in ["Osc 1", "Osc 2", "Osc 3", "Sub", "Bruit 1", "Bruit 2"]
+                .into_iter()
+                .enumerate()
+            {
+                for (setting, got, full) in [
+                    ("Niveau", v.level(s), 0.25),
+                    ("Hauteur", v.semis(s), 0.25 * PITCH_RANGE),
+                    ("Coupure", v.cutoff(s), 0.25 * CUTOFF_RANGE),
+                    ("Résonance", v.resonance(s), 0.25),
+                ] {
+                    let want = if name == format!("{source} {setting}") {
+                        full
+                    } else {
+                        0.0
+                    };
+                    assert_eq!(got, want, "{name} sur {source} {setting}");
+                }
+            }
+        }
+        assert_eq!(Dest::variants().len(), DESTS);
+    }
+
+    #[test]
+    fn les_reglages_modules_par_l_hote_ont_des_numeros_distincts() {
+        let mut ids: Vec<u32> = (0..MACROS).map(|m| HostTarget::Macro(m).id()).collect();
+        for o in 0..OSCS {
+            ids.extend([HostTarget::Position(o), HostTarget::Level(o)].map(HostTarget::id));
+            ids.extend([HostTarget::Semis(o), HostTarget::Fine(o)].map(HostTarget::id));
+        }
+        ids.sort();
+        assert_eq!(ids, (0..HostTarget::COUNT as u32).collect::<Vec<_>>());
     }
 
     #[test]

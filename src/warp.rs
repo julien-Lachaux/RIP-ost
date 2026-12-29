@@ -31,7 +31,7 @@ pub enum WarpMode {
     #[id = "bend_minus"]
     #[name = "Bend -"]
     BendMinus,
-    /// Modulation de phase par l'autre oscillateur, avant son réglage de niveau.
+    /// Modulation de phase par l'oscillateur suivant, avant son réglage de niveau.
     #[id = "fm"]
     #[name = "FM"]
     Fm,
@@ -63,8 +63,12 @@ impl Warp {
         Self { mode, depth }
     }
 
+    pub fn is_fm(self) -> bool {
+        self.mode == WarpMode::Fm
+    }
+
     /// Lit la table à `phase` après déformation. `level` est le niveau sans déformation, `inc` est en cycles par
-    /// échantillon, sous 0,5. `modulator` contient les deux dernières valeurs de l'autre oscillateur, la plus récente
+    /// échantillon, sous 0,5. `modulator` contient les deux dernières valeurs de l'oscillateur suivant, la plus récente
     /// d'abord.
     // Sans `inline(always)`, l'appel par voix d'unisson coûte jusqu'à un tiers du rendu.
     #[inline(always)]

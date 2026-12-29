@@ -5,6 +5,8 @@ use std::f32::consts::PI;
 
 use nice_plug::prelude::Enum;
 
+use crate::effects::flush;
+
 #[derive(Enum, Clone, Copy, PartialEq, Debug)]
 pub enum FilterType {
     // Identifiants enregistrés dans les projets : ne jamais les changer.
@@ -52,8 +54,8 @@ impl Filter {
             let v3 = x - *s2;
             let band = a1 * *s1 + a2 * v3;
             let low = *s2 + a2 * *s1 + a3 * v3;
-            *s1 = 2.0 * band - *s1;
-            *s2 = 2.0 * low - *s2;
+            *s1 = flush(2.0 * band - *s1);
+            *s2 = flush(2.0 * low - *s2);
             *out = match kind {
                 FilterType::Off => x,
                 FilterType::Low => low,
@@ -100,6 +102,17 @@ mod tests {
     #[test]
     fn la_resonance_renforce_la_coupure() {
         assert!((gain_db(FilterType::Low, 0.02, 1.0, 0.02) - 24.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn la_memoire_retombe_a_zero_sans_nombre_denormal() {
+        let mut f = Filter::default();
+        f.process(FilterType::Low, 0.01, 0.5, [1.0; 2]);
+        for _ in 0..100_000 {
+            let y = f.process(FilterType::Low, 0.01, 0.5, [0.0; 2]);
+            assert!(!y[0].is_subnormal() && !f.state[0][0].is_subnormal());
+        }
+        assert_eq!(f.state, [[0.0; 2]; 2]);
     }
 
     #[test]
