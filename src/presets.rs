@@ -15,9 +15,6 @@ use crate::dsp::Wavetable;
 use crate::params::SynthParams;
 use crate::wavetables;
 
-/// Presets d'origine, compilés dans le plugin : `(nom, JSON)`.
-pub const FACTORY: &[(&str, &str)] = &[("Init", include_str!("../presets/Init.ripost"))];
-
 const EXTENSION: &str = "ripost";
 const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_NAME_BYTES: usize = 100;
@@ -213,13 +210,6 @@ mod tests {
     }
 
     #[test]
-    fn les_presets_d_origine_se_lisent() {
-        for (name, json) in FACTORY {
-            parse(json.as_bytes()).unwrap_or_else(|e| panic!("{name} : {e}"));
-        }
-    }
-
-    #[test]
     fn un_preset_ancien_ou_plus_recent_donne_un_etat_complet() {
         let state =
             preset(r#""attack":{"f32":0.5},"decay":{"bool":true},"reglage_futur":{"f32":3.0}"#)
@@ -334,7 +324,7 @@ mod tests {
     #[cfg(unix)]
     fn seuls_les_vrais_fichiers_de_preset_sont_proposes() {
         let dir = Dir::new("liste");
-        let json = FACTORY[0].1.as_bytes();
+        let json = include_bytes!("../presets/Init.ripost");
         dir.write("b.ripost", json);
         dir.write("A.ripost", json);
         dir.write("notes.txt", json);
@@ -350,12 +340,7 @@ mod tests {
     #[test]
     fn un_fichier_trop_gros_est_refuse() {
         let dir = Dir::new("gros");
-        dir.write("gros.ripost", b"");
-        File::options()
-            .write(true)
-            .open(dir.0.join("gros.ripost"))
-            .and_then(|file| file.set_len(1 << 40))
-            .unwrap();
+        dir.write("gros.ripost", &vec![b' '; MAX_FILE_BYTES as usize + 1]);
         assert_eq!(load(&dir.0, "gros").unwrap_err(), "fichier trop gros");
     }
 }

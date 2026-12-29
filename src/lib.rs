@@ -8,6 +8,7 @@ mod effects;
 mod effects_edit;
 mod effects_params;
 mod envelope;
+mod factory;
 mod file_dialog;
 mod filter;
 mod modulation;

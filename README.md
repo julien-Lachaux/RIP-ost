@@ -63,6 +63,8 @@ Chaque réglage a un curseur et un champ de saisie. Au clavier : Tab pour change
 
 Les oscillateurs ont des boutons rotatifs. À la souris : glisser vers le haut ou le bas (Maj pour affiner), double-cliquer pour la valeur par défaut, cliquer sur la valeur pour la saisir. Au clavier : flèches, Page préc. et Page suiv., Début, Fin, Suppr pour la valeur par défaut, Entrée pour saisir, Échap pour annuler. L'arc extérieur montre la somme des modulations.
 
+La vue « Réglages » propose douze thèmes, dont dix inspirés de thèmes FL Studio de la communauté, crédités sur leur carte. Le choix vaut pour toutes les fenêtres RIP-ost du même hôte et reste d'une session à l'autre. C'est une préférence, enregistrée dans `~/.config/rip-ost/theme` (ou `$XDG_CONFIG_HOME/rip-ost/theme`), jamais dans un preset ni dans le projet. Si ce fichier est absent ou abîmé, le thème sombre revient.
+
 Limites connues :
 
 - La fenêtre a une taille fixe.
@@ -80,6 +82,8 @@ Seize connexions relient chacune une source à un réglage, avec une quantité d
 ## Presets
 
 La barre du haut choisit un preset, passe au précédent ou au suivant, et enregistre le son actuel sous le nom saisi. Remplacer un preset demande une confirmation.
+
+La banque d'origine contient 36 sons, rangés en basses, leads, nappes, plucks, percussions et effets. La macro 1 change le timbre de chacun, et la molette, la vélocité ou la pression agissent sur certains.
 
 Tes presets sont des fichiers `.ripost` dans `~/.local/share/rip-ost/presets` (ou `$XDG_DATA_HOME/rip-ost/presets`). Pour en ajouter un, copie-le dans ce dossier puis rouvre la liste. Pour en supprimer un, efface son fichier.
 
@@ -141,6 +145,7 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/ui/` | Fenêtre (egui) : un fichier par vue, contrôles communs et bouton rotatif |
 | `src/browser.rs` | Barre de presets dans la fenêtre |
 | `src/theme.rs` | Couleurs des douze thèmes, thème courant et choix gardé dans `~/.config/rip-ost/theme` |
+| `src/factory.rs` | Liste des presets d'origine, et test qui les joue tous |
 | `src/presets.rs` | Lecture, contrôle et enregistrement des presets |
 | `presets/` | Presets d'origine, compilés dans le plugin |
 | `src/lib.rs` | Lien entre l'hôte et le moteur, export CLAP et VST3 |
