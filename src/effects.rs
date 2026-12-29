@@ -59,6 +59,8 @@ impl Kind {
 pub struct Settings {
     /// Chaîne de chaque effet, à partir de 0.
     pub chain: [u8; SLOTS],
+    /// Volume de chaque chaîne, après ses effets.
+    pub volume: [f32; CHAINS],
     /// Place dans sa chaîne, de la plus petite à la plus grande ; 0 pour un effet absent. Les trous sont permis.
     pub position: [u8; SLOTS],
     /// Dosage. Un effet absent ou de dosage nul ne coûte rien.
@@ -543,6 +545,7 @@ pub struct Effects {
     comp: [Compressor; COPIES],
     mix: [Smooth; SLOTS],
     clean: [bool; SLOTS],
+    volume: [Smooth; CHAINS],
     /// Dernières chaîne et position connues, gardées pendant le fondu d'un effet qu'on retire.
     rank: [(u8, u8); SLOTS],
     order: Order,
@@ -606,6 +609,7 @@ impl Effects {
             }),
             mix: [Smooth::new(0.005, sr); SLOTS],
             clean: [true; SLOTS],
+            volume: [fast; CHAINS],
             rank: [(0, 0); SLOTS],
             order: Order::EMPTY,
             pending: None,
@@ -651,6 +655,9 @@ impl Effects {
 
     /// À appeler au début de chaque bloc.
     pub fn prepare(&mut self, s: &Settings) {
+        for (smooth, volume) in self.volume.iter_mut().zip(s.volume) {
+            smooth.set(volume.into());
+        }
         let mut wanted = Order::EMPTY;
         let mut delays = 0;
         for slot in 0..SLOTS {
@@ -734,7 +741,7 @@ impl Effects {
         }
     }
 
-    /// Reçoit le son envoyé à chaque chaîne, rend leur somme. Une chaîne vide le laisse passer tel quel.
+    /// Reçoit le son envoyé à chaque chaîne, rend leur somme. Une chaîne vide n'applique que son volume.
     pub fn tick(&mut self, mut chains: [Stereo; CHAINS]) -> Stereo {
         // L'entrée compte aussi : un delay sans son direct la garde avant de sortir quoi que ce soit.
         let entered = chains
@@ -756,6 +763,10 @@ impl Effects {
             }
         }
 
+        for (x, volume) in chains.iter_mut().zip(&mut self.volume) {
+            let volume = volume.next() as f32;
+            *x = x.map(|s| s * volume);
+        }
         let x = [0, 1].map(|c| chains.iter().map(|x| x[c]).sum::<f32>());
 
         let step = 1.0 / (FADE_SECONDS * self.sample_rate as f32);
@@ -800,6 +811,7 @@ mod tests {
     fn chain(effects: &[(Kind, usize)]) -> Settings {
         let mut s = Settings {
             chain: [0; SLOTS],
+            volume: [1.0; CHAINS],
             position: [0; SLOTS],
             mix: [1.0; SLOTS],
             distortion: [DistortionSettings { drive_db: 24.0 }; COPIES],
@@ -1001,6 +1013,22 @@ mod tests {
         assert!((y[0] - dry - 0.1).abs() < 1e-5 && (y[1] - dry - 0.2).abs() < 1e-5);
         let y = fx.tick(input);
         assert!((y[0] - dry - 0.11).abs() < 1e-5, "le delay de la chaîne 3");
+    }
+
+    #[test]
+    fn le_volume_agit_apres_les_effets_et_sans_clic() {
+        let mut s = chain(&[(Kind::Distortion, 0)]);
+        let mut fx = effects(&s);
+        let mut input = first(1.0);
+        input[1] = [0.1; 2];
+        fx.tick(input);
+        let full = fx.tick(input)[0];
+        s.volume[0] = 0.5;
+        fx.prepare(&s);
+        let y: Vec<_> = (0..9600).map(|_| fx.tick(input)).collect();
+        // Avant la distorsion, le volume serait presque sans effet : l'entrée sature.
+        assert!((y[9599][0] - (0.5 * (full - 0.1) + 0.1)).abs() < 1e-4);
+        assert!((y[0][0] - full).abs() < 0.01 && largest_step(&y) < 0.01);
     }
 
     #[test]
