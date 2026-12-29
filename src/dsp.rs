@@ -5,7 +5,7 @@ use std::f32::consts::TAU;
 use nice_plug::prelude::Enum;
 
 use crate::envelope::{Adsr, Envelope, Rates};
-use crate::filter::{Filter, FilterType};
+use crate::filter::{Coeffs, Filter, FilterType};
 use crate::modulation::{Modulator, VoiceMod};
 use crate::noise::{Generator, NoiseKind, NoisePatch, NoiseVoice, Sample};
 use crate::warp::Warp;
@@ -15,6 +15,8 @@ pub const OSCS: usize = 3;
 pub const NOISES: usize = 2;
 /// Sources d'une voix, dans l'ordre : les oscillateurs, le sub, les bruits.
 pub const SOURCES: usize = OSCS + 1 + NOISES;
+/// Nombre maximal de filtres.
+pub const FILTERS: usize = 6;
 const SUB: usize = OSCS;
 const NOISE: usize = SUB + 1;
 /// Enveloppes de volume : une pour les oscillateurs, puis une pour le sub et une par bruit.
@@ -147,6 +149,9 @@ impl SubWave {
     }
 }
 
+/// Filtre où passe une source, et son type.
+pub type Route = Option<(usize, FilterType)>;
+
 /// Réglages constants entre deux événements.
 #[derive(Clone, Copy)]
 pub struct Patch {
@@ -157,7 +162,8 @@ pub struct Patch {
     /// Pitch bend en demi-tons, déjà compris dans `OscPatch::semis` et `SubPatch::semis`.
     pub bend: f32,
     pub volume: [Volume; VOLUMES],
-    pub filter: [FilterType; SOURCES],
+    /// Filtre de chaque source et son type ; `None` pour aucun.
+    pub filter: [Route; SOURCES],
     /// Enveloppe commune à tous les filtres.
     pub filter_env: Adsr,
     pub mono: bool,
@@ -198,6 +204,7 @@ pub struct OscPatch {
 pub struct Mix {
     pub osc: [OscMix; OSCS],
     pub source: [SourceMix; SOURCES],
+    pub filter: [FilterMix; FILTERS],
 }
 
 #[derive(Clone, Copy)]
@@ -213,11 +220,15 @@ pub struct SourceMix {
     pub level: f32,
     /// De -1 (gauche) à 1 (droite).
     pub pan: f32,
+}
+
+#[derive(Clone, Copy)]
+pub struct FilterMix {
     /// Fréquence de coupure en hertz.
     pub cutoff: f32,
     pub resonance: f32,
     /// Effet de l'enveloppe des filtres sur la coupure, en demi-tons.
-    pub filter_amount: f32,
+    pub amount: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -301,6 +312,7 @@ struct Voice {
     /// Le premier volume est celui des oscillateurs ; il sert aussi de source de modulation.
     volume: [VoiceVolume; VOLUMES],
     filter_env: Envelope,
+    /// Un par source : filtrer séparément puis additionner revient à filtrer la somme.
     filter: [Filter; SOURCES],
     modulation: VoiceMod,
     /// Touche relâchée, note tenue par la pédale.
@@ -431,6 +443,8 @@ pub struct Engine {
     unison: [Unison; OSCS],
     /// Fondu d'activation de chaque source, de 0 à 1.
     gate: [f32; SOURCES],
+    /// Filtre où passe chaque source. Il ne change que lorsque `gate` est à zéro.
+    route: [Route; SOURCES],
     volume_rates: [Rates; VOLUMES],
     filter_rates: Rates,
     next_age: u64,
@@ -487,13 +501,14 @@ impl Engine {
                     delay: 0.0,
                     env: ENV,
                 }; VOLUMES],
-                filter: [FilterType::Off; SOURCES],
+                filter: [None; SOURCES],
                 filter_env: ENV,
                 mono: false,
                 glide: 0.0,
             },
             unison: [Unison::new(&OSC); OSCS],
             gate: [0.0; SOURCES],
+            route: [None; SOURCES],
             volume_rates: [Rates::default(); VOLUMES],
             filter_rates: Rates::default(),
             next_age: 0,
@@ -777,6 +792,7 @@ impl Engine {
         // Sans note en cours, rien à fondre : la première garde toute son attaque.
         if self.active_voices() == 0 {
             self.gate = p.on.map(|on| if on { 1.0 } else { 0.0 });
+            self.route = p.filter;
         }
     }
 
@@ -786,8 +802,21 @@ impl Engine {
             std::array::from_fn(|o| self.unison[o].gains(mix.source[o].pan, mix.osc[o].width));
         let pans = mix.source.map(|m| pan_gains(m.pan));
         let fade_step = 1.0 / (FADE_SECONDS * self.sample_rate);
-        for (gate, on) in self.gate.iter_mut().zip(self.patch.on) {
-            *gate = (*gate + if on { fade_step } else { -fade_step }).clamp(0.0, 1.0);
+        for s in 0..SOURCES {
+            let on = self.patch.on[s];
+            let moving = self.route[s] != self.patch.filter[s];
+            let step = if on && !moving { fade_step } else { -fade_step };
+            self.gate[s] = (self.gate[s] + step).clamp(0.0, 1.0);
+            if moving && self.gate[s] == 0.0 {
+                self.route[s] = self.patch.filter[s];
+                for v in self.voices.iter_mut().flatten() {
+                    v.filter[s] = Filter::default();
+                }
+                // À zéro, une voix dont c'est la seule source serait terminée.
+                if on {
+                    self.gate[s] = fade_step;
+                }
+            }
         }
         let mut out = [0.0; 2];
         let update = self.modulation.tick();
@@ -812,6 +841,7 @@ impl Engine {
                 std::array::from_fn(|i| v.volume[i].advance(&self.volume_rates[i]));
             v.filter_env.advance(&self.filter_rates);
 
+            let mut coeffs: [Option<Coeffs>; FILTERS] = [None; FILTERS];
             let mut sum = [0.0; 2];
             for (s, m) in mix.source.iter().enumerate() {
                 let volume = &v.volume[volume_of(s)];
@@ -867,12 +897,14 @@ impl Engine {
                     }
                     x = [x[0] * pans[s][0], x[1] * pans[s][1]];
                 }
-                let kind = self.patch.filter[s];
-                if kind != FilterType::Off {
-                    let semis = m.filter_amount * v.filter_env.level + v.modulation.cutoff(s);
-                    let cutoff = m.cutoff * (semis / 12.0).exp2() / self.sample_rate;
-                    let resonance = m.resonance + v.modulation.resonance(s);
-                    x = v.filter[s].process(kind, cutoff, resonance, x);
+                if let Some((f, kind)) = self.route[s] {
+                    let coeffs = coeffs[f].get_or_insert_with(|| {
+                        let m = &mix.filter[f];
+                        let semis = m.amount * v.filter_env.level + v.modulation.cutoff(f);
+                        let cutoff = m.cutoff * (semis / 12.0).exp2() / self.sample_rate;
+                        Coeffs::new(cutoff, m.resonance + v.modulation.resonance(f))
+                    });
+                    x = v.filter[s].process(kind, coeffs, x);
                 }
                 let level = (m.level + v.modulation.level(s)).clamp(0.0, 1.0);
                 let gain = level * volume.env.level * self.gate[s];
@@ -905,17 +937,20 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::modulation::params::ModParams;
-    use crate::modulation::{Dest, HostTarget, Route, Source};
+    use crate::modulation::{Dest, HostTarget, Route as ModRoute, Source};
     use crate::warp::WarpMode;
 
     const SR: f32 = 48_000.0;
     const FULL: SourceMix = SourceMix {
         level: 1.0,
         pan: 0.0,
+    };
+    const OPEN: FilterMix = FilterMix {
         cutoff: 1_000.0,
         resonance: 0.0,
-        filter_amount: 0.0,
+        amount: 0.0,
     };
+    const LOW: Route = Some((0, FilterType::Low));
     const MUTE: SourceMix = SourceMix { level: 0.0, ..FULL };
     /// Oscillateur 1 seul, en sinus.
     const SINE: Mix = Mix {
@@ -925,6 +960,7 @@ mod tests {
             warp: Warp::OFF,
         }; OSCS],
         source: [FULL, MUTE, MUTE, MUTE, MUTE, MUTE],
+        filter: [OPEN; FILTERS],
     };
     const SAW: Mix = Mix {
         osc: [OscMix {
@@ -1120,7 +1156,7 @@ mod tests {
     #[test]
     fn l_enveloppe_du_filtre_ouvre_puis_referme_sans_couper_la_note() {
         let mut p = patch();
-        p.filter[0] = FilterType::Low;
+        p.filter[0] = LOW;
         p.filter_env = Adsr {
             attack: 0.001,
             decay: 0.1,
@@ -1128,8 +1164,8 @@ mod tests {
             release: 0.05,
         };
         let mut mix = SAW;
-        mix.source[0].cutoff = 200.0;
-        mix.source[0].filter_amount = 72.0;
+        mix.filter[0].cutoff = 200.0;
+        mix.filter[0].amount = 72.0;
         let mut e = engine();
         e.note_on(57, 0, None, 1.0);
         let x = render(&mut e, &p, &mix, SR as usize);
@@ -1203,27 +1239,28 @@ mod tests {
     }
 
     #[test]
-    fn chaque_source_a_son_filtre_son_niveau_et_son_panoramique() {
+    fn chaque_source_a_son_niveau_son_panoramique_et_suit_le_filtre_choisi() {
         for s in 0..SOURCES {
-            let energy = |filter: Option<usize>, pan: f32| {
+            let energy = |route: Route, pan: f32| {
                 let mut p = patch();
-                if let Some(f) = filter {
-                    p.filter[f] = FilterType::Low;
-                }
+                p.filter[s] = route;
                 let mut mix = only(&[s]);
                 mix.source[s].pan = pan;
-                for m in &mut mix.source {
-                    m.cutoff = 20.0;
-                }
+                // Seul le filtre 3 est presque fermé.
+                mix.filter = [FilterMix {
+                    cutoff: 20_000.0,
+                    ..OPEN
+                }; FILTERS];
+                mix.filter[2].cutoff = 20.0;
                 let mut e = engine();
                 e.note_on(69, 0, None, 1.0);
                 let x = render_stereo(&mut e, &p, &mix, SR as usize / 2);
                 [0, 1].map(|c| rms(&x.iter().map(|x| x[c]).collect::<Vec<_>>()))
             };
             let open = energy(None, 0.0)[0];
-            for f in 0..SOURCES {
-                let filtered = energy(Some(f), 0.0)[0];
-                assert_eq!(filtered < 0.5 * open, f == s, "source {s}, filtre {f}");
+            for f in 0..FILTERS {
+                let filtered = energy(Some((f, FilterType::Low)), 0.0)[0];
+                assert_eq!(filtered < 0.5 * open, f == 2, "source {s}, filtre {f}");
             }
             let [left, right] = energy(None, 1.0);
             assert!(left == 0.0 && right > open, "source {s}");
@@ -1244,6 +1281,41 @@ mod tests {
         }
         assert!(jump(&x) < 0.03, "{}", jump(&x));
         assert!(magnitude(&x[14_000..24_000], 55.0) < 0.1);
+    }
+
+    #[test]
+    fn changer_de_filtre_pendant_une_note_ne_claque_pas() {
+        let mut p = patch();
+        let mut e = engine();
+        e.note_on(33, 0, None, 1.0);
+        let mut mix = SINE;
+        mix.filter[1].cutoff = 20.0;
+        let mut x = render(&mut e, &p, &mix, 12_436);
+        for route in [Some((1, FilterType::Low)), LOW, None] {
+            p.filter[0] = route;
+            x.extend(render(&mut e, &p, &mix, 12_000));
+        }
+        assert!(jump(&x) < 0.03, "{}", jump(&x));
+        // Seule source de la voix : le passage par zéro ne la termine pas.
+        assert_eq!(e.active_voices(), 1);
+        assert!(magnitude(&x[14_000..24_000], 55.0) < 0.3);
+        assert!(magnitude(&x[26_000..36_000], 55.0) > 0.9);
+        assert!(magnitude(&x[38_000..48_000], 55.0) > 0.9);
+    }
+
+    #[test]
+    fn un_filtre_partage_equivaut_a_filtrer_la_somme() {
+        let mut p = patch();
+        p.filter = [LOW; SOURCES];
+        let run = |sources: &[usize]| {
+            let mut e = engine();
+            e.note_on(57, 0, None, 1.0);
+            render(&mut e, &p, &only(sources), 4_800)
+        };
+        let (a, b, both) = (run(&[0]), run(&[SUB]), run(&[0, SUB]));
+        for ((a, b), both) in a.iter().zip(&b).zip(&both) {
+            assert!((a + b - both).abs() < 1e-4);
+        }
     }
 
     #[test]
@@ -1558,7 +1630,7 @@ mod tests {
                     phase: 1.0,
                 },
                 bend,
-                filter: [FilterType::Low; SOURCES],
+                filter: std::array::from_fn(|s| Some((s, FilterType::Low))),
                 glide: 0.01,
                 ..patch()
             };
@@ -1571,10 +1643,12 @@ mod tests {
                 source: [SourceMix {
                     level: 1.0,
                     pan: 1.0,
+                }; SOURCES],
+                filter: [FilterMix {
                     cutoff,
                     resonance: 1.0,
-                    filter_amount: amount,
-                }; SOURCES],
+                    amount,
+                }; FILTERS],
             };
             for sample_rate in [44_100.0, 192_000.0] {
                 let mut e = Engine::new();
@@ -1593,15 +1667,17 @@ mod tests {
     #[ignore]
     fn cout_processeur() {
         let all: Vec<usize> = (0..SOURCES).collect();
-        for (count, unison, filter, mode) in [
-            (2, 1, FilterType::Off, WarpMode::Off),
-            (2, 1, FilterType::Low, WarpMode::Off),
-            (2, MAX_UNISON, FilterType::Low, WarpMode::Off),
-            (6, 1, FilterType::Low, WarpMode::Off),
-            (6, MAX_UNISON, FilterType::Low, WarpMode::Off),
-            (6, MAX_UNISON, FilterType::Low, WarpMode::Sync),
-            (6, MAX_UNISON, FilterType::Low, WarpMode::BendPlus),
-            (6, MAX_UNISON, FilterType::Low, WarpMode::Fm),
+        for (count, unison, filters, mode) in [
+            (2, 1, 0, WarpMode::Off),
+            (2, 1, 1, WarpMode::Off),
+            (2, 1, 2, WarpMode::Off),
+            (2, MAX_UNISON, 1, WarpMode::Off),
+            (6, 1, 1, WarpMode::Off),
+            (6, 1, 6, WarpMode::Off),
+            (6, MAX_UNISON, 1, WarpMode::Off),
+            (6, MAX_UNISON, 1, WarpMode::Sync),
+            (6, MAX_UNISON, 1, WarpMode::BendPlus),
+            (6, MAX_UNISON, 1, WarpMode::Fm),
         ] {
             let sources = &all[..count];
             let mut p = patch();
@@ -1611,13 +1687,17 @@ mod tests {
                 detune: 20.0,
                 ..p.osc[0]
             }; OSCS];
-            p.filter = [filter; SOURCES];
+            p.filter = std::array::from_fn(|s| match filters {
+                0 => None,
+                n => Some((s % n, FilterType::Low)),
+            });
             let mix = Mix {
                 osc: [OscMix {
                     warp: Warp::new(mode, 0.4),
                     ..SAW.osc[0]
                 }; OSCS],
                 source: [FULL; SOURCES],
+                filter: [OPEN; FILTERS],
             };
             let mut e = engine();
             e.modulation.prepare(&ModParams::default().patch());
@@ -1629,7 +1709,7 @@ mod tests {
             let x = render(&mut e, &p, &mix, 5 * SR as usize);
             let load = start.elapsed().as_secs_f32() * 100.0 / 5.0;
             println!(
-                "{count} sources, unisson {unison}, filtre {filter:?}, {mode:?} : {load:.1} % d'un coeur ({})",
+                "{count} sources, unisson {unison}, {filters} filtre(s), {mode:?} : {load:.1} % d'un coeur ({})",
                 rms(&x)
             );
         }
@@ -1656,24 +1736,24 @@ mod tests {
             let mut e = engine();
             e.note_on(69, 0, None, 1.0);
             let mut routes = ModParams::default().patch();
-            routes.routes[0] = Route {
+            routes.routes[0] = ModRoute {
                 source: Source::Velocity,
                 dest,
                 amount,
             };
             e.modulation.prepare(&routes);
             let mut p = patch();
-            p.filter[0] = FilterType::Low;
+            p.filter[0] = LOW;
             let mut mix = SINE;
-            mix.source[0].cutoff = 440.0;
+            mix.filter[0].cutoff = 440.0;
             magnitude(&render(&mut e, &p, &mix, SR as usize), 440.0)
         };
         let close = |x: f32, want: f32| assert!((x / want - 1.0).abs() < 0.05, "{x} {want}");
         close(level(Dest::Osc1Level, 0.0), 0.707);
         close(level(Dest::Osc1Level, -0.5), 0.354);
         // Un quart de 96 demi-tons : la coupure descend de deux octaves, soit 24 dB de moins.
-        close(level(Dest::Osc1Cutoff, -0.25), 0.0625);
-        close(level(Dest::Osc1Resonance, 1.0), 16.0);
+        close(level(Dest::Filter1Cutoff, -0.25), 0.0625);
+        close(level(Dest::Filter1Resonance, 1.0), 16.0);
     }
 
     fn ended(e: &mut Engine) -> Vec<i32> {

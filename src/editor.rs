@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use egui::{ComboBox, Response, Slider, SliderClamping, Ui};
+use egui::{Button, ComboBox, Response, Slider, SliderClamping, Ui};
 use nice_plug::context::gui::GuiContext;
 use nice_plug::prelude::*;
 use nice_plug_egui::baseview::{HandlerError, dpi::LogicalSize};
@@ -13,10 +13,11 @@ use nice_plug_egui::{
 };
 
 use crate::banks::{self, BANKS, Bank};
-use crate::dsp::Wavetable;
+use crate::dsp::{FILTERS, Wavetable};
+use crate::filter::FilterType;
 use crate::modulation::params::EnvParams;
 use crate::noise::Sample;
-use crate::params::SynthParams;
+use crate::params::{FilterChoice, SynthParams};
 use crate::wave_view::{WaveEditor, waveform};
 use crate::wavetables::{self, FileSlot, UserFile};
 
@@ -199,17 +200,120 @@ fn sub_and_noises(
 }
 
 fn filters(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter) {
+    ui.heading("Filtre de chaque source");
     ui.columns(3, |columns| {
         for (s, source) in params.sources().iter().enumerate() {
-            let ui = &mut columns[s % 3];
-            ui.heading(SOURCE_NAMES[s]);
-            control(ui, setter, "Type", &source.filter.kind);
-            control(ui, setter, "Coupure", &source.filter.cutoff);
-            control(ui, setter, "Résonance", &source.filter.resonance);
-            control(ui, setter, "Effet de l'enveloppe", &source.filter.amount);
+            filter_menu(
+                &mut columns[s % 3],
+                setter,
+                SOURCE_NAMES[s],
+                params,
+                source.filter,
+            );
+        }
+    });
+    ui.separator();
+    let present = || (0..FILTERS).filter(|&f| params.filters[f].present.value());
+    let count = present().count();
+    let free = (0..FILTERS).find(|&f| !params.filters[f].present.value());
+    let add = ui.add_enabled(free.is_some(), Button::new("Ajouter un filtre"));
+    if add.clicked()
+        && let Some(f) = free
+    {
+        add_filter(params, setter, f);
+    }
+    ui.columns(3, |columns| {
+        for (i, f) in present().enumerate() {
+            let ui = &mut columns[i % 3];
+            let filter = &params.filters[f];
+            ui.heading(format!("Filtre {}", f + 1));
+            control(ui, setter, "Type", &filter.kind);
+            control(ui, setter, "Coupure", &filter.cutoff);
+            control(ui, setter, "Résonance", &filter.resonance);
+            control(ui, setter, "Effet de l'enveloppe", &filter.amount);
+            let remove = Button::new(format!("Supprimer le filtre {}", f + 1));
+            if ui.add_enabled(count > 1, remove).clicked() {
+                remove_filter(params, setter, f);
+            }
             ui.add_space(12.0);
         }
     });
+}
+
+/// Change un réglage en un seul geste pour l'hôte.
+fn set<P: Param>(setter: &ParamSetter, param: &P, value: P::Plain) {
+    setter.begin_set_parameter(param);
+    setter.set_parameter(param, value);
+    setter.end_set_parameter(param);
+}
+
+/// Un filtre ajouté démarre en passe-bas, sans reprendre les réglages d'un filtre supprimé.
+fn add_filter(params: &SynthParams, setter: &ParamSetter, f: usize) {
+    let filter = &params.filters[f];
+    set(setter, &filter.kind, FilterType::Low);
+    for p in [&filter.cutoff, &filter.resonance, &filter.amount] {
+        set(setter, p, p.default_plain_value());
+    }
+    set(setter, &filter.present, true);
+}
+
+/// Envoie les sources du filtre dans le précédent, sinon dans le suivant, et retire ses liaisons de modulation.
+fn remove_filter(params: &SynthParams, setter: &ParamSetter, f: usize) {
+    let present = |i: &usize| params.filters[*i].present.value();
+    let Some(next) = (0..f)
+        .rev()
+        .find(present)
+        .or_else(|| (f + 1..FILTERS).find(present))
+    else {
+        return;
+    };
+    for source in params.sources() {
+        if source.filter.value() == FilterChoice::of(f) {
+            set(setter, source.filter, FilterChoice::of(next));
+        }
+    }
+    for route in &params.modulation.routes {
+        if route.dest.value().targets_filter(f) {
+            set(setter, &route.source, route.source.default_plain_value());
+            set(setter, &route.dest, route.dest.default_plain_value());
+            set(setter, &route.amount, route.amount.default_plain_value());
+        }
+    }
+    set(setter, &params.filters[f].present, false);
+}
+
+/// Choix du filtre d'une source parmi ceux qui existent.
+fn filter_menu(
+    ui: &mut Ui,
+    setter: &ParamSetter,
+    label: &str,
+    params: &SynthParams,
+    choice: &EnumParam<FilterChoice>,
+) {
+    let label = ui.label(label);
+    let options = std::iter::once(FilterChoice::None).chain(
+        (0..FILTERS)
+            .filter(|&f| params.filters[f].present.value())
+            .map(FilterChoice::of),
+    );
+    // Un filtre supprimé ne filtre rien.
+    let current = options
+        .clone()
+        .find(|o| *o == choice.value())
+        .unwrap_or(FilterChoice::None);
+    let name = |o: FilterChoice| FilterChoice::variants()[o.to_index()];
+    ComboBox::from_id_salt(label.id)
+        .width(ui.available_width())
+        .selected_text(name(current))
+        .show_ui(ui, |ui| {
+            for option in options {
+                if menu_item(ui, option == current, name(option)) {
+                    set(setter, choice, option);
+                }
+            }
+        })
+        .response
+        .labelled_by(label.id);
 }
 
 fn envelopes(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter) {
@@ -355,6 +459,7 @@ mod tests {
     use egui::{Event, Key, Modifiers, RawInput};
 
     use super::*;
+    use crate::modulation::{Dest, Source};
 
     /// Hôte factice qui note les appels reçus.
     #[derive(Default)]
@@ -373,7 +478,9 @@ mod tests {
         unsafe fn raw_begin_set_parameter(&self, _: ParamPtr) {
             self.0.lock().unwrap().push("begin");
         }
-        unsafe fn raw_set_parameter_normalized(&self, _: ParamPtr, _: f32) {
+        unsafe fn raw_set_parameter_normalized(&self, param: ParamPtr, value: f32) {
+            // Comme un vrai hôte : la valeur est appliquée.
+            unsafe { param._internal_set_normalized_value(value) };
             self.0.lock().unwrap().push("set");
         }
         unsafe fn raw_end_set_parameter(&self, _: ParamPtr) {
@@ -479,7 +586,8 @@ mod tests {
             clavier(source.on);
             clavier(source.level);
             clavier(source.pan);
-            let f = source.filter;
+        }
+        for f in &p.filters {
             clavier(&f.kind);
             for param in [&f.cutoff, &f.resonance, &f.amount] {
                 clavier(param);
@@ -611,6 +719,9 @@ mod tests {
     fn tout_tient_dans_la_fenetre() {
         let host = Host::default();
         let p = SynthParams::default();
+        for f in 1..FILTERS {
+            add_filter(&p, &ParamSetter::new(&host), f);
+        }
         // Refusés sans accès disque : le message d'erreur s'affiche.
         let refused = || Some(format!("../{}.wav", "long".repeat(40)));
         for osc in &p.osc {
@@ -653,6 +764,74 @@ mod tests {
             }
             assert!(bottom <= HEIGHT, "{name} : {bottom}");
         }
+    }
+
+    #[test]
+    fn supprimer_un_filtre_deplace_ses_sources_et_retire_ses_liaisons() {
+        let (p, host) = (SynthParams::default(), Host::default());
+        let setter = ParamSetter::new(&host);
+        let present = || p.filters.each_ref().map(|f| f.present.value());
+        assert_eq!(present(), [true, false, false, false, false, false]);
+        // Le dernier filtre ne se supprime pas.
+        remove_filter(&p, &setter, 0);
+        assert!(p.filters[0].present.value());
+
+        add_filter(&p, &setter, 1);
+        add_filter(&p, &setter, 2);
+        assert_eq!(p.filters[2].kind.value(), FilterType::Low);
+        set(&setter, &p.filters[2].cutoff, 100.0);
+        set(&setter, p.sources()[3].filter, FilterChoice::Filter3);
+        set(&setter, p.sources()[4].filter, FilterChoice::None);
+        let routes = &p.modulation.routes;
+        for (route, dest) in routes
+            .iter()
+            .zip([Dest::Filter3Cutoff, Dest::Filter2Cutoff])
+        {
+            set(&setter, &route.source, Source::Lfo1);
+            set(&setter, &route.dest, dest);
+            set(&setter, &route.amount, 0.5);
+        }
+        assert_eq!(p.route(p.sources()[3].filter), Some((2, FilterType::Low)));
+
+        remove_filter(&p, &setter, 2);
+        assert_eq!(p.sources()[3].filter.value(), FilterChoice::Filter2);
+        assert_eq!(p.sources()[4].filter.value(), FilterChoice::None);
+        assert_eq!(p.sources()[0].filter.value(), FilterChoice::Filter1);
+        assert_eq!(routes[0].source.value(), Source::None);
+        assert_eq!(routes[0].amount.value(), 0.0);
+        assert_eq!(routes[1].source.value(), Source::Lfo1);
+
+        // Le premier laisse ses sources au suivant, sans changer les numéros.
+        remove_filter(&p, &setter, 0);
+        assert_eq!(present(), [false, true, false, false, false, false]);
+        assert_eq!(p.sources()[0].filter.value(), FilterChoice::Filter2);
+
+        add_filter(&p, &setter, 2);
+        assert!((p.filters[2].cutoff.value() - 2_000.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn le_filtre_d_une_source_se_choisit_au_clavier() {
+        let (ctx, host) = (egui::Context::default(), Host::default());
+        let p = SynthParams::default();
+        let frame = |events| {
+            let input = RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let choice = p.sources()[3].filter;
+                filter_menu(ui, &ParamSetter::new(&host), "Sub", &p, choice);
+            });
+            output.textures_delta.clear();
+        };
+        frame(vec![]);
+        for k in [Key::Tab, Key::Enter, Key::Tab, Key::Enter] {
+            frame(key(k));
+            frame(vec![]);
+        }
+        assert_eq!(p.sub.filter.value(), FilterChoice::None);
+        assert_eq!(host.take(), ["begin", "set", "end"]);
     }
 
     #[test]

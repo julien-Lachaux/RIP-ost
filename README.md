@@ -2,7 +2,7 @@
 
 Synthétiseur wavetable polyphonique pour Linux, en VST3 et CLAP. Il vise [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
-État actuel : 16 voix, trois oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), une déformation par oscillateur (sync, bend, FM par l'oscillateur suivant), 54 tables d'ondes sous CC0 en deux banques, l'import de wavetables WAV, unisson jusqu'à 8 voix, un sub à cinq formes, deux bruits (blanc, rose, brun ou sample WAV), un filtre par source (passe-bas, passe-bande, passe-haut) avec une enveloppe commune, une enveloppe de volume pour les oscillateurs et une, avec délai, pour le sub et chaque bruit, le pitch bend, la pédale de maintien, un mode mono, le glissando, une matrice de modulation, six effets (distorsion, chorus, delay, réverbération, égaliseur, compresseur) et une fenêtre de réglages simple. Les effets sont coupés par défaut et ne sont pas encore dans la fenêtre : ils se règlent depuis l'hôte, dans Lemon Studio par le menu « Browse parameters » du canal. La suite est dans [ROADMAP.md](ROADMAP.md).
+État actuel : 16 voix, trois oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), une déformation par oscillateur (sync, bend, FM par l'oscillateur suivant), 54 tables d'ondes sous CC0 en deux banques, l'import de wavetables WAV, unisson jusqu'à 8 voix, un sub à cinq formes, deux bruits (blanc, rose, brun ou sample WAV), de un à six filtres (passe-bas, passe-bande, passe-haut) que les sources peuvent partager, avec une enveloppe commune, une enveloppe de volume pour les oscillateurs et une, avec délai, pour le sub et chaque bruit, le pitch bend, la pédale de maintien, un mode mono, le glissando, une matrice de modulation, six effets (distorsion, chorus, delay, réverbération, égaliseur, compresseur) et une fenêtre de réglages simple. Les effets sont coupés par défaut et ne sont pas encore dans la fenêtre : ils se règlent depuis l'hôte, dans Lemon Studio par le menu « Browse parameters » du canal. La suite est dans [ROADMAP.md](ROADMAP.md).
 
 ## Compiler et installer
 
@@ -52,7 +52,7 @@ Chaque bruit peut jouer un fichier WAV : dépose-le dans `~/.local/share/rip-ost
 - Mono : la dernière touche enfoncée sonne. En jeu lié, la hauteur change sans relancer les enveloppes ; au relâchement, la touche encore enfoncée la plus récente reprend.
 - Glissando : il part de la note précédente, en mono comme en poly. À 0, il est coupé.
 - FM : chaque oscillateur est modulé par le suivant, et le troisième par le premier, même si le modulateur est désactivé ou muet.
-- Les oscillateurs 1 et 2 sont actifs par défaut ; l'oscillateur 3, le sub, les bruits et tous les filtres sont désactivés.
+- Les oscillateurs 1 et 2 sont actifs par défaut ; l'oscillateur 3, le sub, les bruits et le filtre 1 sont désactivés. Toutes les sources passent par le filtre 1.
 - Le délai du sub et des bruits part de la note. Une touche relâchée avant la fin du délai ne les fait pas sonner.
 
 ## Interface
