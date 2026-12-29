@@ -1749,6 +1749,7 @@ dependencies = [
 name = "rip-ost"
 version = "0.1.0"
 dependencies = [
+ "crossbeam-utils",
  "egui",
  "nice-plug",
  "nice-plug-egui",

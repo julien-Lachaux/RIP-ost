@@ -8,9 +8,9 @@ use crate::filter::{Filter, FilterType};
 pub const MAX_VOICES: usize = 16;
 pub const MAX_UNISON: usize = 8;
 
-const TABLE_LEN: usize = 2048;
+pub const TABLE_LEN: usize = 2048;
 /// Le niveau `l` contient 2^l harmoniques, jusqu'à 1024.
-const MIP_LEVELS: usize = 11;
+pub const MIP_LEVELS: usize = 11;
 const FRAMES: usize = 4;
 /// Durée du fondu d'une voix volée ou coupée.
 const FADE_SECONDS: f32 = 0.005;
@@ -19,14 +19,15 @@ const MAX_HELD: usize = 32;
 /// Écart de phase entre les voix d'un unisson : le nombre d'or les répartit sans qu'elles s'alignent.
 const UNISON_PHASE: f32 = 0.618_034;
 
-/// Table d'ondes intégrée : sinus, triangle, dent de scie, carré. Chaque trame existe en versions limitées en bande
-/// pour éviter le repliement dans l'aigu.
+/// Table d'ondes, avec au moins une trame. Chaque trame existe en versions limitées en bande pour éviter le repliement
+/// dans l'aigu.
 pub struct Wavetable {
     /// `[trame][niveau]`, avec un échantillon de garde pour l'interpolation.
-    frames: Vec<Vec<[f32; TABLE_LEN + 1]>>,
+    pub frames: Vec<Vec<[f32; TABLE_LEN + 1]>>,
 }
 
 impl Wavetable {
+    /// Table intégrée : sinus, triangle, dent de scie, carré.
     pub fn new() -> Self {
         use std::f32::consts::PI;
         let harmonics: [fn(usize) -> f32; FRAMES] = [
@@ -82,9 +83,10 @@ impl Wavetable {
             let t = &self.frames[frame][level];
             t[i] + (t[i + 1] - t[i]) * (x - i as f32)
         };
-        let p = position.clamp(0.0, 1.0) * (FRAMES - 1) as f32;
-        let frame = (p as usize).min(FRAMES - 2);
-        let (a, b) = (read(frame), read(frame + 1));
+        let last = self.frames.len() - 1;
+        let p = position.clamp(0.0, 1.0) * last as f32;
+        let frame = p as usize;
+        let (a, b) = (read(frame), read((frame + 1).min(last)));
         a + (b - a) * (p - frame as f32)
     }
 }
@@ -256,7 +258,7 @@ impl Unison {
 }
 
 pub struct Engine {
-    table: Wavetable,
+    tables: [Box<Wavetable>; 2],
     /// Les voix jouées (`MAX_VOICES` au plus) et celles qui finissent leur fondu.
     voices: [Option<Voice>; 2 * MAX_VOICES],
     sample_rate: f32,
@@ -289,7 +291,7 @@ impl Engine {
             release: 0.05,
         };
         let mut engine = Self {
-            table: Wavetable::new(),
+            tables: [0, 1].map(|_| Box::new(Wavetable::new())),
             voices: [None; 2 * MAX_VOICES],
             sample_rate: 44_100.0,
             patch: Patch {
@@ -316,6 +318,11 @@ impl Engine {
 
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         self.sample_rate = sample_rate;
+    }
+
+    /// Remplace la table d'un oscillateur et rend l'ancienne, à libérer hors du thread audio.
+    pub fn swap_table(&mut self, osc: usize, table: Box<Wavetable>) -> Box<Wavetable> {
+        std::mem::replace(&mut self.tables[osc], table)
     }
 
     /// Coupe tout sans fondu, quand l'hôte arrête le son.
@@ -513,7 +520,7 @@ impl Engine {
                     let inc = v.inc[o] * unison.ratio[u];
                     // Au-dessus de Nyquist même la fondamentale se replierait.
                     if inc < 0.5 {
-                        let s = self.table.sample(m.position, v.mip[o], v.phase[o][u]);
+                        let s = self.tables[o].sample(m.position, v.mip[o], v.phase[o][u]);
                         x[0] += s * gains[o][u][0];
                         x[1] += s * gains[o][u][1];
                         v.phase[o][u] = (v.phase[o][u] + inc).fract();
@@ -522,8 +529,8 @@ impl Engine {
             }
             let mut center = 0.0;
             if v.sub_inc < 0.5 {
-                // Trame 0, niveau 0 : un sinus.
-                center += mix.sub * self.table.sample(0.0, 0, v.sub_phase);
+                // Calculé, car les tables des oscillateurs peuvent être remplacées.
+                center += mix.sub * (TAU * v.sub_phase).sin();
                 v.sub_phase = (v.sub_phase + v.sub_inc).fract();
             }
             // Bruit blanc par xorshift.
@@ -779,6 +786,42 @@ mod tests {
         assert!(bright(&x[240..1200]) > 10.0 * bright(&x[43_200..]));
         assert_eq!(e.active_voices(), 1);
         assert!(magnitude(&x[24_000..], 220.0) > 0.2);
+    }
+
+    #[test]
+    fn chaque_oscillateur_joue_sa_table_meme_d_une_seule_trame() {
+        let mut e = engine();
+        let mut saw = Wavetable::new();
+        saw.frames = vec![saw.frames.swap_remove(2)];
+        e.swap_table(1, Box::new(saw));
+        e.note_on(69, 0, None, 1.0);
+        for position in [0.0, 0.5, 1.0] {
+            let mix = Mix {
+                osc: [MUTE, OscMix { position, ..OSC }],
+                ..SINE
+            };
+            let x = render(&mut e, &patch(), &mix, SR as usize);
+            assert!(magnitude(&x, 880.0) > 0.3);
+        }
+        let x = render(&mut e, &patch(), &SINE, SR as usize);
+        assert!(magnitude(&x, 880.0) < 0.01);
+    }
+
+    #[test]
+    fn le_sub_reste_un_sinus_quand_les_tables_changent() {
+        let mut e = engine();
+        for o in 0..2 {
+            let mut flat = Wavetable::new();
+            for wave in flat.frames.iter_mut().flatten() {
+                wave.fill(0.0);
+            }
+            e.swap_table(o, Box::new(flat));
+        }
+        e.note_on(69, 0, None, 1.0);
+        let mix = Mix { sub: 1.0, ..SINE };
+        let x = render(&mut e, &patch(), &mix, SR as usize);
+        assert!((magnitude(&x, 220.0) - 1.0).abs() < 0.01);
+        assert!(magnitude(&x, 440.0) < 0.01);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 Synthétiseur wavetable polyphonique pour Linux, en VST3 et CLAP. Il vise [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
-État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), unisson jusqu'à 8 voix, sub et bruit, un filtre par voix (passe-bas, passe-bande, passe-haut) avec sa propre enveloppe, une enveloppe de volume, le pitch bend, la pédale de maintien, un mode mono, le glissando, six effets (distorsion, chorus, delay, réverbération, égaliseur, compresseur) et une fenêtre de réglages simple. Les effets sont coupés par défaut et ne sont pas encore dans la fenêtre : ils se règlent depuis l'hôte, dans Lemon Studio par le menu « Browse parameters » du canal. La suite est dans [ROADMAP.md](ROADMAP.md).
+État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), l'import de wavetables WAV, unisson jusqu'à 8 voix, sub et bruit, un filtre par voix (passe-bas, passe-bande, passe-haut) avec sa propre enveloppe, une enveloppe de volume, le pitch bend, la pédale de maintien, un mode mono, le glissando, six effets (distorsion, chorus, delay, réverbération, égaliseur, compresseur) et une fenêtre de réglages simple. Les effets sont coupés par défaut et ne sont pas encore dans la fenêtre : ils se règlent depuis l'hôte, dans Lemon Studio par le menu « Browse parameters » du canal. La suite est dans [ROADMAP.md](ROADMAP.md).
 
 ## Compiler et installer
 
@@ -16,6 +16,16 @@ cp -r --remove-destination target/bundled/RIP-ost.vst3 ~/.vst3/
 ```
 
 Redémarre ensuite Lemon Studio et relance la recherche de plugins. `--remove-destination` évite de faire planter un hôte ouvert qui utilise encore l'ancienne version.
+
+## Wavetables
+
+Dépose tes fichiers WAV dans `~/.local/share/rip-ost/wavetables` (ou `$XDG_DATA_HOME/rip-ost/wavetables`), sous-dossiers compris, puis choisis-les dans le menu « Wavetable » de chaque oscillateur.
+
+- Trames de 2048 échantillons bout à bout, comme dans Serum, 256 au plus.
+- PCM 16, 24 ou 32 bits, ou flottant 32 bits. D'un fichier stéréo, seul le canal gauche est lu.
+- Un fichier dont la longueur n'est pas un multiple de 2048, de plus de 8 Mio, avec des valeurs non finies ou situé hors du dossier (liens symboliques compris) est refusé, et la raison s'affiche.
+
+Le projet enregistre le nom du fichier, pas son contenu : pour ouvrir le projet ailleurs, copie aussi la wavetable. Changer de wavetable ne signale pas à l'hôte que le projet est modifié (limite de nice-plug) : pense à enregistrer.
 
 ## Jeu
 
@@ -53,6 +63,8 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/dsp.rs` | Moteur audio (wavetable, voix, jeu des notes), sans dépendance directe au framework |
 | `src/envelope.rs` | Enveloppe ADSR |
 | `src/filter.rs` | Filtre d'état variable stéréo |
+| `src/wav.rs` | Lecture et contrôle des fichiers WAV, sans dépendance |
+| `src/wavetables.rs` | Dossier de l'utilisateur, préparation des tables, passage au thread audio |
 | `src/params.rs` | Paramètres vus par l'hôte |
 | `src/effects.rs` | Chaîne d'effets, sans dépendance au framework |
 | `src/effects_params.rs` | Paramètres des effets |

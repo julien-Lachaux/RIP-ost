@@ -7,6 +7,7 @@ use nice_plug::prelude::*;
 use crate::dsp::MAX_UNISON;
 use crate::effects_params::EffectsParams;
 use crate::filter::FilterType;
+use crate::wavetables::WavetableSlot;
 
 #[derive(Params)]
 pub struct SynthParams {
@@ -58,6 +59,8 @@ pub struct FilterParams {
 
 #[derive(Params)]
 pub struct OscParams {
+    #[persist = "wavetable"]
+    pub wavetable: WavetableSlot,
     #[id = "position"]
     pub position: FloatParam,
     #[id = "level"]
@@ -81,6 +84,7 @@ pub struct OscParams {
 impl OscParams {
     fn new(n: usize, position: f32, level: f32) -> Self {
         Self {
+            wavetable: WavetableSlot::default(),
             position: percent(format!("Osc {n} Position"), position),
             level: percent(format!("Osc {n} Niveau"), level),
             semis: IntParam::new(
@@ -238,4 +242,23 @@ pub(crate) fn seconds(name: &str, default: f32, min: f32, max: f32) -> FloatPara
     )
     .with_unit(" s")
     .with_value_to_string(formatters::v2s_f32_rounded(3))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_projet_retient_la_wavetable_de_chaque_oscillateur() {
+        let saved = SynthParams::default();
+        saved.osc[1].wavetable.select(Some("pack/a.wav".into()));
+        let restored = SynthParams::default();
+        restored.deserialize_fields(&saved.serialize_fields());
+        assert_eq!(restored.osc[0].wavetable.name(), None);
+        assert_eq!(
+            restored.osc[1].wavetable.name().as_deref(),
+            Some("pack/a.wav")
+        );
+        assert!(restored.osc[1].wavetable.take_request());
+    }
 }
