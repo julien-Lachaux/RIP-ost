@@ -10,7 +10,7 @@ use egui::{
 };
 
 use super::Cx;
-use super::controls::{focus_ring, panel_at, tab};
+use super::controls::{at_right, focus_ring, panel_at, tab};
 use crate::banks::{self, BANKS};
 use crate::dsp::{TABLE_LEN, Wavetable};
 use crate::file_dialog::FileDialog;
@@ -208,14 +208,14 @@ impl State {
         let theme = theme::current();
         ui.horizontal(|ui| {
             ui.label(RichText::new("Banques").size(19.0).strong());
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                for o in (0..slots.len()).rev() {
+            at_right(ui, |ui| {
+                ui.label(RichText::new("Table de").color(theme.mut_));
+                for o in 0..slots.len() {
                     let name = format!("Osc {}", o + 1);
                     if tab(ui, o == self.osc, &name).clicked() {
                         self.edit(o);
                     }
                 }
-                ui.label(RichText::new("Table de").color(theme.mut_));
             });
         });
         // Le choix d'un autre oscillateur, juste au-dessus, prend effet tout de suite.
@@ -443,6 +443,12 @@ fn tile(ui: &mut Ui, size: egui::Vec2, selected: bool, name: &str) -> (Rect, boo
         visuals.bg_stroke,
         StrokeKind::Inside,
     );
+    // À l'intérieur, car les lignes d'une liste se touchent presque, et dans la couleur du texte, qui tranche toujours.
+    if response.has_focus() {
+        let stroke = Stroke::new(2.0, visuals.text_color());
+        ui.painter()
+            .rect_stroke(rect.shrink(2.0), 4.0, stroke, StrokeKind::Inside);
+    }
     (rect, response.clicked(), visuals.text_color())
 }
 
@@ -581,7 +587,13 @@ impl Editor {
                 self.replace = false;
                 self.message.clear();
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let between = ui.cursor();
+            let buttons = at_right(ui, |ui| {
+                let undo = Button::new("Annuler");
+                if ui.add_enabled(self.edit.can_undo(), undo).clicked() {
+                    self.edit.undo();
+                    self.touched(ui);
+                }
                 let label = if self.replace {
                     "Remplacer le fichier"
                 } else {
@@ -591,24 +603,26 @@ impl Editor {
                 if ui.add_enabled(ready, Button::new(label)).clicked() {
                     saved = self.save(slot);
                 }
-                let undo = Button::new("Annuler");
-                if ui.add_enabled(self.edit.can_undo(), undo).clicked() {
-                    self.edit.undo();
-                    self.touched(ui);
-                }
-                let state = if !self.message.is_empty() {
-                    &self.message
-                } else if !self.edit.is_own() {
-                    "Table de banque. Ta première retouche en crée une copie."
-                } else if self.edit.is_saved() {
-                    "Enregistrée."
-                } else {
-                    "Pas encore enregistrée."
-                };
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    let state = RichText::new(state).color(theme::current().mut_);
-                    ui.add(egui::Label::new(state).truncate());
-                });
+            });
+            let state = if !self.message.is_empty() {
+                &self.message
+            } else if !self.edit.is_own() {
+                "Table de banque. Ta première retouche en crée une copie."
+            } else if self.edit.is_saved() {
+                "Enregistrée."
+            } else {
+                "Pas encore enregistrée."
+            };
+            let between = UiBuilder::new()
+                .max_rect(
+                    buttons
+                        .with_min_x(between.left())
+                        .with_max_x(buttons.left() - 8.0),
+                )
+                .layout(Layout::left_to_right(Align::Center));
+            ui.scope_builder(between, |ui| {
+                let state = RichText::new(state).color(theme::current().mut_);
+                ui.add(egui::Label::new(state).truncate());
             });
         });
         saved
@@ -797,6 +811,7 @@ impl Editor {
                 self.edit.set_harmonic(h, amplitude);
                 self.touched(ui);
             }
+            focus_ring(ui, &response);
             response.on_hover_text(format!("Harmonique {h} : {percent:.0} %"));
         }
         ui.advance_cursor_after_rect(area);

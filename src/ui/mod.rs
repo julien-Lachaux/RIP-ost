@@ -393,6 +393,7 @@ mod tests {
     use super::testing::{Host, key};
     use super::*;
     use crate::dsp::FILTERS;
+    use crate::modulation::links;
 
     /// Affiche la fenêtre, puis avance de `tabs` éléments et valide.
     fn choose(tabs: usize) -> State {
@@ -592,5 +593,141 @@ mod tests {
             }
             assert!(bottom <= HEIGHT - FOOTER - 12.0, "{name} : {bottom}");
         }
+    }
+
+    /// Couleur unie dessinée en dernier sous le point `at`, avant la forme `before`.
+    fn ground(shapes: &[egui::epaint::ClippedShape], before: usize, at: Pos2) -> egui::Color32 {
+        let filled = shapes[..before].iter().rev().find_map(|s| match &s.shape {
+            egui::Shape::Rect(r) if r.fill.a() == 255 && r.rect.contains(at) => Some(r.fill),
+            _ => None,
+        });
+        filled.unwrap_or(theme::current().bg)
+    }
+
+    #[test]
+    fn tout_s_atteint_au_clavier_avec_un_nom_et_un_contour_visible() {
+        let context = GuiContext::new(Arc::new(Host::default()));
+        let setter = &context.param_setter();
+        let p = SynthParams::default();
+        for f in 1..FILTERS {
+            voix::add_filter(&p, setter, f);
+        }
+        for kind in crate::effects::Kind::ALL {
+            crate::effects_edit::add(&p.effects, setter, 1, kind);
+        }
+        for dest in crate::modulation::links::dests([true; FILTERS], [true; crate::effects::COPIES])
+            .take(16)
+        {
+            links::connect(&p.modulation.routes, setter, Source::Lfo1, dest, 0.2);
+        }
+        let mut faults = Vec::new();
+        // Éléments des vues : le navigateur, essayé en dernier, les bloque.
+        let mut behind = Vec::new();
+        let views = VIEWS.map(|(view, name)| (view, name, false));
+        let browser = (View::Voix, "Navigateur de presets", true);
+        for (view, view_name, open) in views.into_iter().chain([browser]) {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut state = State::new(Browser::new(None));
+            state.view = view;
+            state.browser.open = open;
+            let mut time = 0.0;
+            let mut frame = |events| {
+                // Le défilement est animé.
+                time += 0.1;
+                let input = RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, HEIGHT))),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| draw(ui, &p, &context, &mut state));
+                output.textures_delta.clear();
+                output
+            };
+            frame(vec![]);
+            let mut seen = Vec::new();
+            loop {
+                frame(key(Key::Tab));
+                for _ in 0..8 {
+                    frame(vec![]);
+                }
+                let output = frame(vec![]);
+                let tree = output.platform_output.accesskit_update.unwrap();
+                if seen.contains(&tree.focus) {
+                    break;
+                }
+                seen.push(tree.focus);
+                let node = &tree
+                    .nodes
+                    .iter()
+                    .find(|(id, _)| *id == tree.focus)
+                    .unwrap()
+                    .1;
+                let label = |id: &egui::accesskit::NodeId| {
+                    let (_, node) = tree.nodes.iter().find(|(other, _)| other == id)?;
+                    node.label().or(node.value()).map(str::to_owned)
+                };
+                let name = node.label().map(str::to_owned);
+                let name = name.or_else(|| label(node.labelled_by().first()?));
+                let name = format!(
+                    "{view_name} : {:?} {}",
+                    node.role(),
+                    name.unwrap_or_default()
+                );
+                if name.ends_with(' ') {
+                    faults.push(format!("{name}sans nom"));
+                }
+                let b = node.bounds().unwrap();
+                let rect = Rect::from_min_max(
+                    pos2(b.x0 as f32, b.y0 as f32),
+                    pos2(b.x1 as f32, b.y1 as f32),
+                );
+                let ring = output.shapes.iter().enumerate().any(|(i, s)| {
+                    let egui::Shape::Rect(r) = &s.shape else {
+                        return false;
+                    };
+                    let around = rect.expand(7.0).contains_rect(r.rect)
+                        && r.rect.expand(7.0).contains_rect(rect);
+                    // Une source coupée s'estompe, son contour aussi.
+                    let clear = |ground: egui::Color32| {
+                        theme::contrast(ground.blend(r.stroke.color), ground) >= 3.0
+                    };
+                    // De part et d'autre du trait.
+                    let (left, right) = match r.stroke_kind {
+                        StrokeKind::Inside => (1.0, r.stroke.width + 1.0),
+                        StrokeKind::Middle => (2.0, 2.0),
+                        StrokeKind::Outside => (r.stroke.width + 1.0, 1.0),
+                    };
+                    let edge = r.rect.left_center();
+                    let outside = ground(&output.shapes, i, edge - vec2(left, 0.0));
+                    let inside = match r.fill.a() {
+                        255 => r.fill,
+                        _ => ground(&output.shapes, i, edge + vec2(right, 0.0)),
+                    };
+                    around
+                        && s.clip_rect.expand(1.0).contains_rect(rect)
+                        && r.stroke.width >= 1.5
+                        && clear(outside)
+                        && clear(inside)
+                });
+                if !ring {
+                    faults.push(format!("{name} : contour invisible, {rect}"));
+                }
+            }
+            let output = frame(vec![]);
+            for (id, node) in output.platform_output.accesskit_update.unwrap().nodes {
+                let reachable = node.supports_action(egui::accesskit::Action::Focus);
+                let blocked = open && behind.contains(&id);
+                if reachable && !node.is_disabled() && !blocked && !seen.contains(&id) {
+                    faults.push(format!("{view_name} : {:?} jamais atteint", node.label()));
+                }
+                if blocked && seen.contains(&id) {
+                    faults.push(format!("{view_name} : {:?} derrière", node.label()));
+                }
+            }
+            behind.extend(seen);
+        }
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
     }
 }
