@@ -8,7 +8,7 @@ use nice_plug::context::gui::GuiContext;
 
 use crate::factory::FACTORY;
 use crate::presets;
-use crate::ui::menu_item;
+use crate::ui::{focus_ring, menu_item};
 
 #[derive(Clone, PartialEq)]
 struct Entry {
@@ -71,7 +71,7 @@ impl Browser {
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
             response.clicked()
         };
-        if step(ui, "◀", "Preset précédent") {
+        if step(ui, "‹", "Preset précédent") {
             chosen = self.neighbour(-1);
         }
         let text = self.current.as_ref().map_or("Choisir…", |e| &e.name);
@@ -100,7 +100,7 @@ impl Browser {
         if combo.clicked() {
             self.refresh();
         }
-        if step(ui, "▶", "Preset suivant") {
+        if step(ui, "›", "Preset suivant") {
             chosen = self.neighbour(1);
         }
         let stay = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
@@ -119,6 +119,7 @@ impl Browser {
         let field = ui
             .add(TextEdit::singleline(&mut self.name).desired_width(f32::INFINITY))
             .labelled_by(label.id);
+        focus_ring(ui, &field);
         if field.changed() {
             self.confirm = false;
             self.status.clear();

@@ -2,10 +2,7 @@
 
 use std::time::Duration;
 
-use egui::{
-    Button, ComboBox, Response, RichText, Role, Slider, SliderClamping, Stroke, StrokeKind, Ui,
-    WidgetInfo, vec2,
-};
+use egui::{Button, ComboBox, Response, Slider, SliderClamping, Stroke, StrokeKind, Ui, vec2};
 use nice_plug::prelude::*;
 
 use crate::banks::{self, Bank};
@@ -32,32 +29,35 @@ pub fn panel<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
         .inner
 }
 
-/// Onglet ou choix d'un groupe : clair sur sombre, ou l'inverse, quand il est choisi.
+/// Onglet ou choix d'un groupe, haut de 32.
 pub fn tab(ui: &mut Ui, selected: bool, text: &str) -> Response {
-    let theme = theme::current();
-    let (fill, ink) = if selected {
-        (theme.ink, theme.bg)
+    let fill = if selected {
+        ui.visuals().selection.bg_fill
     } else {
-        (theme.ctl, theme.ink)
+        theme::current().ctl
     };
-    let button = Button::new(RichText::new(text).color(ink))
+    let button = Button::selectable(selected, text)
         .fill(fill)
         .min_size(vec2(0.0, 32.0));
     let response = ui.add(button);
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, text));
-    if response.has_focus() {
-        // Le contour d'egui se confond avec le fond clair d'un onglet choisi.
-        let ring = response.rect.expand(2.0);
-        let stroke = Stroke::new(2.0, theme.ink);
-        ui.painter()
-            .rect_stroke(ring, 6.0, stroke, StrokeKind::Outside);
-    }
+    focus_ring(ui, &response);
     response
+}
+
+/// Contour du focus, autour de l'élément : celui d'egui se confond avec le fond clair d'un élément choisi.
+pub fn focus_ring(ui: &Ui, response: &Response) {
+    if response.has_focus() {
+        let stroke = Stroke::new(2.0, theme::current().ink);
+        let rect = response.rect.expand(2.0);
+        ui.painter()
+            .rect_stroke(rect, 6.0, stroke, StrokeKind::Outside);
+    }
 }
 
 /// Ligne d'un menu déroulant, vraie quand elle est choisie. egui ne fait pas défiler la liste jusqu'au focus clavier.
 pub fn menu_item(ui: &mut Ui, selected: bool, text: &str) -> bool {
     let response = ui.selectable_label(selected, text);
+    focus_ring(ui, &response);
     if response.gained_focus() {
         response.scroll_to_me(None);
     }
@@ -342,6 +342,20 @@ mod tests {
             parse(fine, "−12,5 ct"),
             Some(fine.preview_normalized(-12.5))
         );
+    }
+
+    #[test]
+    fn la_police_a_tous_les_symboles_de_la_fenetre() {
+        let ctx = egui::Context::default();
+        ctx.run_ui(RawInput::default(), |ui| {
+            let font = egui::FontId::proportional(14.0);
+            for symbol in "‹›∞−×…·".chars() {
+                let found = ui.ctx().fonts_mut(|f| f.has_glyph(&font, symbol));
+                assert!(found, "{symbol}");
+            }
+        })
+        .textures_delta
+        .clear();
     }
 
     #[test]

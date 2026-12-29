@@ -10,10 +10,11 @@ mod tables;
 mod voix;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use egui::{
-    Align, CursorIcon, EventFilter, Key, Layout, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,
-    Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    Align, CursorIcon, Event, EventFilter, Key, Layout, Pos2, Rect, RichText, Sense, Stroke,
+    StrokeKind, Ui, UiBuilder, ViewportCommand, WidgetInfo, pos2, vec2,
 };
 use nice_plug::context::gui::GuiContext;
 use nice_plug::prelude::*;
@@ -26,8 +27,8 @@ use crate::browser::Browser;
 use crate::modulation::Source;
 use crate::params::SynthParams;
 use crate::{presets, theme};
-pub use controls::menu_item;
 use controls::{control, tab};
+pub use controls::{focus_ring, menu_item};
 use footer::Look;
 
 const WIDTH: f32 = 1280.0;
@@ -36,6 +37,8 @@ const HEADER: f32 = 56.0;
 const FOOTER: f32 = 154.0;
 /// Tailles extrêmes de la fenêtre.
 const ZOOM: (f32, f32) = (0.6, 2.0);
+/// Temps laissé à l'hôte pour appliquer une taille demandée, en secondes.
+const RESIZE_DELAY: f64 = 0.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum View {
@@ -61,6 +64,7 @@ pub struct State {
     /// Source choisie dans la barre du bas : les boutons rotatifs dosent alors ses liaisons.
     pub armed: Option<Source>,
     pub look: Option<Look>,
+    resize: Resize,
     /// Message de la barre du bas, effacé quand un autre réglage ou une autre vue est choisi.
     pub message: String,
     pub voix: voix::State,
@@ -76,6 +80,7 @@ impl State {
             browser,
             armed: None,
             look: None,
+            resize: Resize::default(),
             message: String::new(),
             voix: voix::State::default(),
             effets: effets::State::default(),
@@ -109,13 +114,26 @@ pub fn create(params: Arc<SynthParams>) -> Option<EguiEditor<Gui>> {
     create_egui_editor(
         EguiEditorState::from_size(LogicalSize::new(WIDTH, HEIGHT), 1.0),
         RepaintNotifier::new(),
-        EguiNiceSettings::new().with_tile("RIP-ost"),
+        EguiNiceSettings::new()
+            .with_tile("RIP-ost")
+            .with_resize_hint(resize_hint()),
         Gui {
             params,
             context: None,
             state: State::new(Browser::new(presets::user_dir())),
         },
     )
+}
+
+fn resize_hint() -> ResizeHint {
+    let size = |zoom| Some(LogicalSize::new(WIDTH * zoom, HEIGHT * zoom));
+    ResizeHint {
+        preserve_aspect_ratio: true,
+        aspect_ratio_width: WIDTH as u32,
+        aspect_ratio_height: HEIGHT as u32,
+        ..ResizeHint::RESIZABLE
+    }
+    .with_min_max_logical_size(size(ZOOM.0), size(ZOOM.1))
 }
 
 impl NiceEguiApp for Gui {
@@ -161,7 +179,7 @@ fn draw(ui: &mut Ui, params: &SynthParams, context: &GuiContext, state: &mut Sta
         area(ui, window.shrink2(vec2(16.0, 12.0)), |ui| {
             tables::show(ui, cx);
         });
-        return resize_corner(ui);
+        return resize_corner(ui, &mut cx.state.resize);
     }
     if cx.state.armed.is_some() && ui.input(|i| i.key_pressed(Key::Escape)) {
         cx.state.armed = None;
@@ -178,7 +196,7 @@ fn draw(ui: &mut Ui, params: &SynthParams, context: &GuiContext, state: &mut Sta
     area(ui, bottom.shrink2(vec2(16.0, 12.0)), |ui| {
         footer::show(ui, cx);
     });
-    resize_corner(ui);
+    resize_corner(ui, &mut cx.state.resize);
 }
 
 fn area(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui)) {
@@ -222,7 +240,7 @@ fn header(ui: &mut Ui, cx: &mut Cx, context: &GuiContext) {
                 vec2(width, HEADER),
                 Layout::left_to_right(Align::Center),
                 |ui| {
-                    ui.add_space((width - 360.0).max(0.0));
+                    ui.add_space((width - 336.0).max(0.0));
                     ui.spacing_mut().slider_width = 150.0;
                     control(ui, cx.setter, "Gain", &cx.params.gain);
                     choice(ui, *settings);
@@ -232,18 +250,33 @@ fn header(ui: &mut Ui, cx: &mut Cx, context: &GuiContext) {
     });
 }
 
+/// Suivi du redimensionnement : zoom de l'image précédente et instant de la dernière demande.
+#[derive(Default)]
+struct Resize {
+    zoom: Option<f32>,
+    asked: Option<f64>,
+}
+
 /// Coin de redimensionnement. La fenêtre garde ses proportions : tout son contenu grandit avec elle.
-fn resize_corner(ui: &mut Ui) {
+fn resize_corner(ui: &mut Ui, last: &mut Resize) {
     let corner = pos2(WIDTH, HEIGHT);
     let rect = Rect::from_min_max(corner - vec2(14.0, 14.0), corner);
     let id = ui.scope_id().with("taille");
     let response = ui.interact(rect, id, Sense::click_and_drag());
     let zoom = ui.ctx().zoom_factor();
+    let now = ui.input(|i| i.time);
     let mut wanted = zoom;
-    if response.dragged()
-        && let Some(at) = response.interact_pointer_pos()
+    // egui ne convertit pas la position de la souris au nouveau zoom : elle date de l'image précédente.
+    let moved = ui.input(|i| {
+        i.events.iter().rev().find_map(|event| match event {
+            Event::PointerMoved(at) => Some(*at),
+            _ => None,
+        })
+    });
+    if (response.dragged() || response.drag_stopped())
+        && let Some(at) = moved
     {
-        wanted = zoom * (at.x / WIDTH).max(at.y / HEIGHT);
+        wanted = last.zoom.unwrap_or(zoom) * (at.x / WIDTH).max(at.y / HEIGHT);
     }
     if response.has_focus() {
         let arrows = EventFilter {
@@ -256,10 +289,25 @@ fn resize_corner(ui: &mut Ui) {
         let up = presses(Key::ArrowUp) + presses(Key::ArrowRight);
         wanted += 0.05 * (up - presses(Key::ArrowDown) - presses(Key::ArrowLeft));
     }
+    if wanted != zoom {
+        last.asked = Some(now);
+    } else if !response.dragged() && last.asked.is_none_or(|t| now - t >= RESIZE_DELAY) {
+        // L'hôte a choisi une autre taille, ou refusé celle demandée : le contenu suit la fenêtre.
+        let window = ui.ctx().content_rect();
+        wanted = zoom * (window.width() / WIDTH).min(window.height() / HEIGHT);
+    } else {
+        ui.ctx()
+            .request_repaint_after(Duration::from_secs_f64(RESIZE_DELAY));
+    }
     let wanted = wanted.clamp(ZOOM.0, ZOOM.1);
-    if (wanted - zoom).abs() > 0.005 {
-        // egui-baseview demande à l'hôte la nouvelle taille de la fenêtre.
+    if (wanted - zoom).abs() > 0.001 {
+        // Appliqué à l'image suivante.
         ui.ctx().set_zoom_factor(wanted);
+    }
+    if last.zoom.replace(zoom).is_some_and(|z| z != zoom) {
+        // Sans cette taille, egui-baseview agrandit la fenêtre actuelle au lieu de viser 1280 × 820.
+        let size = ViewportCommand::InnerSize(vec2(WIDTH, HEIGHT));
+        ui.ctx().send_viewport_cmd(size);
     }
     let theme = theme::current();
     let painter = ui.painter();
@@ -365,6 +413,73 @@ mod tests {
         }
         let state = choose(4 + VIEWS.len() + 2 + 2);
         assert!(state.voix.page == voix::Page::SubNoise);
+    }
+
+    #[test]
+    fn le_contenu_suit_la_taille_choisie_par_l_hote() {
+        let ctx = egui::Context::default();
+        let mut last = Resize::default();
+        let frame = |time: f64, size: egui::Vec2, last: &mut Resize| {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size / ctx.zoom_factor())),
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| resize_corner(ui, last));
+            output.textures_delta.clear();
+            ctx.zoom_factor()
+        };
+        let big = vec2(WIDTH, HEIGHT) * 1.5;
+        for i in 0..4 {
+            frame(f64::from(i), big, &mut last);
+        }
+        let zoom = frame(4.0, big, &mut last);
+        assert!((zoom - 1.5).abs() < 0.002, "{zoom}");
+        // Une taille vient d'être demandée : l'ancienne ne doit pas l'annuler.
+        last.asked = Some(5.0);
+        assert_eq!(frame(5.2, vec2(WIDTH, HEIGHT), &mut last), zoom);
+        frame(5.6, vec2(WIDTH, HEIGHT), &mut last);
+        let zoom = frame(5.7, vec2(WIDTH, HEIGHT), &mut last);
+        assert!((zoom - 1.0).abs() < 0.002, "{zoom}");
+    }
+
+    #[test]
+    fn le_coin_suit_la_souris_meme_si_l_hote_tarde() {
+        let ctx = egui::Context::default();
+        let mut last = Resize::default();
+        let mut time = 0.0;
+        let mut frame = |events: Vec<Event>| {
+            time += 0.02;
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, HEIGHT))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| resize_corner(ui, &mut last));
+            output.textures_delta.clear();
+            ctx.zoom_factor()
+        };
+        let corner = pos2(WIDTH - 5.0, HEIGHT - 5.0);
+        let press = Event::PointerButton {
+            pos: corner,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::default(),
+        };
+        frame(vec![]);
+        frame(vec![Event::PointerMoved(corner)]);
+        frame(vec![press]);
+        // Positions en pixels, converties au zoom de l'image précédente comme le fait egui-baseview.
+        let mut zoom = 1.0;
+        for x in [1300.0, 1340.0, 1408.0] {
+            let at = pos2(x / zoom, x * HEIGHT / WIDTH / zoom);
+            zoom = frame(vec![Event::PointerMoved(at)]);
+        }
+        for _ in 0..5 {
+            zoom = frame(vec![]);
+        }
+        assert!((zoom - 1.1).abs() < 0.002, "{zoom}");
     }
 
     #[test]

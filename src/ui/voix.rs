@@ -6,7 +6,7 @@ use egui::{Button, ComboBox, Ui};
 use nice_plug::prelude::*;
 
 use super::Cx;
-use super::controls::{control, file_menu, menu_item, panel, set};
+use super::controls::{control, file_menu, menu_item, panel, set, tab};
 use super::knob::Knob;
 use crate::banks::BANKS;
 use crate::dsp::{FILTERS, Wavetable};
@@ -69,7 +69,9 @@ fn pages(ui: &mut Ui, cx: &mut Cx) {
     ui.spacing_mut().slider_width = 140.0;
     ui.horizontal(|ui| {
         for (page, name) in PAGES {
-            ui.selectable_value(&mut cx.state.voix.page, page, name);
+            if tab(ui, cx.state.voix.page == page, name).clicked() {
+                cx.state.voix.page = page;
+            }
         }
     });
     ui.separator();
