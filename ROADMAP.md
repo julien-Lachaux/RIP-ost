@@ -32,10 +32,12 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 
 ## Jalon 3 : modulation
 
-- [ ] Trois enveloppes, quatre LFO dessinables et synchronisables au tempo
-- [ ] Matrice de modulation, puis glisser-déposer d'une source sur un réglage comme dans Vital
-- [ ] Vélocité, aftertouch, molette et quatre macros comme sources
-- [ ] Modulation par note en CLAP
+- [x] Moteur : trois enveloppes, quatre LFO dessinables et synchronisables au tempo
+- [x] Moteur : matrice de 16 connexions vers la position, le niveau et la hauteur des oscillateurs, la coupure et la résonance du filtre
+- [x] Vélocité, aftertouch, molette et quatre macros comme sources
+- [x] Modulation par note en CLAP : position, niveau, accord et macros
+- [ ] Essai de la modulation par note dans un hôte CLAP qui la gère
+- [ ] Interface : dessin des LFO, matrice, glisser-déposer d'une source sur un réglage comme dans Vital
 
 ## Jalon 4 : wavetables et presets
 
