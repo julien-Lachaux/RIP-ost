@@ -4,6 +4,7 @@ use std::f32::consts::TAU;
 
 use crate::envelope::{Adsr, Envelope, Rates};
 use crate::filter::{Filter, FilterType};
+use crate::modulation::{Modulator, VoiceMod};
 
 pub const MAX_VOICES: usize = 16;
 pub const MAX_UNISON: usize = 8;
@@ -16,6 +17,8 @@ const FRAMES: usize = 4;
 const FADE_SECONDS: f32 = 0.005;
 /// Notes gardées en mémoire en mode mono.
 const MAX_HELD: usize = 32;
+/// Toutes les notes gardées et toutes les voix peuvent finir ensemble.
+const MAX_ENDED: usize = MAX_HELD + 2 * MAX_VOICES;
 /// Écart de phase entre les voix d'un unisson : le nombre d'or les répartit sans qu'elles s'alignent.
 const UNISON_PHASE: f32 = 0.618_034;
 
@@ -140,11 +143,11 @@ pub struct OscMix {
     pub width: f32,
 }
 
-#[derive(Clone, Copy)]
-struct Note {
-    key: u8,
-    channel: u8,
-    host_id: Option<i32>,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Note {
+    pub key: u8,
+    pub channel: u8,
+    pub host_id: Option<i32>,
 }
 
 impl Note {
@@ -174,6 +177,7 @@ struct Voice {
     amp: Envelope,
     filter_env: Envelope,
     filter: Filter,
+    modulation: VoiceMod,
     /// Touche relâchée, note tenue par la pédale.
     sustained: bool,
     /// Voix volée ou coupée : elle finit son fondu et ne répond plus aux notes.
@@ -195,6 +199,12 @@ impl Voice {
         }
     }
 
+    fn release(&mut self) {
+        self.amp.release();
+        self.filter_env.release();
+        self.modulation.release();
+    }
+
     fn advance_glide(&mut self) {
         let target = f64::from(self.note.key);
         self.pitch += self.slide;
@@ -210,7 +220,7 @@ impl Voice {
         let pitch = self.pitch as f32;
         let inc = |semis: f32| 440.0 * ((pitch - 69.0 + semis) / 12.0).exp2() / sample_rate;
         self.sub_inc = inc(p.bend - 12.0);
-        self.inc = [inc(p.osc[0].semis), inc(p.osc[1].semis)];
+        self.inc = [0, 1].map(|o| inc(p.osc[o].semis + self.modulation.semis(o)));
         for (o, unison) in unison.iter().enumerate() {
             // La voix la plus aiguë de l'unisson fixe la limite de bande.
             self.mip[o] = Wavetable::mip_level(self.inc[o] * unison.ratio[unison.voices - 1]);
@@ -245,9 +255,10 @@ impl Unison {
         }
     }
 
-    /// Gains gauche et droite de chaque voix, à puissance constante. Au centre et sans unisson, le gain est `m.level`.
+    /// Gains gauche et droite de chaque voix, à puissance constante. Au centre et sans unisson, le gain est 1 :
+    /// le niveau dépend de la voix.
     fn gains(&self, m: &OscMix) -> [[f32; 2]; MAX_UNISON] {
-        let level = m.level / (self.voices as f32).sqrt();
+        let level = 1.0 / (self.voices as f32).sqrt();
         let mut gains = [[0.0; 2]; MAX_UNISON];
         for (u, g) in gains[..self.voices].iter_mut().enumerate() {
             let pan = (m.pan + m.width * Self::spread(u, self.voices)).clamp(-1.0, 1.0);
@@ -274,6 +285,9 @@ pub struct Engine {
     /// Hauteur finale de la dernière note, départ du prochain glissando quand plus rien ne sonne.
     last_pitch: Option<f64>,
     noise: u32,
+    /// Notes terminées, à signaler à l'hôte. Vidée après chaque événement et chaque échantillon.
+    ended: Vec<Note>,
+    pub modulation: Modulator,
 }
 
 impl Engine {
@@ -311,6 +325,8 @@ impl Engine {
             pedal: [false; 16],
             last_pitch: None,
             noise: 0x9E37_79B9,
+            ended: Vec::with_capacity(MAX_ENDED),
+            modulation: Modulator::default(),
         };
         engine.prepare(&engine.patch.clone());
         engine
@@ -318,6 +334,7 @@ impl Engine {
 
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         self.sample_rate = sample_rate;
+        self.modulation.set_sample_rate(sample_rate);
     }
 
     /// Remplace la table d'un oscillateur et rend l'ancienne, à libérer hors du thread audio.
@@ -331,6 +348,35 @@ impl Engine {
         self.held.clear();
         self.pedal = [false; 16];
         self.last_pitch = None;
+        self.ended.clear();
+    }
+
+    /// Une note terminée depuis le dernier appel, `None` quand toutes ont été lues.
+    pub fn take_ended(&mut self) -> Option<Note> {
+        self.ended.pop()
+    }
+
+    fn end(&mut self, note: Note) {
+        // Jamais d'allocation sur le thread audio.
+        if self.ended.len() < self.ended.capacity() {
+            self.ended.push(note);
+        }
+    }
+
+    /// Oublie les touches choisies du mode mono. Celles qui ne sonnent plus sont terminées ; pour les autres, la fin de
+    /// leur voix le signalera.
+    fn forget_held(&mut self, forget: impl Fn(&Note) -> bool) {
+        let mut i = 0;
+        while let Some(&note) = self.held.get(i) {
+            if !forget(&note) {
+                i += 1;
+                continue;
+            }
+            self.held.remove(i);
+            if !self.voices.iter().flatten().any(|v| v.note == note) {
+                self.end(note);
+            }
+        }
     }
 
     /// Voix qui produisent du son, fondus compris.
@@ -354,16 +400,28 @@ impl Engine {
             host_id,
         };
         if self.patch.mono {
-            self.held.retain(|n| (n.key, n.channel) != (key, channel));
+            self.forget_held(|n| (n.key, n.channel) == (key, channel));
             let legato = !self.held.is_empty();
             if self.held.len() == MAX_HELD {
-                self.held.remove(0);
+                let oldest = self.held[0];
+                self.forget_held(|n| *n == oldest);
             }
             self.held.push(note);
             // Jeu lié : la voix change de hauteur sans relancer ses enveloppes.
             let glide = self.glide_samples();
-            if legato && let Some(v) = self.playing().find(|v| !v.amp.is_released()) {
-                v.go_to(note, glide);
+            let voice = self
+                .playing()
+                .find(|v| legato && !v.amp.is_released())
+                .map(|v| {
+                    let old = v.note;
+                    v.go_to(note, glide);
+                    v.modulation.clear_host_offsets();
+                    old
+                });
+            if let Some(old) = voice {
+                if !self.held.contains(&old) {
+                    self.end(old);
+                }
                 return;
             }
         }
@@ -410,6 +468,7 @@ impl Engine {
             amp: Envelope::new(),
             filter_env: Envelope::new(),
             filter: Filter::default(),
+            modulation: VoiceMod::new(),
             sustained: false,
             dying: false,
             fade: 1.0,
@@ -426,37 +485,42 @@ impl Engine {
             };
             left(a).total_cmp(&left(b))
         });
-        if let Some(slot) = slot {
-            *slot = Some(voice);
+        if let Some(old) = slot.and_then(|slot| slot.replace(voice)) {
+            self.end(old.note);
         }
     }
 
     /// `None` vaut pour toutes les notes ou tous les canaux.
     pub fn note_off(&mut self, key: Option<u8>, channel: Option<u8>, host_id: Option<i32>) {
-        self.held.retain(|n| !n.matches(key, channel, host_id));
+        self.forget_held(|n| n.matches(key, channel, host_id));
         // En mono, la touche encore enfoncée la plus récente reprend.
         let back = self.held.last().copied();
         let glide = self.glide_samples();
         let pedal = self.pedal;
+        let mut replaced = None;
         for v in self.playing() {
             if !v.note.matches(key, channel, host_id) {
                 continue;
             }
             if let Some(note) = back {
+                // Une seule voix joue en mono.
+                replaced = Some(v.note);
                 v.go_to(note, glide);
+                v.modulation.clear_host_offsets();
             } else if pedal.get(usize::from(v.note.channel)) == Some(&true) {
                 v.sustained = true;
             } else {
-                v.amp.release();
-                v.filter_env.release();
+                v.release();
             }
+        }
+        if let Some(note) = replaced {
+            self.end(note);
         }
     }
 
     /// Relâche tout, pédale comprise.
     pub fn all_notes_off(&mut self) {
         self.pedal = [false; 16];
-        self.held.clear();
         self.note_off(None, None, None);
     }
 
@@ -469,8 +533,7 @@ impl Engine {
             for v in self.playing() {
                 if v.sustained && v.note.channel == channel {
                     v.sustained = false;
-                    v.amp.release();
-                    v.filter_env.release();
+                    v.release();
                 }
             }
         }
@@ -478,10 +541,34 @@ impl Engine {
 
     /// Coupe avec un fondu très court.
     pub fn choke(&mut self, key: Option<u8>, channel: Option<u8>, host_id: Option<i32>) {
-        self.held.retain(|n| !n.matches(key, channel, host_id));
+        self.forget_held(|n| n.matches(key, channel, host_id));
         for v in self.playing() {
             if v.note.matches(key, channel, host_id) {
                 v.dying = true;
+            }
+        }
+    }
+
+    /// Aftertouch polyphonique, de 0 à 1.
+    pub fn pressure(
+        &mut self,
+        key: Option<u8>,
+        channel: Option<u8>,
+        host_id: Option<i32>,
+        pressure: f32,
+    ) {
+        for v in self.playing() {
+            if v.note.matches(key, channel, host_id) {
+                v.modulation.pressure = pressure;
+            }
+        }
+    }
+
+    /// Modulation d'un réglage par l'hôte pour une seule note, voir `HostTarget`.
+    pub fn host_modulation(&mut self, host_id: i32, target: u32, offset: f32) {
+        for v in self.playing() {
+            if v.note.host_id == Some(host_id) {
+                v.modulation.set_host_offset(target, offset);
             }
         }
     }
@@ -506,21 +593,32 @@ impl Engine {
         let gains = [0, 1].map(|o| self.unison[o].gains(&mix.osc[o]));
         let fade_step = 1.0 / (FADE_SECONDS * self.sample_rate);
         let mut out = [0.0; 2];
+        let update = self.modulation.tick();
         for slot in &mut self.voices {
             let Some(v) = slot else { continue };
+            let update = update || !v.modulation.started();
+            if update {
+                self.modulation
+                    .update(&mut v.modulation, v.amp.level, v.velocity);
+            }
+            v.modulation.advance();
             if v.slide != 0.0 {
                 v.advance_glide();
+            }
+            if update || v.slide != 0.0 {
                 v.tune(&self.patch, &self.unison, self.sample_rate);
             }
 
             let mut x = [0.0; 2];
             for (o, m) in mix.osc.iter().enumerate() {
                 let unison = &self.unison[o];
+                let level = (m.level + v.modulation.level(o)).clamp(0.0, 1.0);
+                let position = m.position + v.modulation.position(o);
                 for u in 0..unison.voices {
                     let inc = v.inc[o] * unison.ratio[u];
                     // Au-dessus de Nyquist même la fondamentale se replierait.
                     if inc < 0.5 {
-                        let s = self.tables[o].sample(m.position, v.mip[o], v.phase[o][u]);
+                        let s = level * self.tables[o].sample(position, v.mip[o], v.phase[o][u]);
                         x[0] += s * gains[o][u][0];
                         x[1] += s * gains[o][u][1];
                         v.phase[o][u] = (v.phase[o][u] + inc).fract();
@@ -542,11 +640,12 @@ impl Engine {
             let mut alive = v.amp.advance(&self.amp_rates);
             // Seule l'enveloppe d'amplitude termine une voix.
             v.filter_env.advance(&self.filter_rates);
-            let cutoff = mix.cutoff * (mix.filter_amount * v.filter_env.level / 12.0).exp2();
+            let cutoff = mix.cutoff
+                * ((mix.filter_amount * v.filter_env.level + v.modulation.cutoff()) / 12.0).exp2();
             let x = v.filter.process(
                 self.patch.filter,
                 cutoff / self.sample_rate,
-                mix.resonance,
+                mix.resonance + v.modulation.resonance(),
                 x.map(|x| x + center),
             );
             if v.dying {
@@ -560,6 +659,10 @@ impl Engine {
                 if v.age + 1 == self.next_age {
                     self.last_pitch = Some(v.pitch);
                 }
+                // Au plus une note par voix et par échantillon, dans la capacité réservée.
+                if self.ended.len() < self.ended.capacity() {
+                    self.ended.push(v.note);
+                }
                 *slot = None;
             }
         }
@@ -570,6 +673,8 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modulation::params::ModParams;
+    use crate::modulation::{Dest, HostTarget, Route, Source};
 
     const SR: f32 = 48_000.0;
     const OSC: OscMix = OscMix {
@@ -1107,5 +1212,109 @@ mod tests {
                 rms(&x)
             );
         }
+    }
+
+    #[test]
+    fn la_hauteur_se_module_note_par_note() {
+        let mut e = engine();
+        e.note_on(69, 0, Some(1), 1.0);
+        e.note_on(57, 0, Some(2), 1.0);
+        // Un quart de la plage de 48 demi-tons : une octave, pour la première note seulement.
+        e.host_modulation(1, HostTarget::Semis(0).id(), 0.25);
+        e.modulation.prepare(&ModParams::default().patch());
+        let x = render(&mut e, &patch(), &SINE, SR as usize);
+        assert!(magnitude(&x, 880.0) > 0.98);
+        assert!(magnitude(&x, 220.0) > 0.98);
+        assert!(magnitude(&x, 440.0) < 0.01);
+    }
+
+    #[test]
+    fn la_matrice_module_le_niveau_la_coupure_et_la_resonance() {
+        // Amplitude à 440 Hz d'une note de vélocité 1, coupure à 440 Hz.
+        let level = |dest, amount| {
+            let mut e = engine();
+            e.note_on(69, 0, None, 1.0);
+            let mut routes = ModParams::default().patch();
+            routes.routes[0] = Route {
+                source: Source::Velocity,
+                dest,
+                amount,
+            };
+            e.modulation.prepare(&routes);
+            let mut p = patch();
+            p.filter = FilterType::Low;
+            let mix = Mix {
+                cutoff: 440.0,
+                ..SINE
+            };
+            magnitude(&render(&mut e, &p, &mix, SR as usize), 440.0)
+        };
+        let close = |x: f32, want: f32| assert!((x / want - 1.0).abs() < 0.05, "{x} {want}");
+        close(level(Dest::Osc1Level, 0.0), 0.707);
+        close(level(Dest::Osc1Level, -0.5), 0.354);
+        // Un quart de 96 demi-tons : la coupure descend de deux octaves, soit 24 dB de moins.
+        close(level(Dest::FilterCutoff, -0.25), 0.0625);
+        close(level(Dest::FilterResonance, 1.0), 16.0);
+    }
+
+    fn ended(e: &mut Engine) -> Vec<i32> {
+        let mut ids: Vec<i32> = std::iter::from_fn(|| e.take_ended())
+            .filter_map(|n| n.host_id)
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    #[test]
+    fn chaque_note_finie_est_signalee_une_fois() {
+        let mut e = engine();
+        for id in 0..=MAX_VOICES as i32 {
+            e.note_on(60, 0, Some(id), 1.0);
+        }
+        assert!(ended(&mut e).is_empty(), "le fondu dure encore");
+        render(&mut e, &patch(), &SINE, 4800);
+        assert_eq!(ended(&mut e), [0], "voix volée");
+        e.choke(None, None, Some(1));
+        e.note_off(None, None, Some(2));
+        render(&mut e, &patch(), &SINE, SR as usize);
+        assert_eq!(ended(&mut e), [1, 2], "voix coupée et voix éteinte");
+        // Toutes les places sont prises par des fondus : le plus avancé cède la sienne.
+        let mut ids = Vec::new();
+        for id in 100..200 {
+            e.note_on(60, 0, Some(id), 1.0);
+            ids.extend(ended(&mut e));
+        }
+        e.choke(None, None, None);
+        render(&mut e, &patch(), &SINE, SR as usize);
+        ids.extend(ended(&mut e));
+        ids.sort();
+        assert_eq!(ids, (3..=16).chain(100..200).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn en_mono_chaque_note_finie_est_signalee_une_fois() {
+        let mut e = engine();
+        let mut p = patch();
+        p.mono = true;
+        e.prepare(&p);
+        for (key, id) in [(60, 1), (64, 2), (67, 3)] {
+            e.note_on(key, 0, Some(id), 1.0);
+        }
+        assert!(ended(&mut e).is_empty(), "les touches restent enfoncées");
+        e.note_off(Some(64), None, Some(2));
+        assert_eq!(ended(&mut e), [2], "touche relâchée sans sonner");
+        e.note_off(Some(67), None, Some(3));
+        assert_eq!(ended(&mut e), [3], "la note 1 reprend la voix");
+        e.note_off(Some(60), None, Some(1));
+        assert!(ended(&mut e).is_empty(), "le relâchement dure encore");
+        render(&mut e, &p, &SINE, SR as usize);
+        assert_eq!(ended(&mut e), [1]);
+        // Plus de touches que la mémoire n'en garde.
+        for id in 0..50 {
+            e.note_on(30 + id as u8, 0, Some(id), 1.0);
+        }
+        e.all_notes_off();
+        render(&mut e, &p, &SINE, SR as usize);
+        assert_eq!(ended(&mut e), (0..50).collect::<Vec<_>>());
     }
 }

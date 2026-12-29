@@ -2,7 +2,7 @@
 
 Synthétiseur wavetable polyphonique pour Linux, en VST3 et CLAP. Il vise [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
-État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), l'import de wavetables WAV, unisson jusqu'à 8 voix, sub et bruit, un filtre par voix (passe-bas, passe-bande, passe-haut) avec sa propre enveloppe, une enveloppe de volume, le pitch bend, la pédale de maintien, un mode mono, le glissando, six effets (distorsion, chorus, delay, réverbération, égaliseur, compresseur) et une fenêtre de réglages simple. Les effets sont coupés par défaut et ne sont pas encore dans la fenêtre : ils se règlent depuis l'hôte, dans Lemon Studio par le menu « Browse parameters » du canal. La suite est dans [ROADMAP.md](ROADMAP.md).
+État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), l'import de wavetables WAV, unisson jusqu'à 8 voix, sub et bruit, un filtre par voix (passe-bas, passe-bande, passe-haut) avec sa propre enveloppe, une enveloppe de volume, le pitch bend, la pédale de maintien, un mode mono, le glissando, une matrice de modulation, six effets (distorsion, chorus, delay, réverbération, égaliseur, compresseur) et une fenêtre de réglages simple. Les effets sont coupés par défaut et ne sont pas encore dans la fenêtre : ils se règlent depuis l'hôte, dans Lemon Studio par le menu « Browse parameters » du canal. La suite est dans [ROADMAP.md](ROADMAP.md).
 
 ## Compiler et installer
 
@@ -53,6 +53,14 @@ Limites connues :
 - Les lecteurs d'écran ne voient pas les réglages : egui-baseview ne transmet pas encore les noms à AccessKit.
 - Si l'hôte est lancé avec `EGL_PLATFORM=wayland`, l'ouverture de la fenêtre le fait planter ([baseview 386](https://github.com/RustAudio/baseview/issues/386)). Lance-le avec `env -u EGL_PLATFORM`.
 
+## Modulation
+
+Seize connexions relient chacune une source à un réglage, avec une quantité de -100 à 100 %. Elles n'ont pas encore d'écran : elles se règlent dans la liste des paramètres de l'hôte (« Mod 1 Source », « Mod 1 Destination », « Mod 1 Quantité »).
+
+- Sources : enveloppes 1 à 3 (la première est celle de l'amplitude), LFO 1 à 4, vélocité, aftertouch, molette, macros 1 à 4.
+- Destinations : position, niveau et hauteur de chaque oscillateur, coupure et résonance du filtre. À 100 %, la hauteur bouge de 24 demi-tons et la coupure de 96.
+- Un LFO repart à chaque note, ou suit la position du morceau si « Relance par note » est désactivé. La forme « Dessin » reste un triangle tant que l'interface ne permet pas de la dessiner.
+
 ## Tester
 
 ```sh
@@ -74,6 +82,7 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/envelope.rs` | Enveloppe ADSR |
 | `src/filter.rs` | Filtre d'état variable stéréo |
 | `src/wav.rs` | Lecture, contrôle et écriture des fichiers WAV, sans dépendance |
+| `src/modulation/` | Sources, LFO, matrice et leurs paramètres |
 | `src/wavetables.rs` | Dossier de l'utilisateur, préparation des tables, passage au thread audio |
 | `src/wave_edit.rs` | Modèle de l'éditeur de wavetables, sans interface |
 | `src/wave_view.rs` | Dessin de l'onde et écran d'édition (egui) |
