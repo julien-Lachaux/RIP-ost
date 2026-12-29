@@ -7,7 +7,7 @@ use egui::{
 use nice_plug::prelude::*;
 
 use super::Cx;
-use super::controls::{menu_item, set, slider};
+use super::controls::{menu_item, panel_at, set, slider};
 use super::knob::Knob;
 use crate::modulation::lfo::{Drawings, GRID, Shape, Sync};
 use crate::modulation::params::EnvParams;
@@ -60,8 +60,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
 }
 
 fn panel(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui)) {
-    ui.painter().rect_filled(rect, 8.0, theme::current().pan);
-    inside(ui, rect.shrink(12.0), |ui| {
+    panel_at(ui, rect, |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         add(ui);
     });

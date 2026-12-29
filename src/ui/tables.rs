@@ -3,12 +3,13 @@
 use std::collections::HashMap;
 
 use egui::{
-    Align, Button, Color32, CornerRadius, EventFilter, FontId, Frame, Key, Layout, Margin, Painter,
-    Rect, RichText, Role, ScrollArea, Sense, Slider, Stroke, StrokeKind, TextEdit, Ui, UiBuilder,
+    Align, Button, Color32, CornerRadius, EventFilter, FontId, Key, Layout, Painter, Rect,
+    RichText, Role, ScrollArea, Sense, Slider, Stroke, StrokeKind, TextEdit, Ui, UiBuilder,
     WidgetInfo, pos2, vec2,
 };
 
 use super::Cx;
+use super::controls::{focus_ring, panel_at, tab};
 use crate::banks::{self, BANKS};
 use crate::dsp::{TABLE_LEN, Wavetable};
 use crate::theme;
@@ -113,17 +114,10 @@ fn view(ui: &mut Ui, slots: &[&WavetableSlot], state: &mut State) -> bool {
 }
 
 fn panel(ui: &mut Ui, rect: Rect, content: impl FnOnce(&mut Ui)) {
-    ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
-        Frame::new()
-            .fill(theme::current().pan)
-            .corner_radius(8)
-            .inner_margin(Margin::same(12))
-            .show(ui, |ui| {
-                ui.set_min_size(ui.available_size());
-                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                ui.spacing_mut().interact_size.y = ROW;
-                content(ui);
-            });
+    panel_at(ui, rect, |ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        ui.spacing_mut().interact_size.y = ROW;
+        content(ui);
     });
 }
 
@@ -175,7 +169,7 @@ impl State {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 for o in (0..slots.len()).rev() {
                     let name = format!("Osc {}", o + 1);
-                    if ui.selectable_label(o == self.osc, name).clicked() {
+                    if tab(ui, o == self.osc, &name).clicked() {
                         self.edit(o);
                     }
                 }
@@ -187,7 +181,7 @@ impl State {
         let slot = slots[self.osc];
         let editor = self.editors[self.osc].as_ref();
         let open = editor.filter(|e| e.edit.is_saved()).map(|e| &e.source);
-        let tab = self.tab.unwrap_or_else(|| match editor {
+        let shown = self.tab.unwrap_or_else(|| match editor {
             Some(e) if !e.edit.is_own() => e.source.as_deref().map_or(BUILT_IN, bank_of),
             _ => MINE,
         });
@@ -196,14 +190,14 @@ impl State {
             let names = BANKS.iter().map(|bank| bank.name);
             let names = ["RIP-ost"].into_iter().chain(names).chain(["Les tiennes"]);
             for (i, name) in names.enumerate() {
-                if ui.selectable_label(i == tab, name).clicked() {
+                if tab(ui, i == shown, name).clicked() {
                     self.tab = Some(i);
                     // Des fichiers ont pu être ajoutés au dossier depuis.
                     self.files = None;
                 }
             }
         });
-        let about = match tab {
+        let about = match shown {
             BUILT_IN => "Table intégrée au synthé.".into(),
             MINE => wavetables::user_dir::<Wavetable>().map_or_else(
                 || "Dossier personnel introuvable.".into(),
@@ -215,7 +209,7 @@ impl State {
 
         let mut rows: Vec<(Choice, String, bool)> = Vec::new();
         let mut current = None;
-        match tab {
+        match shown {
             BUILT_IN => rows.push((Choice::Table(None), "Intégrée".into(), open == Some(&None))),
             MINE => {
                 current = editor.map(|e| &e.edit).filter(|edit| !edit.is_saved());
@@ -257,7 +251,7 @@ impl State {
             }
             // L'identifiant change avec l'onglet, pour que chaque banque garde sa place de défilement.
             ScrollArea::vertical()
-                .id_salt(tab)
+                .id_salt(shown)
                 .auto_shrink(false)
                 .show_rows(ui, ROW_HEIGHT, rows.len(), |ui, visible| {
                     for (choice, name, selected) in rows.drain(visible) {
@@ -288,7 +282,7 @@ impl State {
         });
         let now = ui.input(|i| i.time);
         if let Some(choice) = chosen {
-            self.tab = Some(tab);
+            self.tab = Some(shown);
             self.choose(choice, slot, now);
             self.open(slots);
         }
@@ -500,6 +494,7 @@ impl Editor {
                 .align(egui::Align2::LEFT_CENTER)
                 .min_size(vec2(250.0, ROW));
             let field = ui.add(field);
+            focus_ring(ui, &field);
             field.widget_info(|| {
                 WidgetInfo::labeled(Role::TextInput, self.edit.is_own(), "Nom de la table")
             });

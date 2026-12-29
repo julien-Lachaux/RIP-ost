@@ -19,7 +19,7 @@ pub struct ModParams {
     #[nested(array, group = "LFO")]
     pub lfos: [LfoParams; LFOS],
     #[nested(array, group = "Macros")]
-    macros: [MacroParams; MACROS],
+    pub macros: [MacroParams; MACROS],
     #[nested(array, group = "Matrice")]
     pub routes: [RouteParams; ROUTES],
     #[persist = "lfo_drawings"]
@@ -51,9 +51,9 @@ pub struct LfoParams {
 }
 
 #[derive(Params)]
-struct MacroParams {
+pub struct MacroParams {
     #[id = "macro"]
-    value: FloatParam,
+    pub value: FloatParam,
 }
 
 #[derive(Params)]

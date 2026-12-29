@@ -1,7 +1,11 @@
 //! Contrôles communs aux vues : curseur, menus et envoi des réglages à l'hôte.
 
-use egui::{Response, Slider, SliderClamping, Ui};
+use egui::{
+    Button, Rect, Response, Slider, SliderClamping, Stroke, StrokeKind, Ui, UiBuilder, vec2,
+};
 use nice_plug::prelude::*;
+
+use crate::theme;
 
 /// Change un réglage en un seul geste pour l'hôte.
 pub fn set<P: Param>(setter: &ParamSetter, param: &P, value: P::Plain) {
@@ -10,22 +14,93 @@ pub fn set<P: Param>(setter: &ParamSetter, param: &P, value: P::Plain) {
     setter.end_set_parameter(param);
 }
 
+const PANEL_RADIUS: f32 = 8.0;
+const PANEL_MARGIN: f32 = 12.0;
+
+/// Panneau d'une vue, sur toute la largeur disponible et haut comme son contenu.
+pub fn panel<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    egui::Frame::new()
+        .fill(theme::current().pan)
+        .corner_radius(PANEL_RADIUS)
+        .inner_margin(PANEL_MARGIN)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
+}
+
+/// Panneau d'une vue, à une place donnée. Le curseur de `ui` ne bouge pas.
+pub fn panel_at<R>(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.painter()
+        .rect_filled(rect, PANEL_RADIUS, theme::current().pan);
+    let builder = UiBuilder::new().max_rect(rect.shrink(PANEL_MARGIN));
+    add(&mut ui.new_child(builder))
+}
+
+/// Onglet ou choix d'un groupe, haut de 32.
+pub fn tab(ui: &mut Ui, selected: bool, text: &str) -> Response {
+    let fill = if selected {
+        ui.visuals().selection.bg_fill
+    } else {
+        theme::current().ctl
+    };
+    let button = Button::selectable(selected, text)
+        .fill(fill)
+        .min_size(vec2(0.0, 32.0));
+    let response = ui.add(button);
+    focus_ring(ui, &response);
+    response
+}
+
+/// Contour du focus, autour de l'élément : celui d'egui se confond avec le fond clair d'un élément choisi.
+pub fn focus_ring(ui: &Ui, response: &Response) {
+    if response.has_focus() {
+        let stroke = Stroke::new(2.0, theme::current().ink);
+        let rect = response.rect.expand(2.0);
+        ui.painter()
+            .rect_stroke(rect, 6.0, stroke, StrokeKind::Outside);
+    }
+}
+
 /// Ligne d'un menu déroulant, vraie quand elle est choisie. egui ne fait pas défiler la liste jusqu'au focus clavier.
 pub fn menu_item(ui: &mut Ui, selected: bool, text: &str) -> bool {
     let response = ui.selectable_label(selected, text);
+    focus_ring(ui, &response);
     if response.gained_focus() {
         response.scroll_to_me(None);
     }
     response.clicked()
 }
 
+/// Valeur affichée, à la française : virgule décimale et signe « − ».
+pub fn text<P: Param>(param: &P, normalized: f32) -> String {
+    let raw = param.normalized_value_to_string(normalized, true);
+    let raw = match raw.strip_prefix('-') {
+        Some(rest) => format!("−{}", rest.replace("inf", "∞")),
+        None => raw,
+    };
+    let mut chars = raw.chars().peekable();
+    let mut text = String::with_capacity(raw.len());
+    while let Some(c) = chars.next() {
+        let decimal = c == '.' && chars.peek().is_some_and(char::is_ascii_digit);
+        text.push(if decimal { ',' } else { c });
+    }
+    text
+}
+
 /// Texte saisi pour un réglage, en valeur normalisée. Inchangé, il garde la valeur exacte et non son arrondi.
-pub fn parse<P: Param>(param: &P, text: &str) -> Option<f32> {
+pub fn parse<P: Param>(param: &P, typed: &str) -> Option<f32> {
     let current = param.unmodulated_normalized_value();
-    if text == param.normalized_value_to_string(current, true) {
+    if typed == text(param, current) {
         return Some(current);
     }
-    param.string_to_normalized_value(&text.replace(',', "."))
+    let mut typed = typed.trim().replace(',', ".").replace('−', "-");
+    typed = typed.replace('∞', "inf");
+    if typed.ends_with(['k', 'K']) {
+        typed.push_str("Hz");
+    }
+    param.string_to_normalized_value(&typed)
 }
 
 /// Envoie une valeur normalisée. L'hôte enregistre l'automation entre `begin` et `end` : un glissement entier forme un seul geste.
@@ -66,8 +141,8 @@ pub fn slider<P: Param>(
         .clamping(SliderClamping::Edits)
         .trailing_fill(true)
         .update_while_editing(false)
-        .custom_formatter(|v, _| param.normalized_value_to_string(v as f32, true))
-        .custom_parser(|text| parse(param, text).map(f64::from));
+        .custom_formatter(|v, _| text(param, v as f32))
+        .custom_parser(|typed| parse(param, typed).map(f64::from));
     if let Some(step) = step {
         slider = slider.step_by(step);
     }
@@ -181,6 +256,58 @@ mod tests {
         clavier(&p.mono);
         clavier(&p.glide);
         clavier(&p.gain);
+    }
+
+    #[test]
+    fn les_valeurs_s_affichent_et_se_saisissent_a_la_francaise() {
+        let p = SynthParams::default();
+        let cutoff = &p.filters[0].cutoff;
+        let hz = |hz| text(cutoff, cutoff.preview_normalized(hz));
+        assert_eq!(hz(420.0), "420 Hz");
+        assert_eq!(crate::params::hertz()(0.5), "0.50 Hz", "vitesse du chorus");
+        assert_eq!(hz(999.9), "1,00 kHz");
+        assert_eq!(hz(12_340.0), "12,34 kHz");
+        assert_eq!(text(&p.gain, p.gain.default_normalized_value()), "−12,0 dB");
+        assert_eq!(text(&p.gain, 0.0), "−∞ dB");
+        for (typed, hz) in [
+            ("1,5k", 1500.0),
+            ("1.5 kHz", 1500.0),
+            ("1,50 kHz", 1500.0),
+            ("440", 440.0),
+            ("99999", 20_000.0),
+        ] {
+            let got = cutoff.preview_plain(parse(cutoff, typed).unwrap());
+            assert!((got - hz).abs() < 1.0, "{typed} : {got}");
+        }
+        assert_eq!(parse(cutoff, "abc"), None);
+        for shown in ["−∞ dB", "−6,0 dB", "−6.0", "-6"] {
+            let got = p.gain.preview_plain(parse(&p.gain, shown).unwrap());
+            let want = if shown.contains('∞') {
+                0.0
+            } else {
+                util::db_to_gain(-6.0)
+            };
+            assert!((got - want).abs() < 1e-4, "{shown} : {got}");
+        }
+        let fine = &p.osc[0].fine;
+        assert_eq!(
+            parse(fine, "−12,5 ct"),
+            Some(fine.preview_normalized(-12.5))
+        );
+    }
+
+    #[test]
+    fn la_police_a_tous_les_symboles_de_la_fenetre() {
+        let ctx = egui::Context::default();
+        ctx.run_ui(RawInput::default(), |ui| {
+            let font = egui::FontId::proportional(14.0);
+            for symbol in "‹›∞−×…·".chars() {
+                let found = ui.ctx().fonts_mut(|f| f.has_glyph(&font, symbol));
+                assert!(found, "{symbol}");
+            }
+        })
+        .textures_delta
+        .clear();
     }
 
     #[test]
