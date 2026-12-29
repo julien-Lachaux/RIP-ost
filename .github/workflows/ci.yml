@@ -58,7 +58,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - name: Fuzzer le lecteur WAV
+      - name: Fuzzer les lecteurs de fichiers
         env:
           # Les sanitizers sont réservés à nightly ; ceci les ouvre sur la version stable.
           RUSTC_BOOTSTRAP: 1
@@ -66,5 +66,6 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/fuzz.tar.gz" https://github.com/rust-fuzz/cargo-fuzz/releases/download/0.13.2/cargo-fuzz-0.13.2-x86_64-unknown-linux-musl.tar.gz
           echo "b5b704018b63e0f151c17a057ac53b5111e1db545d1b9f72fee79f08a545931c  $RUNNER_TEMP/fuzz.tar.gz" | sha256sum -c
           tar xf "$RUNNER_TEMP/fuzz.tar.gz" -C ~/.cargo/bin cargo-fuzz
-          mkdir -p fuzz/corpus/wav
+          mkdir -p fuzz/corpus/wav fuzz/corpus/preset
           cargo fuzz run --target x86_64-unknown-linux-gnu wav fuzz/corpus/wav fuzz/seeds/wav -- -max_total_time=60 -max_len=16384
+          cargo fuzz run --target x86_64-unknown-linux-gnu preset fuzz/corpus/preset presets -- -max_total_time=60

@@ -1753,6 +1753,7 @@ dependencies = [
  "egui",
  "nice-plug",
  "nice-plug-egui",
+ "serde_json",
 ]
 
 [[package]]

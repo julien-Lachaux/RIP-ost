@@ -1,6 +1,7 @@
 //! RIP-ost : synthétiseur wavetable polyphonique à trois oscillateurs, un sub et deux bruits, en VST3 et CLAP.
 
 mod banks;
+mod browser;
 mod dsp;
 mod editor;
 mod effects;
@@ -10,6 +11,7 @@ mod filter;
 mod modulation;
 mod noise;
 mod params;
+mod presets;
 mod warp;
 mod wav;
 mod wave_edit;

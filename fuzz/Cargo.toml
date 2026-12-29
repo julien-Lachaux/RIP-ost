@@ -11,11 +11,21 @@ cargo-fuzz = true
 [workspace]
 
 [dependencies]
+crossbeam-utils = "0.8.23"
 libfuzzer-sys = "0.4"
+nice-plug = { version = "0.4.2", default-features = false }
+serde_json = "1"
 
 [[bin]]
 name = "wav"
 path = "fuzz_targets/wav.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "preset"
+path = "fuzz_targets/preset.rs"
 test = false
 doc = false
 bench = false
