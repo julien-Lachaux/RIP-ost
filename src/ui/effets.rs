@@ -421,10 +421,15 @@ fn card(ui: &mut Ui, cx: &mut Cx, list: &[Copy], copy: Copy, name: &str) {
         let knobs = knobs.with_min_x(knobs.left() + 16.0);
         let sync = (copy.0 == Kind::Delay).then(|| &cx.params.effects.delay[copy.1].sync);
         let kind = (copy.0 == Kind::Filter).then(|| &cx.params.effects.filter[copy.1].kind);
-        let first = usize::from(sync.is_some() || kind.is_some());
-        let width = knobs.width() / (first + effect.knobs.len()) as f32;
-        let cell = |i: usize, label: &str| {
-            let left = knobs.left() + i as f32 * width;
+        // « Passe-bande » tient sur une ligne.
+        let menu_width = if sync.is_some() || kind.is_some() {
+            120.0
+        } else {
+            0.0
+        };
+        let width = (knobs.width() - menu_width) / effect.knobs.len() as f32;
+        let cell = |left: f32, width: f32, label: &str| {
+            let left = knobs.left() + left;
             let cell = Rect::from_min_size(pos2(left, knobs.center().y - 36.0), vec2(width, 72.0));
             UiBuilder::new()
                 .id_salt(label)
@@ -432,7 +437,7 @@ fn card(ui: &mut Ui, cx: &mut Cx, list: &[Copy], copy: Copy, name: &str) {
                 .layout(Layout::top_down(Align::Center))
         };
         if let Some(sync) = sync {
-            ui.scope_builder(cell(0, "Synchro"), |ui| {
+            ui.scope_builder(cell(0.0, menu_width, "Synchro"), |ui| {
                 ui.weak("Synchro");
                 let divisions = (0..Division::variants().len()).map(Division::from_index);
                 let label = format!("{name} Synchro");
@@ -441,7 +446,7 @@ fn card(ui: &mut Ui, cx: &mut Cx, list: &[Copy], copy: Copy, name: &str) {
         }
         let synced = sync.is_some_and(|s| s.value() != Division::Free);
         if let Some(kind) = kind {
-            ui.scope_builder(cell(0, "Type"), |ui| {
+            ui.scope_builder(cell(0.0, menu_width, "Type"), |ui| {
                 ui.weak("Type");
                 // Sans « Désactivé » : l'interrupteur de la carte s'en charge.
                 let kinds = [FilterType::Low, FilterType::Band, FilterType::High];
@@ -450,7 +455,7 @@ fn card(ui: &mut Ui, cx: &mut Cx, list: &[Copy], copy: Copy, name: &str) {
             });
         }
         for (i, (label, param)) in effect.knobs.into_iter().enumerate() {
-            ui.scope_builder(cell(first + i, label), |ui| {
+            ui.scope_builder(cell(menu_width + i as f32 * width, width, label), |ui| {
                 if synced && label == "Durée" {
                     ui.multiply_opacity(0.6);
                 }
