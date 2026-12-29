@@ -17,6 +17,8 @@ cp -r --remove-destination target/bundled/RIP-ost.vst3 ~/.vst3/
 
 Redémarre ensuite Lemon Studio et relance la recherche de plugins. `--remove-destination` évite de faire planter un hôte ouvert qui utilise encore l'ancienne version.
 
+Depuis l'archive `rip-ost-…-linux-x86_64.tar.gz`, vérifie-la avec `sha256sum -c SHA256SUMS`, décompresse-la, puis copie `RIP-ost.clap` et `RIP-ost.vst3` avec les mêmes commandes, sans `target/bundled/`.
+
 ## Wavetables
 
 Dépose tes fichiers WAV dans `~/.local/share/rip-ost/wavetables` (ou `$XDG_DATA_HOME/rip-ost/wavetables`), sous-dossiers compris, puis choisis-les dans le menu « Wavetable » de chaque oscillateur.
@@ -50,7 +52,17 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
-La CI valide aussi les plugins compilés avec [clap-validator](https://github.com/free-audio/clap-validator) et [pluginval](https://github.com/Tracktion/pluginval).
+La CI valide aussi les plugins compilés avec [clap-validator](https://github.com/free-audio/clap-validator) et [pluginval](https://github.com/Tracktion/pluginval), et cherche les failles connues des dépendances avec `cargo audit`.
+
+Coût processeur du moteur à 16 voix, sans l'hôte ni l'interface :
+
+```sh
+cargo test --release cout -- --ignored --nocapture
+```
+
+## Préparer une archive
+
+`scripts/archive.sh` compile les plugins et range l'archive et `SHA256SUMS` dans `target/dist/`, avec les licences des dépendances. Il faut [cargo-about](https://github.com/EmbarkStudios/cargo-about). La CI le lance à chaque passage et garde le résultat 14 jours (`archive-linux`). Rien n'est publié automatiquement.
 
 ## Branches
 
