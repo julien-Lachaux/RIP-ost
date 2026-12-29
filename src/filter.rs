@@ -24,6 +24,26 @@ pub enum FilterType {
     High,
 }
 
+/// Amortissement 1/Q : de 1,41 (réponse plate) à 0,0625 (+24 dB à la coupure), jamais nul.
+fn damping(resonance: f32) -> f32 {
+    (0.5 - 4.5 * resonance.clamp(0.0, 1.0)).exp2()
+}
+
+impl FilterType {
+    /// Gain à la fréquence `hz`, pour le dessin. Celui du filtre analogique : l'écart ne se voit que près de Nyquist.
+    pub fn gain(self, cutoff: f32, resonance: f32, hz: f32) -> f32 {
+        let w = hz / cutoff;
+        let band = damping(resonance) * w;
+        let out = match self {
+            Self::Off => return 1.0,
+            Self::Low => 1.0,
+            Self::Band => band,
+            Self::High => w * w,
+        };
+        out / (1.0 - w * w).hypot(band)
+    }
+}
+
 /// Coefficients d'un filtre, communs à toutes les sources qui le partagent.
 #[derive(Clone, Copy)]
 pub struct Coeffs {
@@ -38,8 +58,7 @@ impl Coeffs {
     pub fn new(cutoff: f32, resonance: f32) -> Self {
         // À 0,5 la tangente est infinie.
         let g = (PI * cutoff.clamp(1e-4, 0.49)).tan();
-        // Amortissement 1/Q : de 1,41 (réponse plate) à 0,0625 (+24 dB à la coupure), jamais nul.
-        let k = (0.5 - 4.5 * resonance.clamp(0.0, 1.0)).exp2();
+        let k = damping(resonance);
         let a1 = 1.0 / (1.0 + g * (g + k));
         let a2 = g * a1;
         let a3 = g * a2;
@@ -107,6 +126,18 @@ mod tests {
         assert!(gain_db(Band, fc, 0.5, 0.002) < -20.0);
         assert!(gain_db(Band, fc, 0.5, 0.2) < -20.0);
         assert!(gain_db(Off, fc, 1.0, fc).abs() < 0.1);
+    }
+
+    #[test]
+    fn le_gain_dessine_est_celui_du_son() {
+        use FilterType::*;
+        for kind in [Off, Low, Band, High] {
+            for (resonance, f) in [(0.0, 0.002), (0.5, 0.01), (1.0, 0.009), (0.3, 0.04)] {
+                let drawn = 20.0 * kind.gain(0.01, resonance, f).log10();
+                let heard = gain_db(kind, 0.01, resonance, f);
+                assert!((drawn - heard).abs() < 0.5, "{kind:?} {drawn} {heard}");
+            }
+        }
     }
 
     #[test]

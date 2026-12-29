@@ -137,7 +137,7 @@ pub enum SubWave {
 }
 
 impl SubWave {
-    fn sample(self, table: &Wavetable, level: usize, phase: f32) -> f32 {
+    pub fn sample(self, table: &Wavetable, level: usize, phase: f32) -> f32 {
         let frame = |i: usize, phase| table.sample(i as f32 / (FRAMES - 1) as f32, level, phase);
         match self {
             // L'écart de deux dents de scie est une impulsion, limitée en bande comme elles, ramenée à une crête de 1.

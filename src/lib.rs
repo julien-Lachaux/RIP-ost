@@ -2,6 +2,9 @@
 
 mod banks;
 mod browser;
+// shortcut: le temps que la vue Voix les utilise.
+#[allow(dead_code)]
+mod curves;
 mod dsp;
 mod effects;
 mod effects_params;

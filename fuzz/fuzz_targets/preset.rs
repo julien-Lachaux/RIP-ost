@@ -8,6 +8,8 @@ use nice_plug::plugin::ParamValue;
 // Le plugin est une `cdylib`, qu'un autre crate ne peut pas importer.
 #[path = "../../src/banks.rs"]
 mod banks;
+#[path = "../../src/curves.rs"]
+mod curves;
 #[path = "../../src/dsp.rs"]
 mod dsp;
 #[path = "../../src/effects.rs"]

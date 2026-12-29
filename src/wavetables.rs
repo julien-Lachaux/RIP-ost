@@ -3,7 +3,7 @@
 
 use std::f32::consts::TAU;
 use std::fs::File;
-use std::io::Read;
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
@@ -13,7 +13,7 @@ use nice_plug::params::persist::PersistentField;
 
 use crate::dsp::{MIP_LEVELS, TABLE_LEN, Wavetable};
 use crate::noise::Sample;
-use crate::{banks, wav};
+use crate::{banks, curves, wav};
 
 const _: () = assert!(TABLE_LEN == wav::FRAME_LEN);
 
@@ -69,6 +69,13 @@ impl UserFile for Sample {
         let (frames, rate) = wav::parse_sample(bytes)?;
         Ok(Self { frames, rate })
     }
+
+    /// Une valeur par barre à dessiner, pour la même durée.
+    fn preview(&self) -> Option<Self> {
+        let frames: Vec<_> = curves::bars(&self.frames).map(|b| [b; 2]).into();
+        let rate = self.rate * frames.len() as f32 / self.frames.len().max(1) as f32;
+        (!self.frames.is_empty()).then_some(Self { frames, rate })
+    }
 }
 
 pub type WavetableSlot = FileSlot<Wavetable>;
@@ -95,6 +102,14 @@ impl FileSlot<Wavetable> {
         shown
             .get_or_insert_with(|| Arc::new(richest(&Wavetable::new())))
             .clone()
+    }
+}
+
+impl FileSlot<Sample> {
+    /// Barres du sample, `None` tant qu'aucun n'est chargé. Peut attendre : jamais sur le thread audio.
+    #[allow(dead_code)]
+    pub fn bars(&self) -> Option<Arc<Sample>> {
+        self.shown.read().unwrap().clone()
     }
 }
 
@@ -214,21 +229,61 @@ pub(crate) fn load_from<T: UserFile>(dir: &Path, name: &str) -> Result<T, String
     if !path.starts_with(&dir) {
         return Err("chemin hors du dossier de l'utilisateur".into());
     }
+    Ok(T::read(&read_bounded::<T>(&path)?)?)
+}
+
+fn read_bounded<T: UserFile>(path: &Path) -> Result<Vec<u8>, String> {
     // Avant d'ouvrir : l'ouverture d'un tube nommé attendrait sans fin.
     if !path.is_file() {
         return Err("ce n'est pas un fichier".into());
     }
     let mut bytes = Vec::new();
-    File::open(&path)
+    File::open(path)
         .and_then(|f| f.take(T::MAX_LEN + 1).read_to_end(&mut bytes))
         .map_err(|e| e.to_string())?;
     if bytes.len() as u64 > T::MAX_LEN {
         return Err(T::TOO_BIG.into());
     }
-    Ok(T::read(&bytes)?)
+    Ok(bytes)
 }
 
-fn richest(table: &Wavetable) -> Wavetable {
+/// Copie un fichier choisi par l'utilisateur dans son dossier, après l'avoir vérifié, et rend le nom à sélectionner.
+/// Un projet ne retient que des fichiers de ce dossier. Lent, avec accès disque : jamais sur le thread audio.
+#[allow(dead_code)]
+pub fn import<T: UserFile>(path: &Path) -> Result<String, String> {
+    let dir = user_dir::<T>().ok_or("dossier personnel introuvable")?;
+    import_in::<T>(&dir, path)
+}
+
+fn import_in<T: UserFile>(dir: &Path, path: &Path) -> Result<String, String> {
+    let bytes = read_bounded::<T>(path)?;
+    T::read(&bytes)?;
+    let stem = path.file_stem().and_then(|s| s.to_str());
+    let stem = stem.ok_or("nom de fichier illisible")?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    // Un autre fichier du même nom n'est jamais remplacé.
+    for n in 1..100 {
+        let name = match n {
+            1 => format!("{stem}.wav"),
+            n => format!("{stem} ({n}).wav"),
+        };
+        let target = dir.join(&name);
+        match File::create_new(&target) {
+            Ok(mut file) => {
+                return file.write_all(&bytes).map(|()| name).map_err(|e| {
+                    let _ = std::fs::remove_file(&target);
+                    e.to_string()
+                });
+            }
+            Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e.to_string()),
+            Err(_) if read_bounded::<T>(&target).is_ok_and(|b| b == bytes) => return Ok(name),
+            Err(_) => {}
+        }
+    }
+    Err("trop de fichiers portent ce nom".into())
+}
+
+pub(crate) fn richest(table: &Wavetable) -> Wavetable {
     let frames = table.frames.iter();
     Wavetable {
         frames: frames
@@ -392,6 +447,32 @@ mod tests {
 
     fn harmonic(h: usize) -> impl Iterator<Item = f32> {
         (0..TABLE_LEN).map(move |i| (TAU * (h * i % TABLE_LEN) as f32 / TABLE_LEN as f32).sin())
+    }
+
+    #[test]
+    fn un_sample_importe_est_verifie_puis_copie_sans_rien_remplacer() {
+        let dir = TempDir::new("import");
+        let (from, to) = (dir.0.join("tables"), dir.0.join("samples"));
+        let import = |name: &str| import_in::<Sample>(&to, &from.join(name));
+        fs::write(from.join("vent.WAV"), wav::encode(&[0.5; TABLE_LEN])).unwrap();
+        fs::write(from.join("pack/vent.wav"), wav::encode(&[0.1; TABLE_LEN])).unwrap();
+        fs::write(from.join("faux.wav"), b"RIFF").unwrap();
+        assert!(import("faux.wav").is_err() && import("absent.wav").is_err());
+        assert!(import("pack").is_err());
+        assert!(!to.exists(), "un fichier refusé ne crée rien");
+
+        assert_eq!(import("vent.WAV").as_deref(), Ok("vent.wav"));
+        assert_eq!(import("pack/vent.wav").as_deref(), Ok("vent (2).wav"));
+        // Déjà importé : le même fichier est repris.
+        assert_eq!(import("vent.WAV").as_deref(), Ok("vent.wav"));
+        assert_eq!(list_in(&to), ["vent (2).wav", "vent.wav"]);
+
+        let sample: Sample = load_from(&to, "vent.wav").unwrap();
+        let seconds = |s: &Sample| s.frames.len() as f32 / s.rate;
+        let preview = sample.preview().unwrap();
+        assert_eq!(preview.frames, [[1.0; 2]; curves::BARS]);
+        assert!((seconds(&preview) - seconds(&sample)).abs() < 1e-6);
+        assert!(Sample::default().preview().is_none());
     }
 
     #[test]

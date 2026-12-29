@@ -125,6 +125,7 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/dsp.rs` | Moteur audio (wavetable, voix, jeu des notes), sans dépendance directe au framework |
 | `src/noise.rs` | Bruits et lecture des samples |
 | `src/envelope.rs` | Enveloppe ADSR |
+| `src/curves.rs` | Tracés de la vue Voix : filtre, enveloppe, sub, bruits |
 | `src/filter.rs` | Filtre d'état variable stéréo |
 | `src/wav.rs` | Lecture, contrôle et écriture des fichiers WAV, sans dépendance |
 | `src/modulation/` | Sources, LFO, matrice et leurs paramètres |
