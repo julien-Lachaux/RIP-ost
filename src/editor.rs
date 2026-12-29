@@ -14,16 +14,19 @@ use nice_plug_egui::{
 
 use crate::banks::{self, BANKS};
 use crate::params::SynthParams;
+use crate::wave_view::{WaveEditor, waveform};
 use crate::wavetables::{self, WavetableSlot};
 
 const WIDTH: f32 = 960.0;
-const HEIGHT: f32 = 558.0;
+const HEIGHT: f32 = 642.0;
 
 pub struct Gui {
     params: Arc<SynthParams>,
     context: Option<GuiContext>,
     /// Wavetables proposées, relues à chaque ouverture d'un menu.
     wavetables: Vec<String>,
+    /// Écran d'édition, à la place des réglages quand il est ouvert.
+    wave_editor: Option<WaveEditor>,
 }
 
 pub fn create(params: Arc<SynthParams>) -> Option<EguiEditor<Gui>> {
@@ -35,6 +38,7 @@ pub fn create(params: Arc<SynthParams>) -> Option<EguiEditor<Gui>> {
             params,
             context: None,
             wavetables: Vec::new(),
+            wave_editor: None,
         },
     )
 }
@@ -53,18 +57,33 @@ impl NiceEguiApp for Gui {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
-        if let Some(context) = &self.context {
-            draw(
+        if let Some(editor) = &mut self.wave_editor {
+            let slot = &self.params.osc[editor.osc].wavetable;
+            let closed = egui::CentralPanel::default().show(ui, |ui| editor.show(ui, slot));
+            if closed.inner {
+                self.wave_editor = None;
+                self.wavetables = wavetables::list();
+            }
+        } else if let Some(context) = &self.context {
+            let edited = draw(
                 ui,
                 &self.params,
                 &context.param_setter(),
                 &mut self.wavetables,
             );
+            self.wave_editor = edited.map(|o| WaveEditor::new(o, &self.params.osc[o].wavetable));
         }
     }
 }
 
-fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, files: &mut Vec<String>) {
+/// Rend l'oscillateur dont l'utilisateur veut éditer la wavetable.
+fn draw(
+    ui: &mut Ui,
+    params: &SynthParams,
+    setter: &ParamSetter,
+    files: &mut Vec<String>,
+) -> Option<usize> {
+    let mut edited = None;
     egui::CentralPanel::default().show(ui, |ui| {
         ui.spacing_mut().slider_width = 140.0;
         ui.columns(4, |columns| {
@@ -73,6 +92,10 @@ fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, files: &mut Vec
                 ui.heading(format!("Oscillateur {}", o + 1));
                 if wavetable_menu(ui, &osc.wavetable, files) {
                     *files = wavetables::list();
+                }
+                waveform(ui, &osc.wavetable.shown(), osc.position.value());
+                if ui.button("Éditer la wavetable").clicked() {
+                    edited = Some(o);
                 }
                 control(ui, setter, "Position", &osc.position);
                 control(ui, setter, "Niveau", &osc.level);
@@ -110,6 +133,7 @@ fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, files: &mut Vec
             control(ui, setter, "Gain", &params.gain);
         });
     });
+    edited
 }
 
 /// Ligne d'un menu déroulant, vraie quand elle est choisie. egui ne fait pas défiler la liste jusqu'au focus clavier.
@@ -129,7 +153,7 @@ fn wavetable_menu(ui: &mut Ui, slot: &WavetableSlot, files: &[String]) -> bool {
     let selected_text = current.as_deref().map_or(built_in, |name| {
         banks::find(name).map_or(name, |(table, _)| table.name)
     });
-    let response = ComboBox::from_id_salt("wavetable")
+    let response = ComboBox::from_id_salt(label.id)
         .width(ui.available_width())
         .truncate()
         .height(320.0)
@@ -433,17 +457,25 @@ mod tests {
         // Écran plus haut que la fenêtre, car egui ne dessine pas ce qui en dépasse.
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(WIDTH, 4.0 * HEIGHT));
         let mut bottom = 0.0f32;
-        for _ in 0..3 {
+        let mut editor = WaveEditor::new(0, &WavetableSlot::default());
+        for pass in 0..6 {
             let input = RawInput {
                 screen_rect: Some(screen),
                 ..Default::default()
             };
             let mut output = ctx.run_ui(input, |ui| {
-                draw(ui, &p, &ParamSetter::new(&host), &mut Vec::new());
+                if pass < 3 {
+                    draw(ui, &p, &ParamSetter::new(&host), &mut Vec::new());
+                } else {
+                    let slot = &p.osc[0].wavetable;
+                    egui::CentralPanel::default().show(ui, |ui| editor.show(ui, slot));
+                }
             });
             output.textures_delta.clear();
             for shape in output.shapes {
                 if let egui::Shape::Text(text) = shape.shape {
+                    // egui signale ainsi deux menus qui s'ouvriraient ensemble.
+                    assert!(!text.galley.text().contains("use of widget ID"));
                     let rect = text.visual_bounding_rect();
                     bottom = bottom.max(rect.bottom());
                     assert!(rect.right() <= WIDTH, "{} {rect}", text.galley.text());

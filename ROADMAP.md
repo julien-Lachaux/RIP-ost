@@ -25,7 +25,8 @@ Terminé quand une basse, un lead et une nappe se jouent sans clic ni repliement
 
 - [x] Choisir la bibliothèque graphique : egui
 - [x] Première fenêtre : réglages des deux oscillateurs, de l'enveloppe et du gain
-- [ ] Affichage de l'onde et de la courbe d'enveloppe, filtre
+- [x] Affichage de l'onde des oscillateurs
+- [ ] Affichage de la courbe d'enveloppe et du filtre
 - [ ] Fenêtre redimensionnable, testée sous KDE Wayland (via XWayland) et X11
 
 Accessibilité, dès le premier écran : tous les réglages au clavier avec un focus visible, valeur saisissable au clavier, contraste d'au moins 4,5:1 pour le texte, aucune information portée par la couleur seule, noms exposés aux lecteurs d'écran si la bibliothèque le permet (AccessKit).
@@ -46,7 +47,8 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 - [x] Fuzzing du lecteur WAV avec `cargo-fuzz`
 - [x] Modes de déformation (sync, bend, FM entre oscillateurs)
 - [ ] Navigateur de presets et banque d'origine
-- [ ] Éditeur de wavetables
+- [x] Éditeur de wavetables : dessin, trames, annulation, enregistrement en WAV
+- [ ] Éditeur de wavetables : harmoniques, écoute avant enregistrement
 
 Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taille et nombre de trames bornés avant toute allocation, valeurs non finies refusées, chemins limités au dossier de l'utilisateur, fuzzing des lecteurs avec `cargo-fuzz`. Lecture hors du thread audio.
 

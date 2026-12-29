@@ -31,6 +31,16 @@ Pour ajouter les tiennes, dépose tes fichiers WAV dans `~/.local/share/rip-ost/
 
 Le projet enregistre le nom du fichier, pas son contenu : pour ouvrir le projet ailleurs, copie aussi la wavetable. Changer de wavetable ne signale pas à l'hôte que le projet est modifié (limite de nice-plug) : pense à enregistrer.
 
+### Éditeur
+
+Le bouton « Éditer la wavetable », sous l'onde de chaque oscillateur, ouvre l'éditeur sur une copie de la table :
+
+- dessin à la souris, ou au clavier : flèches gauche et droite pour choisir une colonne, haut et bas pour la déplacer ;
+- trames à dupliquer, supprimer, reculer, avancer, lisser ou normaliser, avec 20 annulations ;
+- « Enregistrer » écrit un WAV flottant 32 bits dans le dossier ci-dessus et le choisit pour l'oscillateur. Un fichier existant n'est remplacé qu'après confirmation.
+
+Les changements ne s'entendent qu'après l'enregistrement. Le moteur retire la composante continue et l'harmonique 1024 : l'onde affichée ensuite peut différer un peu du dessin. L'onde affichée ne tient pas compte des modulations ni de la déformation.
+
 ## Jeu
 
 - Mono : la dernière touche enfoncée sonne. En jeu lié, la hauteur change sans relancer les enveloppes ; au relâchement, la touche encore enfoncée la plus récente reprend.
@@ -92,10 +102,12 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/dsp.rs` | Moteur audio (wavetable, voix, jeu des notes), sans dépendance directe au framework |
 | `src/envelope.rs` | Enveloppe ADSR |
 | `src/filter.rs` | Filtre d'état variable stéréo |
+| `src/wav.rs` | Lecture, contrôle et écriture des fichiers WAV, sans dépendance |
 | `src/modulation/` | Sources, LFO, matrice et leurs paramètres |
-| `src/wav.rs` | Lecture et contrôle des fichiers WAV, sans dépendance |
 | `src/banks.rs` | Banques de tables livrées avec le plugin, lues dans `wavetables/` |
 | `src/wavetables.rs` | Dossier de l'utilisateur, préparation des tables, passage au thread audio |
+| `src/wave_edit.rs` | Modèle de l'éditeur de wavetables, sans interface |
+| `src/wave_view.rs` | Dessin de l'onde et écran d'édition (egui) |
 | `src/warp.rs` | Déformation des oscillateurs : sync, bend, FM |
 | `src/params.rs` | Paramètres vus par l'hôte |
 | `src/effects.rs` | Chaîne d'effets, sans dépendance au framework |

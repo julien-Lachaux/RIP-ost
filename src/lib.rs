@@ -11,6 +11,8 @@ mod modulation;
 mod params;
 mod warp;
 mod wav;
+mod wave_edit;
+mod wave_view;
 mod wavetables;
 
 use std::sync::Arc;
