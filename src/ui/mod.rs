@@ -146,6 +146,8 @@ impl NiceEguiApp for Gui {
         // Les thèmes clairs de RIP-ost passent aussi par là : egui ne doit pas suivre celui du bureau.
         egui_ctx.set_theme(egui::Theme::Dark);
         self.context = Some(context);
+        // L'horloge d'egui repart de zéro à chaque ouverture.
+        self.state.resize = Resize::default();
         self.state.voix.refresh();
         self.state.browser.refresh();
         Ok(())

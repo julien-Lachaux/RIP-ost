@@ -459,10 +459,12 @@ fn cents(name: impl Into<String>) -> FloatParam {
         .with_step_size(0.1)
 }
 
-/// En Hz sous 1000, sinon en kHz avec deux décimales.
+/// En Hz sous 1000, avec deux décimales sous 10, sinon en kHz avec deux décimales.
 pub(crate) fn hertz() -> Arc<dyn Fn(f32) -> String + Send + Sync> {
     Arc::new(|hz| {
-        if hz.round() < 1000.0 {
+        if hz < 10.0 {
+            format!("{hz:.2} Hz")
+        } else if hz.round() < 1000.0 {
             format!("{hz:.0} Hz")
         } else {
             format!("{:.2} kHz", hz / 1000.0)

@@ -313,6 +313,7 @@ mod tests {
         let cutoff = &p.filters[0].cutoff;
         let hz = |hz| text(cutoff, cutoff.preview_normalized(hz));
         assert_eq!(hz(420.0), "420 Hz");
+        assert_eq!(crate::params::hertz()(0.5), "0.50 Hz", "vitesse du chorus");
         assert_eq!(hz(999.9), "1,00 kHz");
         assert_eq!(hz(12_340.0), "12,34 kHz");
         assert_eq!(text(&p.gain, p.gain.default_normalized_value()), "−12,0 dB");

@@ -77,7 +77,7 @@ Limites connues :
 
 ## Modulation
 
-Seize connexions relient chacune une source à un réglage, avec une quantité de -100 à 100 %. Elles se règlent depuis la barre du bas, ou dans la liste des paramètres de l'hôte (« Mod 1 Source », « Mod 1 Destination », « Mod 1 Quantité »).
+Seize connexions relient chacune une source à un réglage, avec une quantité de -100 à 100 %. Elles se règlent dans la vue Modulation, depuis la barre du bas, ou dans la liste des paramètres de l'hôte (« Mod 1 Source », « Mod 1 Destination », « Mod 1 Quantité »).
 
 - Sources : enveloppes 1 à 3 (la première est le volume des oscillateurs), LFO 1 à 4, vélocité, aftertouch, molette, macros 1 à 4.
 - Destinations : position de chaque oscillateur ; niveau, hauteur, coupure et résonance de chaque source. À 100 %, la hauteur bouge de 24 demi-tons et la coupure de 96.

@@ -7,6 +7,7 @@ use egui::{
 
 use crate::banks;
 use crate::dsp::{TABLE_LEN, Wavetable};
+use crate::ui::focus_ring;
 use crate::wave_edit::{COLUMNS, WaveEdit};
 use crate::wavetables::{self, SaveError, WavetableSlot};
 
@@ -234,7 +235,9 @@ impl WaveEditor {
         ui.horizontal(|ui| {
             let label = ui.label("Nom");
             let field = TextEdit::singleline(&mut self.name).char_limit(60);
-            if ui.add(field).labelled_by(label.id).changed() {
+            let field = ui.add(field).labelled_by(label.id);
+            focus_ring(ui, &field);
+            if field.changed() {
                 self.replace = false;
                 self.message.clear();
             }

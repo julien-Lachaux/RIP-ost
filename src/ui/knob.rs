@@ -112,6 +112,8 @@ impl<'a, P: Param> Knob<'a, P> {
             ui.ctx().request_repaint();
         }
         if let Some(source) = response.dnd_release_payload::<Source>() {
+            // Avant le message de `link`, qu'un changement de réglage en cours effacerait.
+            cx.state.look = Some(self.looked(current));
             self.link(cx, *source, DROPPED);
         }
 
@@ -180,11 +182,15 @@ impl<'a, P: Param> Knob<'a, P> {
         if !same {
             cx.state.message.clear();
         }
-        cx.state.look = Some(Look {
-            name: name.into(),
+        cx.state.look = Some(self.looked(value));
+    }
+
+    fn looked(&self, value: f32) -> Look {
+        Look {
+            name: self.param.name().into(),
             value: text(self.param, value),
             dest: self.dest,
-        });
+        }
     }
 
     /// Règle la quantité de la liaison entre `source` et ce réglage, et la rend. Double-clic ou Suppr la retire.
@@ -680,6 +686,32 @@ mod tests {
         b.frame(level, None, key(Key::ArrowUp));
         assert!(b.host.take().is_empty());
         assert!(b.state.message.contains("ne se module pas"));
+    }
+
+    #[test]
+    fn le_refus_d_une_source_deposee_reste_affiche() {
+        let mut b = Bench::new();
+        let level: fn(&SynthParams) -> &FloatParam = |p| &p.osc[1].level;
+        let center = b.frame(level, None, vec![]).rect.center();
+        b.state.look = Some(Look {
+            name: "Autre réglage".into(),
+            value: String::new(),
+            dest: None,
+        });
+        // Une source glissée depuis la barre du bas.
+        b.frame(level, None, button(pos2(1.0, 1.0), true));
+        egui::DragAndDrop::set_payload(&b.ctx, Source::Lfo1);
+        b.frame(level, None, vec![Event::PointerMoved(center)]);
+        b.frame(level, None, button(center, false));
+        for x in 1..4 {
+            let to = center + vec2(x as f32, 0.0);
+            b.frame(level, None, vec![Event::PointerMoved(to)]);
+        }
+        assert!(
+            b.state.message.contains("ne se module pas"),
+            "{:?}",
+            b.state.message
+        );
     }
 
     #[test]
