@@ -103,6 +103,7 @@ impl RipOst {
                 p.noise[1].volume.volume(),
             ],
             filter: p.sources().map(|s| p.route(s.filter)),
+            chain: p.sources().map(|s| s.chain.value() as usize - 1),
             filter_env: p.filter_env.adsr(),
             mono: p.mono.value(),
             glide: p.glide.value(),
@@ -362,7 +363,8 @@ impl Plugin for RipOst {
             if changed {
                 self.prepare();
             }
-            let out = self.effects.tick(self.engine.tick(&self.next_mix()));
+            let chains = self.engine.tick(&self.next_mix());
+            let out = self.effects.tick(chains);
             self.report_ended(i as u32, context);
             let gain = self.params.gain.smoothed.next();
             for (sample, out) in frame.into_iter().zip(out) {
