@@ -1,4 +1,4 @@
-//! Wavetables de l'utilisateur : recherche dans son dossier, préparation pour le moteur, passage au thread audio.
+//! Wavetables des banques et de l'utilisateur : recherche dans son dossier, préparation pour le moteur, passage au thread audio.
 
 use std::f32::consts::TAU;
 use std::fs::File;
@@ -11,7 +11,7 @@ use crossbeam_utils::atomic::AtomicCell;
 use nice_plug::params::persist::PersistentField;
 
 use crate::dsp::{MIP_LEVELS, TABLE_LEN, Wavetable};
-use crate::wav;
+use crate::{banks, wav};
 
 const _: () = assert!(TABLE_LEN == wav::FRAME_LEN);
 
@@ -19,7 +19,8 @@ const _: () = assert!(TABLE_LEN == wav::FRAME_LEN);
 const MAX_LISTED: usize = 2000;
 const MAX_DEPTH: usize = 4;
 
-/// Wavetable choisie pour un oscillateur. Son nom, relatif au dossier de l'utilisateur, est enregistré dans le projet.
+/// Wavetable choisie pour un oscillateur. Son nom est enregistré dans le projet : l'identifiant d'une
+/// table des banques, ou un chemin relatif au dossier de l'utilisateur.
 #[derive(Default)]
 pub struct WavetableSlot {
     /// `None` pour la table intégrée.
@@ -69,6 +70,9 @@ impl WavetableSlot {
     /// intégrée est jouée et le nom est gardé, pour que le projet retrouve sa wavetable quand le fichier revient.
     pub fn load(&self) {
         let result = self.name().map(|name| {
+            if let Some((table, frame_len)) = banks::find(&name) {
+                return Ok(analyse(&table.samples(), frame_len));
+            }
             let dir = user_dir().ok_or("dossier personnel introuvable")?;
             load_from(&dir, &name)
         });
@@ -164,7 +168,7 @@ fn load_from(dir: &Path, name: &str) -> Result<Wavetable, String> {
     if bytes.len() as u64 > wav::MAX_FILE_LEN {
         return Err("fichier de plus de 8 Mio".into());
     }
-    Ok(analyse(&wav::parse(&bytes)?))
+    Ok(analyse(&wav::parse(&bytes)?, TABLE_LEN))
 }
 
 fn richest(table: &Wavetable) -> Wavetable {
@@ -217,32 +221,32 @@ fn save_in(dir: &Path, name: &str, samples: &[f32], replace: bool) -> Result<Str
     Ok(file)
 }
 
-/// Décline chaque trame en versions limitées en bande. La composante continue et l'harmonique 1024 sont retirées.
-fn analyse(samples: &[f32]) -> Wavetable {
-    let twiddles: Vec<Complex> = (0..TABLE_LEN / 2)
-        .map(|i| {
-            let (sin, cos) = (-TAU * i as f32 / TABLE_LEN as f32).sin_cos();
-            (cos, sin)
-        })
-        .collect();
+/// Décline chaque trame de `frame_len` échantillons, `TABLE_LEN` au plus, en versions limitées en bande. La composante
+/// continue et l'harmonique de rang `frame_len / 2` sont retirées.
+fn analyse(samples: &[f32], frame_len: usize) -> Wavetable {
+    let twiddles = roots(TABLE_LEN);
+    let frame_roots = roots(frame_len);
     let frames = samples
-        .as_chunks::<TABLE_LEN>()
-        .0
-        .iter()
+        .chunks_exact(frame_len)
         .map(|frame| {
-            let mut spectrum: Vec<Complex> = frame.iter().map(|&s| (s, 0.0)).collect();
-            fft(&mut spectrum, &twiddles);
+            let spectrum = if frame_len == TABLE_LEN {
+                let mut x: Vec<Complex> = frame.iter().map(|&s| (s, 0.0)).collect();
+                fft(&mut x, &twiddles);
+                x
+            } else {
+                dft(frame, &frame_roots)
+            };
             (0..MIP_LEVELS)
                 .map(|level| {
                     // Synthèse par la même transformée : la partie réelle est inchangée si on conjugue le spectre.
                     let mut x = vec![(0.0, 0.0); TABLE_LEN];
-                    for h in 1..=(1 << level).min(TABLE_LEN / 2 - 1) {
+                    for h in 1..=(1 << level).min((frame_len - 1) / 2) {
                         x[h] = (spectrum[h].0, -spectrum[h].1);
                     }
                     fft(&mut x, &twiddles);
                     let mut wave = [0.0; TABLE_LEN + 1];
                     for (s, x) in wave.iter_mut().zip(&x) {
-                        *s = x.0 * 2.0 / TABLE_LEN as f32;
+                        *s = x.0 * 2.0 / frame_len as f32;
                     }
                     wave[TABLE_LEN] = wave[0];
                     wave
@@ -254,6 +258,30 @@ fn analyse(samples: &[f32]) -> Wavetable {
 }
 
 type Complex = (f32, f32);
+
+/// Les `n` racines de l'unité `exp(-2iπk/n)`.
+fn roots(n: usize) -> Vec<Complex> {
+    (0..n)
+        .map(|k| {
+            let (sin, cos) = (-TAU * k as f32 / n as f32).sin_cos();
+            (cos, sin)
+        })
+        .collect()
+}
+
+/// Première moitié du spectre d'une trame de longueur quelconque, par la définition : assez rapide pour les trames
+/// courtes des banques.
+fn dft(frame: &[f32], roots: &[Complex]) -> Vec<Complex> {
+    let n = frame.len();
+    (0..=n / 2)
+        .map(|h| {
+            frame.iter().enumerate().fold((0.0, 0.0), |sum, (i, s)| {
+                let w = roots[h * i % n];
+                (sum.0 + s * w.0, sum.1 + s * w.1)
+            })
+        })
+        .collect()
+}
 
 /// Transformée de Fourier rapide (Cooley-Tukey, base 2) sur place, pour `TABLE_LEN` points.
 fn fft(x: &mut [Complex], twiddles: &[Complex]) {
@@ -317,7 +345,7 @@ mod tests {
             .map(|(a, b)| 0.5 * a + 0.25 * b + 0.2)
             .collect();
         samples.extend(harmonic(1000));
-        let table = analyse(&samples);
+        let table = analyse(&samples, TABLE_LEN);
         assert_eq!(table.frames.len(), 2);
         let close = |wave: &[f32; TABLE_LEN + 1], expected: &dyn Fn(usize) -> f32| {
             wave.iter()
@@ -336,6 +364,36 @@ mod tests {
         }
         assert!(close(&table.frames[1][9], &|_| 0.0));
         assert!(close(&table.frames[1][10], &|i| high[i]));
+    }
+
+    #[test]
+    fn une_trame_courte_garde_sa_forme() {
+        for n in [256, 600] {
+            let wave = |x: f32| 0.5 * (TAU * x).sin() + 0.25 * (TAU * 100.0 * x).cos();
+            let samples: Vec<f32> = (0..n).map(|i| wave(i as f32 / n as f32)).collect();
+            let table = analyse(&samples, n);
+            assert_eq!(table.frames.len(), 1);
+            for (i, s) in table.frames[0][MIP_LEVELS - 1].iter().enumerate() {
+                assert!(
+                    (s - wave(i as f32 / TABLE_LEN as f32)).abs() < 1e-3,
+                    "{n} {i}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn toutes_les_tables_des_banques_se_chargent() {
+        let slot = WavetableSlot::default();
+        for table in banks::BANKS.iter().flat_map(|b| b.tables) {
+            slot.select(Some(table.id.into()));
+            slot.load();
+            assert_eq!(slot.error(), None, "{}", table.id);
+            let loaded = slot.take_ready().unwrap();
+            let samples = || loaded.frames.iter().flatten().flatten();
+            assert!(samples().all(|s| s.is_finite()), "{}", table.id);
+            assert!(samples().any(|s| s.abs() > 0.3), "{}", table.id);
+        }
     }
 
     #[test]

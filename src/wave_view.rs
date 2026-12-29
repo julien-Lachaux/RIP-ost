@@ -5,6 +5,7 @@ use egui::{
     StrokeKind, TextEdit, Ui, WidgetInfo, pos2, vec2,
 };
 
+use crate::banks;
 use crate::dsp::{TABLE_LEN, Wavetable};
 use crate::wave_edit::{COLUMNS, WaveEdit};
 use crate::wavetables::{self, SaveError, WavetableSlot};
@@ -87,6 +88,9 @@ pub struct WaveEditor {
 impl WaveEditor {
     pub fn new(osc: usize, slot: &WavetableSlot) -> Self {
         let name = slot.name().and_then(|name| {
+            if let Some((table, _)) = banks::find(&name) {
+                return Some(table.name.into());
+            }
             let stem = std::path::Path::new(&name).file_stem()?;
             Some(stem.to_string_lossy().into_owned())
         });
@@ -307,6 +311,15 @@ mod tests {
             repeat: false,
             modifiers: Modifiers::NONE,
         }]
+    }
+
+    #[test]
+    fn une_table_de_banque_s_edite_sous_son_nom() {
+        let slot = WavetableSlot::default();
+        slot.select(Some("akwf:flute".into()));
+        slot.load();
+        let e = WaveEditor::new(0, &slot);
+        assert_eq!((e.name.as_str(), e.edit.len()), ("Flûte", 17));
     }
 
     #[test]
