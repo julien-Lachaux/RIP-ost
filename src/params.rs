@@ -1,6 +1,6 @@
 //! Paramètres exposés à l'hôte. Les `id` sont enregistrés dans les projets : ne jamais les renommer.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use nice_plug::prelude::*;
 
@@ -39,7 +39,13 @@ pub struct SynthParams {
     pub glide: FloatParam,
     #[nested]
     pub modulation: ModParams,
+    /// Dernier preset chargé ou enregistré, pour l'afficher à la réouverture du projet.
+    #[persist = "preset"]
+    pub preset: Mutex<PresetName>,
 }
+
+/// Vrai pour un preset de l'utilisateur, qui peut porter le nom d'un preset d'origine, puis son nom.
+pub type PresetName = (bool, String);
 
 /// Filtre où passe une source.
 #[derive(Enum, Clone, Copy, Debug, PartialEq)]
@@ -374,6 +380,7 @@ impl Default for SynthParams {
             .with_unit(" s")
             .with_value_to_string(formatters::v2s_f32_rounded(3)),
             modulation: ModParams::default(),
+            preset: Mutex::default(),
         }
     }
 }

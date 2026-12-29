@@ -1,6 +1,7 @@
 //! Navigateur de presets : choix, passage au suivant, enregistrement.
 
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use egui::containers::menu::{MenuButton, MenuConfig, SubMenuButton};
 use egui::{
@@ -11,6 +12,7 @@ use egui::{
 use nice_plug::context::gui::GuiContext;
 
 use crate::factory::FACTORY;
+use crate::params::{PresetName, SynthParams};
 use crate::ui::{focus_ring, menu_item, menu_row};
 use crate::{presets, theme};
 
@@ -22,6 +24,10 @@ struct Entry {
 }
 
 impl Entry {
+    fn preset(&self) -> PresetName {
+        (self.category.is_none(), self.name.clone())
+    }
+
     fn category(&self) -> &'static str {
         self.category.unwrap_or("Mes presets")
     }
@@ -39,7 +45,7 @@ enum Filter {
 /// Texte comparable : sans majuscules ni accents, même décomposés.
 fn fold(text: &str) -> String {
     let mut folded = String::with_capacity(text.len());
-    for c in text.chars().flat_map(char::to_lowercase) {
+    for c in text.to_lowercase().replace('œ', "oe").chars() {
         folded.push(match c {
             'à' | 'â' | 'ä' => 'a',
             'ç' => 'c',
@@ -116,6 +122,8 @@ pub struct Browser {
     dir: Option<PathBuf>,
     entries: Vec<Entry>,
     current: Option<Entry>,
+    /// Dernier nom lu dans l'état du plugin.
+    seen: PresetName,
     /// Nom saisi pour l'enregistrement.
     name: String,
     status: String,
@@ -137,6 +145,7 @@ impl Browser {
             dir,
             entries: Vec::new(),
             current: None,
+            seen: PresetName::default(),
             name: String::new(),
             status: String::new(),
             confirm: false,
@@ -171,8 +180,32 @@ impl Browser {
         self.entries = factory.chain(user).collect();
     }
 
+    /// Affiche le nom gardé dans l'état du plugin quand il change : l'hôte a pu recharger un projet.
+    fn follow(&mut self, preset: &Mutex<PresetName>) {
+        let preset = preset.lock().unwrap();
+        if *preset == self.seen {
+            return;
+        }
+        self.seen = preset.clone();
+        // Un preset absent de cette machine garde son nom affiché.
+        let known = self.entries.iter().find(|e| e.preset() == *preset);
+        self.current = known.cloned().or_else(|| {
+            (!preset.1.is_empty()).then(|| Entry {
+                category: None,
+                name: preset.1.clone(),
+            })
+        });
+    }
+
     /// Barre de presets. `message` reçoit le résultat d'un chargement ou d'un enregistrement.
-    pub fn ui(&mut self, ui: &mut Ui, context: &GuiContext, message: &mut String) {
+    pub fn ui(
+        &mut self,
+        ui: &mut Ui,
+        params: &SynthParams,
+        context: &GuiContext,
+        message: &mut String,
+    ) {
+        self.follow(&params.preset);
         let mut chosen = None;
         let step = |ui: &mut Ui, text: &str, name: &str| {
             let response = ui.button(text).on_hover_text(name);
@@ -216,7 +249,7 @@ impl Browser {
         let stay = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
         MenuButton::new("Enregistrer…")
             .config(stay)
-            .ui(ui, |ui| self.save_menu(ui, context, message));
+            .ui(ui, |ui| self.save_menu(ui, params, context, message));
         if let Some(entry) = chosen {
             self.load(context, entry);
             message.clone_from(&self.status);
@@ -392,7 +425,13 @@ impl Browser {
         });
     }
 
-    fn save_menu(&mut self, ui: &mut Ui, context: &GuiContext, message: &mut String) {
+    fn save_menu(
+        &mut self,
+        ui: &mut Ui,
+        params: &SynthParams,
+        context: &GuiContext,
+        message: &mut String,
+    ) {
         let label = ui.label("Nom du preset");
         let field = ui
             .add(TextEdit::singleline(&mut self.name).desired_width(260.0))
@@ -407,10 +446,10 @@ impl Browser {
         }
         let saved = ui.horizontal(|ui| {
             if !self.confirm {
-                return ui.button("Enregistrer").clicked() && self.save(context, false);
+                return ui.button("Enregistrer").clicked() && self.save(params, context, false);
             }
             if ui.button("Remplacer").clicked() {
-                return self.save(context, true);
+                return self.save(params, context, true);
             }
             if ui.button("Annuler").clicked() {
                 self.confirm = false;
@@ -452,7 +491,9 @@ impl Browser {
         };
         self.confirm = false;
         self.status = match state {
-            Ok(state) => {
+            Ok(mut state) => {
+                let name = serde_json::to_string(&entry.preset()).expect("du texte simple");
+                state.fields.insert("preset".into(), name);
                 context.set_state(state);
                 self.name.clone_from(&entry.name);
                 String::new()
@@ -464,7 +505,7 @@ impl Browser {
     }
 
     /// Vrai quand le preset est enregistré.
-    fn save(&mut self, context: &GuiContext, replace: bool) -> bool {
+    fn save(&mut self, params: &SynthParams, context: &GuiContext, replace: bool) -> bool {
         let dir = match self.dir() {
             Ok(dir) => dir,
             Err(e) => {
@@ -480,10 +521,12 @@ impl Browser {
         match presets::save(&dir, &self.name, &context.get_state(), replace) {
             Ok(name) => {
                 self.status = format!("« {name} » est enregistré.");
-                self.current = Some(Entry {
+                let entry = Entry {
                     category: None,
                     name,
-                });
+                };
+                *params.preset.lock().unwrap() = entry.preset();
+                self.current = Some(entry);
                 self.refresh();
                 true
             }
@@ -503,7 +546,7 @@ impl Browser {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
 
     use egui::{Event, RawInput};
     use nice_plug::plugin::ParamValue;
@@ -546,6 +589,7 @@ mod tests {
     struct Bench {
         browser: Browser,
         context: GuiContext,
+        params: SynthParams,
         dir: PathBuf,
     }
 
@@ -557,13 +601,14 @@ mod tests {
             Self {
                 browser: Browser::new(Some(dir.clone())),
                 context: GuiContext::new(Arc::new(Host(Mutex::new(init)))),
+                params: SynthParams::default(),
                 dir,
             }
         }
         fn save(&mut self, name: &str, value: f32, replace: bool) {
             set_attack(&self.context, value);
             self.browser.name = name.into();
-            self.browser.save(&self.context, replace);
+            self.browser.save(&self.params, &self.context, replace);
         }
         fn frame(&mut self, ctx: &egui::Context, events: Vec<Event>) {
             let input = RawInput {
@@ -571,7 +616,8 @@ mod tests {
                 ..Default::default()
             };
             let mut output = ctx.run_ui(input, |ui| {
-                self.browser.ui(ui, &self.context, &mut String::new());
+                self.browser
+                    .ui(ui, &self.params, &self.context, &mut String::new());
             });
             output.textures_delta.clear();
         }
@@ -665,11 +711,36 @@ mod tests {
         };
         assert_eq!(names("SIRENE", Filter::All), ["Sirène", "Ma sirène à moi"]);
         assert_eq!(names("sire\u{300}ne", Filter::Factory), ["Sirène"]);
+        assert_eq!(fold("Cœur ÇÀ"), "coeur ca");
         assert_eq!(names("", Filter::User), ["Ma sirène à moi"]);
         assert_eq!(names("mental kick", Filter::All), ["Kick mentalcore"]);
         assert_eq!(names("", Filter::Category("Acidcore")).len(), 6);
         assert!(names("sirène", Filter::Category("Acidcore")).is_empty());
         assert_eq!(names("", Filter::All).len(), FACTORY.len() + 1);
+    }
+
+    #[test]
+    fn le_nom_suit_l_etat_recharge_par_l_hote() {
+        let mut b = Bench::new("nom");
+        let ctx = egui::Context::default();
+        b.step(1);
+        let name = |b: &Bench| b.browser.current.as_ref().map(|e| e.name.clone());
+        assert_eq!(name(&b).unwrap(), "Init");
+        let saved = b.context.get_state();
+        // Le projet rouvert contient le preset ; un état plus ancien remplace ensuite ce nom.
+        b.params.deserialize_fields(&saved.fields);
+        b.browser.current = None;
+        b.press(&ctx, None);
+        assert_eq!(name(&b).unwrap(), "Init");
+        for (user, preset, category) in [
+            (false, "Hoover", Some("Frenchcore")),
+            (true, "Absent", None),
+        ] {
+            *b.params.preset.lock().unwrap() = (user, preset.into());
+            b.press(&ctx, None);
+            assert_eq!(name(&b).unwrap(), preset);
+            assert_eq!(b.browser.current.as_ref().unwrap().category, category);
+        }
     }
 
     #[test]
