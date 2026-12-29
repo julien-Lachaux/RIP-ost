@@ -67,6 +67,16 @@ impl Warp {
         self.mode == WarpMode::Fm
     }
 
+    /// Phase lue après déformation, pour le dessin : sans les protections contre le repliement de `read`.
+    pub fn phase(self, phase: f32, modulator: f32) -> f32 {
+        match self.mode {
+            WarpMode::Off => phase,
+            WarpMode::Sync => wrap(phase * self.depth),
+            WarpMode::BendPlus | WarpMode::BendMinus => bend(phase, self.depth).0,
+            WarpMode::Fm => wrap(phase + self.depth * modulator),
+        }
+    }
+
     /// Lit la table à `phase` après déformation. `level` est le niveau sans déformation, `inc` est en cycles par
     /// échantillon, sous 0,5. `modulator` contient les deux dernières valeurs de l'oscillateur suivant, la plus récente
     /// d'abord.
