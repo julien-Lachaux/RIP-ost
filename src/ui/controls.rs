@@ -1,8 +1,8 @@
 //! Contrôles communs aux vues : curseur, menus et envoi des réglages à l'hôte.
 
 use egui::{
-    Align, Button, Layout, Rect, Response, Slider, SliderClamping, Stroke, StrokeKind, Ui,
-    UiBuilder, vec2,
+    Align, Button, IntoAtoms, Layout, Rect, Response, Slider, SliderClamping, Stroke, StrokeKind,
+    Ui, UiBuilder, vec2,
 };
 use nice_plug::prelude::*;
 
@@ -89,9 +89,14 @@ pub fn focus_ring(ui: &Ui, response: &Response) {
 
 /// Ligne d'un menu déroulant, vraie quand elle est choisie.
 pub fn menu_item(ui: &mut Ui, selected: bool, text: &str) -> bool {
+    menu_row(ui, selected, text).clicked()
+}
+
+/// La même ligne, avec sa réponse entière.
+pub fn menu_row<'a>(ui: &mut Ui, selected: bool, text: impl IntoAtoms<'a>) -> Response {
     let response = ui.selectable_label(selected, text);
     focus_ring(ui, &response);
-    response.clicked()
+    response
 }
 
 /// Valeur affichée, à la française : virgule décimale et signe « − ».

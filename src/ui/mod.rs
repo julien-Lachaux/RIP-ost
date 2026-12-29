@@ -28,7 +28,7 @@ use crate::modulation::Source;
 use crate::params::SynthParams;
 use crate::{presets, theme};
 use controls::{control, tab};
-pub use controls::{focus_ring, menu_item};
+pub use controls::{focus_ring, menu_item, menu_row};
 use footer::Look;
 
 const WIDTH: f32 = 1280.0;
@@ -185,7 +185,9 @@ fn draw(ui: &mut Ui, params: &SynthParams, context: &GuiContext, state: &mut Sta
     // Tout se dessine pour cette taille : le coin de la fenêtre change le zoom.
     let window = Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, HEIGHT));
     ui.painter().rect_filled(ui.max_rect(), 0.0, theme.bg);
-    if cx.state.armed.is_some() && ui.input(|i| i.key_pressed(Key::Escape)) {
+    // Échap ferme d'abord le navigateur de presets.
+    let released = cx.state.armed.is_some() && !cx.state.browser.open;
+    if released && ui.input(|i| i.key_pressed(Key::Escape)) {
         cx.state.armed = None;
         cx.state.message.clear();
     }
@@ -415,10 +417,10 @@ mod tests {
 
     #[test]
     fn les_vues_se_choisissent_au_clavier() {
-        // Quatre éléments dans la barre de presets, puis les vues, le curseur et la saisie du gain, et Réglages.
+        // Cinq éléments dans la barre de presets, puis les vues, le curseur et la saisie du gain, et Réglages.
         for (i, (view, _)) in VIEWS.into_iter().enumerate() {
             let gain = if view == View::Reglages { 2 } else { 0 };
-            assert_eq!(choose(4 + i + gain + 1).view, view);
+            assert_eq!(choose(5 + i + gain + 1).view, view);
         }
     }
 
@@ -619,11 +621,16 @@ mod tests {
             links::connect(&p.modulation.routes, setter, Source::Lfo1, dest, 0.2);
         }
         let mut faults = Vec::new();
-        for (view, view_name) in VIEWS {
+        // Éléments des vues : le navigateur, essayé en dernier, les bloque.
+        let mut behind = Vec::new();
+        let views = VIEWS.map(|(view, name)| (view, name, false));
+        let browser = (View::Voix, "Navigateur de presets", true);
+        for (view, view_name, open) in views.into_iter().chain([browser]) {
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
             let mut state = State::new(Browser::new(None));
             state.view = view;
+            state.browser.open = open;
             let mut time = 0.0;
             let mut frame = |events| {
                 // Le défilement est animé.
@@ -711,10 +718,15 @@ mod tests {
             let output = frame(vec![]);
             for (id, node) in output.platform_output.accesskit_update.unwrap().nodes {
                 let reachable = node.supports_action(egui::accesskit::Action::Focus);
-                if reachable && !node.is_disabled() && !seen.contains(&id) {
+                let blocked = open && behind.contains(&id);
+                if reachable && !node.is_disabled() && !blocked && !seen.contains(&id) {
                     faults.push(format!("{view_name} : {:?} jamais atteint", node.label()));
                 }
+                if blocked && seen.contains(&id) {
+                    faults.push(format!("{view_name} : {:?} derrière", node.label()));
+                }
             }
+            behind.extend(seen);
         }
         assert!(faults.is_empty(), "{}", faults.join("\n"));
     }
