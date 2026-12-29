@@ -18,7 +18,7 @@ use crate::wave_view::{WaveEditor, waveform};
 use crate::wavetables::{self, WavetableSlot};
 
 const WIDTH: f32 = 960.0;
-const HEIGHT: f32 = 580.0;
+const HEIGHT: f32 = 642.0;
 
 pub struct Gui {
     params: Arc<SynthParams>,
@@ -106,6 +106,8 @@ fn draw(
                 control(ui, setter, "Largeur", &osc.width);
                 control(ui, setter, "Panoramique", &osc.pan);
                 control(ui, setter, "Phase de départ", &osc.phase);
+                control(ui, setter, "Déformation", &osc.warp);
+                control(ui, setter, "Quantité de déformation", &osc.warp_amount);
             }
             let ui = &mut columns[2];
             ui.heading("Filtre");
@@ -319,7 +321,14 @@ mod tests {
             clavier(&osc.semis);
             clavier(&osc.fine);
             clavier(&osc.unison);
-            for param in [&osc.detune, &osc.width, &osc.pan, &osc.phase] {
+            clavier(&osc.warp);
+            for param in [
+                &osc.detune,
+                &osc.width,
+                &osc.pan,
+                &osc.phase,
+                &osc.warp_amount,
+            ] {
                 clavier(param);
             }
         }

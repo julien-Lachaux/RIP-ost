@@ -15,7 +15,7 @@ const CANVAS_HEIGHT: f32 = 400.0;
 /// Pas des flèches haut et bas, sur une amplitude de -1 à 1.
 const KEY_STEP: f32 = 0.05;
 
-/// Onde jouée à cette position de la table, avant les modulations.
+/// Onde de la table à cette position, avant les modulations et la déformation.
 pub fn waveform(ui: &mut Ui, table: &Wavetable, position: f32) {
     let size = vec2(ui.available_width(), VIEW_HEIGHT);
     let (response, painter) = ui.allocate_painter(size, Sense::hover());

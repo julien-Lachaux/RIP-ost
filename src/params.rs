@@ -9,6 +9,7 @@ use crate::effects_params::EffectsParams;
 use crate::filter::FilterType;
 use crate::modulation::HostTarget;
 use crate::modulation::params::ModParams;
+use crate::warp::WarpMode;
 use crate::wavetables::WavetableSlot;
 
 #[derive(Params)]
@@ -83,6 +84,10 @@ pub struct OscParams {
     pub pan: FloatParam,
     #[id = "phase"]
     pub phase: FloatParam,
+    #[id = "warp"]
+    pub warp: EnumParam<WarpMode>,
+    #[id = "warp_amount"]
+    pub warp_amount: FloatParam,
 }
 
 impl OscParams {
@@ -134,6 +139,8 @@ impl OscParams {
             width: percent(format!("Osc {n} Largeur"), 0.5),
             pan: percent_from(-1.0, format!("Osc {n} Panoramique"), 0.0),
             phase: percent(format!("Osc {n} Phase"), 0.0),
+            warp: EnumParam::new(format!("Osc {n} Déformation"), WarpMode::Off),
+            warp_amount: percent(format!("Osc {n} Quantité de déformation"), 0.0),
         }
     }
 }
