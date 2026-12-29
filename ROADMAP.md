@@ -43,7 +43,7 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 
 - [x] Import de wavetables WAV, dont le découpage en trames de 2048 échantillons utilisé par Serum
 - [x] Banques de tables existantes, sous CC0 : AKWF-FREE et WaveEdit Online
-- [ ] Fuzzing du lecteur WAV avec `cargo-fuzz` (en attendant, un test abîme l'en-tête au hasard)
+- [x] Fuzzing du lecteur WAV avec `cargo-fuzz`
 - [x] Modes de déformation (sync, bend, FM entre oscillateurs)
 - [ ] Navigateur de presets et banque d'origine
 - [ ] Éditeur de wavetables
@@ -56,7 +56,8 @@ Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taill
 - [ ] Réglages des effets dans la fenêtre du plugin
 - [ ] Delay synchronisé au tempo
 - [ ] Mesure du coût processeur à 16 voix avec unisson, SIMD si la mesure le justifie
-- [ ] Archive Linux publiée avec ses sommes de contrôle, `cargo audit` en CI
+- [x] `cargo audit` en CI, archive Linux préparée avec ses sommes de contrôle
+- [ ] Archive Linux publiée
 
 ## Décisions prises
 

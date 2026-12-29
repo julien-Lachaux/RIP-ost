@@ -157,19 +157,7 @@ impl Default for SynthParams {
             decay: seconds("Déclin", 0.3, 0.001, 10.0),
             sustain: percent("Maintien", 0.7),
             release: seconds("Relâchement", 0.2, 0.001, 10.0),
-            gain: FloatParam::new(
-                "Gain",
-                util::db_to_gain(-12.0),
-                FloatRange::Skewed {
-                    min: 0.0,
-                    max: 1.0,
-                    factor: 0.4,
-                },
-            )
-            .with_smoother(SmoothingStyle::Linear(10.0))
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_gain_to_db(1))
-            .with_string_to_value(formatters::s2v_f32_gain_to_db()),
+            gain: volume("Gain", util::db_to_gain(-12.0)),
             effects: EffectsParams::default(),
             filter: FilterParams::default(),
             sub: percent("Sub", 0.0),
@@ -232,6 +220,23 @@ impl Default for FilterParams {
             release: seconds("Filtre Relâchement", 0.2, 0.001, 10.0),
         }
     }
+}
+
+/// Volume de -∞ à 0 dB.
+pub(crate) fn volume(name: impl Into<String>, default: f32) -> FloatParam {
+    FloatParam::new(
+        name,
+        default,
+        FloatRange::Skewed {
+            min: 0.0,
+            max: 1.0,
+            factor: 0.4,
+        },
+    )
+    .with_smoother(SmoothingStyle::Linear(10.0))
+    .with_unit(" dB")
+    .with_value_to_string(formatters::v2s_f32_gain_to_db(1))
+    .with_string_to_value(formatters::s2v_f32_gain_to_db())
 }
 
 pub(crate) fn percent(name: impl Into<String>, default: f32) -> FloatParam {

@@ -9,7 +9,7 @@ use crate::effects::{
     CHAINS, COPIES, ChorusSettings, CompSettings, DelaySettings, DistortionSettings, EqSettings,
     Kind, MAX_DELAY, ReverbSettings, SLOTS, Settings,
 };
-use crate::params::{percent, seconds};
+use crate::params::{percent, seconds, volume};
 
 /// `COPIES` exemplaires de chaque effet, tous absents au départ.
 ///
@@ -18,6 +18,8 @@ use crate::params::{percent, seconds};
 /// réglages ne changent pas de paramètre, son automation le suit quand on le déplace.
 #[derive(Params)]
 pub struct EffectsParams {
+    #[nested(array, group = "Chaîne")]
+    pub chains: [ChainParams; CHAINS],
     #[nested(array, group = "Distorsion")]
     pub distortion: [DistortionParams; COPIES],
     #[nested(array, group = "Chorus")]
@@ -30,6 +32,12 @@ pub struct EffectsParams {
     pub eq: [EqParams; COPIES],
     #[nested(array, group = "Compresseur")]
     pub comp: [CompParams; COPIES],
+}
+
+#[derive(Params)]
+pub struct ChainParams {
+    #[id = "chain_volume"]
+    pub volume: FloatParam,
 }
 
 #[derive(Params)]
@@ -135,6 +143,9 @@ pub struct CompParams {
 impl Default for EffectsParams {
     fn default() -> Self {
         Self {
+            chains: from_fn(|n| ChainParams {
+                volume: volume(format!("Chaîne {} Volume", n + 1), 1.0),
+            }),
             distortion: copies("Distorsion", |name, position, chain, on| DistortionParams {
                 position,
                 chain,
@@ -281,6 +292,7 @@ impl EffectsParams {
         }
         Settings {
             chain: chains,
+            volume: from_fn(|n| self.chains[n].volume.value()),
             position,
             mix,
             distortion: from_fn(|n| DistortionSettings {
@@ -334,7 +346,7 @@ mod tests {
 
     use nice_plug::prelude::{Param, ParamFlags, Params};
 
-    use crate::effects::{COPIES, Kind, SLOTS};
+    use crate::effects::{CHAINS, COPIES, Kind, SLOTS};
     use crate::params::SynthParams;
 
     #[test]
@@ -360,6 +372,7 @@ mod tests {
         let params = SynthParams::default().effects;
         assert_eq!(params.settings().position, [0; SLOTS]);
         assert_eq!(params.settings().chain, [0; SLOTS]);
+        assert_eq!(params.settings().volume, [1.0; CHAINS]);
         let position = &params.delay[1].position;
         assert!(position.flags().contains(ParamFlags::NON_AUTOMATABLE));
         assert_eq!(position.to_string(), "Absent");
