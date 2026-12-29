@@ -238,6 +238,8 @@ fn filters(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter) {
             ui.add_space(12.0);
         }
     });
+    // L'hôte peut appliquer un ajout ou une suppression après l'image en cours.
+    ui.ctx().request_repaint_after(Duration::from_millis(250));
 }
 
 /// Change un réglage en un seul geste pour l'hôte.
