@@ -8,6 +8,7 @@ pub mod params;
 use nice_plug::prelude::Enum;
 
 use crate::dsp::OSCS;
+use crate::effects::COPIES;
 use crate::envelope::{Adsr, Envelope, Rates};
 use lfo::{Drawings, Lfo};
 
@@ -158,10 +159,35 @@ pub enum Dest {
     #[id = "filter6_resonance"]
     #[name = "Filtre 6 Résonance"]
     Filter6Resonance,
+    #[id = "fxfilter1_cutoff"]
+    #[name = "Filtre effet 1 Coupure"]
+    EffectFilter1Cutoff,
+    #[id = "fxfilter2_cutoff"]
+    #[name = "Filtre effet 2 Coupure"]
+    EffectFilter2Cutoff,
+    #[id = "fxfilter3_cutoff"]
+    #[name = "Filtre effet 3 Coupure"]
+    EffectFilter3Cutoff,
+    #[id = "fxfilter4_cutoff"]
+    #[name = "Filtre effet 4 Coupure"]
+    EffectFilter4Cutoff,
+    #[id = "fxfilter5_cutoff"]
+    #[name = "Filtre effet 5 Coupure"]
+    EffectFilter5Cutoff,
+    #[id = "fxfilter6_cutoff"]
+    #[name = "Filtre effet 6 Coupure"]
+    EffectFilter6Cutoff,
+    #[id = "fxfilter7_cutoff"]
+    #[name = "Filtre effet 7 Coupure"]
+    EffectFilter7Cutoff,
+    #[id = "fxfilter8_cutoff"]
+    #[name = "Filtre effet 8 Coupure"]
+    EffectFilter8Cutoff,
 }
 
 /// La dernière destination de la liste.
-const DESTS: usize = Dest::Filter6Resonance as usize + 1;
+const DESTS: usize = Dest::EffectFilter8Cutoff as usize + 1;
+const _: () = assert!(COPIES == 8);
 
 impl Dest {
     /// Vrai pour la coupure et la résonance du filtre `f`.
@@ -178,22 +204,27 @@ impl Dest {
     /// Valeur du réglage sous cette modulation, dans son unité, comme le moteur l'applique.
     pub fn shifted(self, plain: f32, amount: f32) -> f32 {
         let offset = amount * self.range();
-        let i = self as usize;
         if self == Self::SubPitch {
             // Le sub se règle en octaves.
             plain + offset / 12.0
-        } else if (Self::Filter1Cutoff as usize..=Self::Filter6Cutoff as usize).contains(&i) {
+        } else if self.is_cutoff() {
             plain * (offset / 12.0).exp2()
         } else {
             plain + offset
         }
     }
 
+    fn is_cutoff(self) -> bool {
+        let i = self as usize;
+        (Self::Filter1Cutoff as usize..=Self::Filter6Cutoff as usize).contains(&i)
+            || i >= Self::EffectFilter1Cutoff as usize
+    }
+
     fn range(self) -> f32 {
         let i = self as usize;
         if (Self::Osc1Pitch as usize..=Self::Noise2Pitch as usize).contains(&i) {
             PITCH_RANGE
-        } else if (Self::Filter1Cutoff as usize..=Self::Filter6Cutoff as usize).contains(&i) {
+        } else if self.is_cutoff() {
             CUTOFF_RANGE
         } else {
             1.0
@@ -317,6 +348,11 @@ impl VoiceMod {
     /// À ajouter à la coupure du filtre, en demi-tons.
     pub fn cutoff(&self, filter: usize) -> f32 {
         self.value[Dest::Filter1Cutoff as usize + filter]
+    }
+
+    /// À ajouter à la coupure de chaque filtre des chaînes d'effets, en demi-tons.
+    pub fn effect_cutoffs(&self) -> [f32; COPIES] {
+        std::array::from_fn(|n| self.value[Dest::EffectFilter1Cutoff as usize + n])
     }
 
     /// À ajouter à la résonance du filtre.
@@ -670,6 +706,10 @@ mod tests {
                 let want = [0, 1].map(|i| if hits[i] { full[i] } else { 0.0 });
                 assert_eq!([v.cutoff(f), v.resonance(f)], want, "{name}");
                 assert_eq!(dest.targets_filter(f), hits[0] || hits[1], "{name}");
+            }
+            for (n, got) in v.effect_cutoffs().into_iter().enumerate() {
+                let hit = name == format!("Filtre effet {} Coupure", n + 1);
+                assert_eq!(got, if hit { 0.25 * CUTOFF_RANGE } else { 0.0 }, "{name}");
             }
         }
         assert_eq!(Dest::variants().len(), DESTS);

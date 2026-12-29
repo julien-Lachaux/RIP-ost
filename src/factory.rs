@@ -187,9 +187,7 @@ mod tests {
                 break;
             }
             assert!(i < hold + 15 * second, "une voix ne s'éteint pas");
-            let chains = plugin.engine.tick(&plugin.next_mix());
-            let gain = plugin.params.gain.smoothed.next();
-            for x in plugin.effects.tick(chains).map(|x| x * gain) {
+            for x in plugin.tick() {
                 assert!(x.is_finite());
                 peak = peak.max(x.abs());
                 energy += x * x / 2.0;

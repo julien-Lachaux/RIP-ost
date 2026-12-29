@@ -11,9 +11,12 @@ use nice_plug::prelude::*;
 use super::Cx;
 use super::controls::{control, menu_item, panel_at, set};
 use super::knob::Knob;
+use super::modulation::menu;
 use crate::dsp::SOURCES;
 use crate::effects::{CHAINS, COPIES, Kind};
 use crate::effects_edit::{self as edit, Copy};
+use crate::filter::FilterType;
+use crate::modulation::Dest;
 use crate::params::SynthParams;
 use crate::theme;
 
@@ -65,8 +68,9 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         chain_tabs(ui, cx, &used, chain);
         sources(ui, cx, &used, chain);
-        // Sous la liste : le volume, un titre et trois rangées de boutons.
-        let below = 20.0 + 20.0 + 3.0 * SIZE + 2.0 * 6.0 + 3.0 * 8.0;
+        // Sous la liste : le volume, un titre et les rangées de boutons.
+        let lines = Kind::ALL.len().div_ceil(2) as f32;
+        let below = 20.0 + 20.0 + lines * SIZE + (lines - 1.0) * 6.0 + 3.0 * 8.0;
         rows(ui, cx, &list, ui.available_height() - below);
         let volume = &cx.params.effects.chains[chain as usize - 1].volume;
         ui.horizontal(|ui| {
@@ -272,7 +276,7 @@ fn rows(ui: &mut Ui, cx: &mut Cx, list: &[Copy], height: f32) {
                 let delete = icon(ui, true, NARROW, Icon::Cross, &delete);
                 take_focus(&mut state.focus, Focus::Delete(copy), &delete);
                 if delete.clicked() {
-                    edit::remove(&p.effects, setter, copy);
+                    edit::remove(p, setter, copy);
                     state.message.clear();
                     let next = list.get(i + 1).or(list[..i].last()).copied();
                     if selected == Some(copy) {
@@ -402,9 +406,8 @@ fn card(ui: &mut Ui, cx: &mut Cx, list: &[Copy], copy: Copy, name: &str) {
         power(ui, cx.setter, effect.on, name);
         ui.add(Label::new(RichText::new(name).heading()).truncate())
             .on_hover_text(format!(
-                "Dans l'automation : {} {}",
-                edit::name(copy.0),
-                copy.1 + 1
+                "Dans l'automation : {}",
+                effect.on.name().trim_end_matches(" Actif")
             ));
     });
 
@@ -415,16 +418,33 @@ fn card(ui: &mut Ui, cx: &mut Cx, list: &[Copy], copy: Copy, name: &str) {
         let lines = edit::curve(&cx.params.effects, copy);
         curve(ui, preview.with_min_x(preview.left() + 16.0), &lines, name);
         let knobs = knobs.with_min_x(knobs.left() + 16.0);
-        let width = knobs.width() / effect.knobs.len() as f32;
-        for (i, (label, param)) in effect.knobs.into_iter().enumerate() {
+        let kind = (copy.0 == Kind::Filter).then(|| &cx.params.effects.filter[copy.1].kind);
+        let first = usize::from(kind.is_some());
+        let width = knobs.width() / (first + effect.knobs.len()) as f32;
+        let cell = |i: usize, label: &str| {
             let left = knobs.left() + i as f32 * width;
             let cell = Rect::from_min_size(pos2(left, knobs.center().y - 36.0), vec2(width, 72.0));
-            let cell = UiBuilder::new()
+            UiBuilder::new()
                 .id_salt(label)
                 .max_rect(cell)
-                .layout(Layout::top_down(Align::Center));
-            ui.scope_builder(cell, |ui| {
-                visible(Knob::new(label, param).show(ui, cx))
+                .layout(Layout::top_down(Align::Center))
+        };
+        if let Some(kind) = kind {
+            ui.scope_builder(cell(0, "Type"), |ui| {
+                ui.weak("Type");
+                // Sans « Désactivé » : l'interrupteur de la carte s'en charge.
+                let kinds = [FilterType::Low, FilterType::Band, FilterType::High];
+                let label = format!("{name} Type");
+                menu(ui, cx.setter, "type", label, kind, kinds.into_iter());
+            });
+        }
+        for (i, (label, param)) in effect.knobs.into_iter().enumerate() {
+            ui.scope_builder(cell(first + i, label), |ui| {
+                let mut knob = Knob::new(label, param);
+                if kind.is_some() && label == "Coupure" {
+                    knob = knob.dest(Dest::EffectFilter1Cutoff.nth(copy.1));
+                }
+                visible(knob.show(ui, cx))
                     // Le nom de l'hôte porte le numéro de l'exemplaire, pas celui affiché.
                     .accessible_name(format!("{name} {label}"))
             });
@@ -568,6 +588,7 @@ mod tests {
 
     use super::*;
     use crate::browser::Browser;
+    use crate::modulation::{Source, links};
     use crate::ui::{self, testing::Host};
 
     /// Fenêtre d'essai, à la taille de la vue dans la maquette.
@@ -785,6 +806,28 @@ mod tests {
         assert!(!w.find("Ajouter Chorus").1.is_disabled());
         w.click("Activer Delay 1");
         assert!(!w.params.effects.delay[0].on.value());
+    }
+
+    #[test]
+    fn un_filtre_retire_perd_son_type_et_ses_liaisons() {
+        let mut w = Window::new();
+        w.click("Ajouter Filtre");
+        w.click("Filtre Type : Passe-bas");
+        w.click("Passe-haut");
+        let kind = |w: &Window| w.params.effects.filter[0].kind.value();
+        assert_eq!(kind(&w), FilterType::High);
+        let host = Host::default();
+        let setter = ParamSetter::new(&host);
+        let onto = |w: &Window, dest| links::onto(&w.params.modulation.routes, dest).count();
+        for dest in [Dest::EffectFilter1Cutoff, Dest::EffectFilter2Cutoff] {
+            let routes = &w.params.modulation.routes;
+            links::connect(routes, &setter, Source::Env2, dest, 0.5);
+        }
+        w.click("Supprimer Filtre");
+        assert_eq!(onto(&w, Dest::EffectFilter1Cutoff), 0);
+        assert_eq!(onto(&w, Dest::EffectFilter2Cutoff), 1);
+        w.click("Ajouter Filtre");
+        assert_eq!(kind(&w), FilterType::Low);
     }
 
     #[test]

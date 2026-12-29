@@ -7,8 +7,9 @@ use nice_plug::prelude::*;
 
 use crate::effects::{
     CHAINS, COPIES, ChorusSettings, CompSettings, DelaySettings, DistortionSettings, EqSettings,
-    Kind, MAX_DELAY, ReverbSettings, SLOTS, Settings,
+    FilterSettings, Kind, MAX_DELAY, ReverbSettings, SLOTS, Settings,
 };
+use crate::filter::FilterType;
 use crate::params;
 use crate::params::{percent, seconds, volume};
 
@@ -33,6 +34,27 @@ pub struct EffectsParams {
     pub eq: [EqParams; COPIES],
     #[nested(array, group = "Compresseur")]
     pub comp: [CompParams; COPIES],
+    #[nested(array, group = "Filtre effet")]
+    pub filter: [FilterParams; COPIES],
+}
+
+/// Nommé « Filtre effet » pour l'hôte, qui montre aussi les filtres des voix.
+#[derive(Params)]
+pub struct FilterParams {
+    #[id = "fxfilter_position"]
+    pub position: IntParam,
+    #[id = "fxfilter_chain"]
+    pub chain: IntParam,
+    #[id = "fxfilter_on"]
+    pub on: BoolParam,
+    #[id = "fxfilter_type"]
+    pub kind: EnumParam<FilterType>,
+    #[id = "fxfilter_cutoff"]
+    pub cutoff: FloatParam,
+    #[id = "fxfilter_resonance"]
+    pub resonance: FloatParam,
+    #[id = "fxfilter_mix"]
+    pub mix: FloatParam,
 }
 
 #[derive(Params)]
@@ -224,6 +246,15 @@ impl Default for EffectsParams {
                 release: seconds(&format!("{name} Relâchement"), 0.15, 0.01, 2.0),
                 makeup: decibels(format!("{name} Gain de sortie"), 0.0, 0.0, 24.0),
             }),
+            filter: copies("Filtre effet", |name, position, chain, on| FilterParams {
+                position,
+                chain,
+                on,
+                kind: EnumParam::new(format!("{name} Type"), FilterType::Low),
+                cutoff: hertz(format!("{name} Coupure"), 2_000.0, 20.0, 20_000.0),
+                resonance: percent(format!("{name} Résonance"), 0.0),
+                mix: percent(format!("{name} Dosage"), 1.0),
+            }),
         }
     }
 }
@@ -297,6 +328,9 @@ impl EffectsParams {
             Kind::Compressor => {
                 effect!(self.comp, "Seuil" threshold, "Rapport" ratio, "Attaque" attack, "Relâche" release, "Gain sortie" makeup)
             }
+            Kind::Filter => {
+                effect!(self.filter, "Coupure" cutoff, "Résonance" resonance, "Dosage" mix)
+            }
         }
     }
 
@@ -331,6 +365,8 @@ impl EffectsParams {
             place(Kind::Equalizer, n, &p.position, &p.chain, &p.on, 1.0);
             let p = &self.comp[n];
             place(Kind::Compressor, n, &p.position, &p.chain, &p.on, 1.0);
+            let p = &self.filter[n];
+            place(Kind::Filter, n, &p.position, &p.chain, &p.on, p.mix.value());
         }
         Settings {
             chain: chains,
@@ -364,6 +400,11 @@ impl EffectsParams {
                 attack: self.comp[n].attack.value(),
                 release: self.comp[n].release.value(),
                 makeup_db: self.comp[n].makeup.value(),
+            }),
+            filter: from_fn(|n| FilterSettings {
+                kind: self.filter[n].kind.value(),
+                cutoff: self.filter[n].cutoff.value(),
+                resonance: self.filter[n].resonance.value(),
             }),
         }
     }
@@ -426,7 +467,7 @@ mod tests {
         let params = SynthParams::default().effects;
         let s = params.settings();
         // Les dosages par défaut diffèrent d'un type à l'autre.
-        let mixes = [1.0, 0.5, 0.3, 0.25, 1.0, 1.0];
+        let mixes = [1.0, 0.5, 0.3, 0.25, 1.0, 1.0, 1.0];
         for (kind, expected) in Kind::ALL.into_iter().zip(mixes) {
             for n in 0..COPIES {
                 assert_eq!(s.mix[kind.slot(n)], expected, "{kind:?} {n}");
