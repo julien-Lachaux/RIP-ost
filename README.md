@@ -36,6 +36,10 @@ cargo clippy --all-targets -- -D warnings
 
 La CI valide aussi les plugins compilés avec [clap-validator](https://github.com/free-audio/clap-validator) et [pluginval](https://github.com/Tracktion/pluginval).
 
+## Branches
+
+Le développement se fait sur `develop` : chaque branche en part et y revient par une pull request. `main` ne reçoit que les releases.
+
 ## Code
 
 | Fichier | Rôle |
