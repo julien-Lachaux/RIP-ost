@@ -26,3 +26,45 @@ jobs:
           echo "c01c49d8063965c4c2dea8324468336768f5c9139e0b1caebde14c2400b55352  $RUNNER_TEMP/pluginval.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/pluginval.zip" -d "$RUNNER_TEMP"
           xvfb-run -a "$RUNNER_TEMP/pluginval" --strictness-level 8 --skip-gui-tests --validate target/bundled/RIP-ost.vst3
+      - name: Préparer l'archive Linux
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/about.tar.gz" https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz
+          echo "3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4  $RUNNER_TEMP/about.tar.gz" | sha256sum -c
+          tar xf "$RUNNER_TEMP/about.tar.gz" -C ~/.cargo/bin --strip-components=1 --wildcards '*/cargo-about'
+          scripts/archive.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-linux
+          path: |
+            target/dist/*.tar.gz
+            target/dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Chercher les failles connues des dépendances
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/audit.tgz" https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-musl-v0.23.0.tgz
+          echo "4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811  $RUNNER_TEMP/audit.tgz" | sha256sum -c
+          tar xf "$RUNNER_TEMP/audit.tgz" -C "$RUNNER_TEMP" --strip-components=1 --wildcards '*/cargo-audit'
+          "$RUNNER_TEMP/cargo-audit" audit
+  fuzz:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Fuzzer le lecteur WAV
+        env:
+          # Les sanitizers sont réservés à nightly ; ceci les ouvre sur la version stable.
+          RUSTC_BOOTSTRAP: 1
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/fuzz.tar.gz" https://github.com/rust-fuzz/cargo-fuzz/releases/download/0.13.2/cargo-fuzz-0.13.2-x86_64-unknown-linux-musl.tar.gz
+          echo "b5b704018b63e0f151c17a057ac53b5111e1db545d1b9f72fee79f08a545931c  $RUNNER_TEMP/fuzz.tar.gz" | sha256sum -c
+          tar xf "$RUNNER_TEMP/fuzz.tar.gz" -C ~/.cargo/bin cargo-fuzz
+          mkdir -p fuzz/corpus/wav
+          cargo fuzz run --target x86_64-unknown-linux-gnu wav fuzz/corpus/wav fuzz/seeds/wav -- -max_total_time=60 -max_len=16384
