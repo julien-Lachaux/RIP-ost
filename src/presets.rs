@@ -15,6 +15,8 @@ use crate::dsp::Wavetable;
 use crate::params::SynthParams;
 use crate::wavetables;
 
+/// Champ du projet qui n'entre pas dans un preset : la taille de la fenêtre.
+const WINDOW: &str = "zoom";
 const EXTENSION: &str = "ripost";
 const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_NAME_BYTES: usize = 100;
@@ -47,10 +49,13 @@ pub fn parse(bytes: &[u8]) -> Result<PluginState, String> {
     }
     // Même règle pour les champs `#[persist]`. nice-plug laisse sa valeur par défaut à un champ illisible.
     defaults.deserialize_fields(&state.fields);
+    let mut fields = defaults.serialize_fields();
+    // Un champ absent laisse la fenêtre comme elle est.
+    fields.remove(WINDOW);
     Ok(PluginState {
         version: state.version,
         params,
-        fields: defaults.serialize_fields(),
+        fields,
     })
 }
 
@@ -136,7 +141,9 @@ pub fn save(dir: &Path, name: &str, state: &PluginState, replace: bool) -> Resul
     if !replace && exists(dir, name) {
         return Err("ce nom est déjà pris".into());
     }
-    let json = serde_json::to_vec_pretty(state).map_err(|e| e.to_string())?;
+    let mut state = state.clone();
+    state.fields.remove(WINDOW);
+    let json = serde_json::to_vec_pretty(&state).map_err(|e| e.to_string())?;
     // Un preset que la lecture refuserait serait perdu.
     parse(&json)?;
     // Écrit à côté puis renomme : une coupure ne laisse pas de preset à moitié écrit.
@@ -240,6 +247,27 @@ mod tests {
             "pas celle du son précédent"
         );
         assert!(!fields.contains_key("futur"));
+    }
+
+    #[test]
+    fn la_taille_de_la_fenetre_suit_le_projet_mais_jamais_un_preset() {
+        let project = SynthParams::default();
+        project.zoom.store(Some(1.5));
+        let mut state = preset(r#""gain":{"f32":0.5}"#).unwrap();
+        state.fields = project.serialize_fields();
+        let reopened = SynthParams::default();
+        reopened.deserialize_fields(&state.fields);
+        assert_eq!(reopened.zoom.load(), Some(1.5));
+
+        let dir = Dir::new("fenetre");
+        save(&dir.0, "Son", &state, false).unwrap();
+        let file = fs::read_to_string(path(&dir.0, "Son").unwrap()).unwrap();
+        assert!(!file.contains(WINDOW));
+        // Même un preset modifié à la main ne change pas la fenêtre ouverte.
+        let json = serde_json::to_vec(&state).unwrap();
+        reopened.zoom.store(Some(0.8));
+        reopened.deserialize_fields(&parse(&json).unwrap().fields);
+        assert_eq!(reopened.zoom.load(), Some(0.8));
     }
 
     #[test]

@@ -4,6 +4,7 @@ use egui::{Align2, Button, FontId, LayerId, Order, Role, Sense, Ui, WidgetInfo, 
 use nice_plug::prelude::*;
 
 use super::Cx;
+use super::controls::subtitle;
 use super::knob::Knob;
 use crate::modulation::{Dest, Source, links};
 use crate::theme;
@@ -54,7 +55,7 @@ fn section(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) {
 }
 
 fn sources(ui: &mut Ui, cx: &mut Cx) {
-    ui.strong("Sources de modulation");
+    subtitle(ui, "Sources de modulation");
     let width = (ui.available_width() - 4.0 * GAP) / 5.0;
     for row in SOURCES.chunks(5) {
         ui.horizontal(|ui| {
@@ -141,7 +142,7 @@ fn current(ui: &mut Ui, cx: &mut Cx) {
         (None, Some(look)) => format!("{} : {}", look.name, look.value),
         (None, None) => "Réglage en cours".into(),
     };
-    ui.strong(title);
+    subtitle(ui, &title);
     let dest = look.and_then(|l| l.dest);
     let mut linked = dest.into_iter().flat_map(|d| links::onto(routes, d));
     let hint = if !cx.state.message.is_empty() {
@@ -157,7 +158,7 @@ fn current(ui: &mut Ui, cx: &mut Cx) {
     } else {
         "Fais glisser une source sur ce bouton, ou clique sur la source puis tourne le bouton."
     };
-    ui.label(hint);
+    ui.weak(hint);
     if cx.state.armed.is_some() {
         return;
     }

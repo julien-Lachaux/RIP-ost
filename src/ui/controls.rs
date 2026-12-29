@@ -1,8 +1,8 @@
 //! Contrôles communs aux vues : curseur, menus et envoi des réglages à l'hôte.
 
 use egui::{
-    Align, Button, IntoAtoms, Layout, Rect, Response, Slider, SliderClamping, Stroke, StrokeKind,
-    Ui, UiBuilder, vec2,
+    Align, Button, IntoAtoms, Layout, Rect, Response, RichText, Slider, SliderClamping, Stroke,
+    StrokeKind, TextStyle, Ui, UiBuilder, vec2,
 };
 use nice_plug::prelude::*;
 
@@ -37,6 +37,18 @@ pub fn panel_at<R>(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui) -> R) -> R
         .rect_filled(rect, PANEL_RADIUS, theme::current().pan);
     let builder = UiBuilder::new().max_rect(rect.shrink(PANEL_MARGIN));
     add(&mut ui.new_child(builder))
+}
+
+/// Texte dans la graisse des titres, à 19 points.
+pub fn title(text: &str, ui: &Ui) -> RichText {
+    RichText::new(text)
+        .font(TextStyle::Heading.resolve(ui.style()))
+        .strong()
+}
+
+/// Titre d'une partie de panneau.
+pub fn subtitle(ui: &mut Ui, text: &str) -> Response {
+    ui.label(title(text, ui).size(15.0))
 }
 
 /// Onglet ou choix d'un groupe, haut de 32.

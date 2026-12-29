@@ -64,7 +64,7 @@ Chaque bruit peut jouer un fichier WAV : le bouton au dossier de la vue « Voix 
 
 En haut : presets, vues, gain et réglages. En bas : sources de modulation, macros et réglage en cours. Pour relier une source, glisse-la sur un bouton rotatif, ou choisis-la puis tourne le bouton ; Échap termine.
 
-Le coin en bas à droite change la taille de la fenêtre, de 60 à 200 %, à la souris ou avec les flèches. Le contenu grandit avec elle.
+Le coin en bas à droite change la taille de la fenêtre, de 60 à 200 %, à la souris ou avec les flèches. Le contenu grandit avec elle. Le projet garde cette taille, pas les presets. Sur un écran à une autre échelle, la fenêtre garde sa taille apparente.
 
 Chaque réglage a un curseur et un champ de saisie. Au clavier : Tab pour changer de réglage, flèches gauche et droite pour bouger le curseur, ou saisie d'une valeur puis Entrée.
 
@@ -74,7 +74,8 @@ La vue « Réglages » propose douze thèmes, dont dix inspirés de thèmes FL S
 
 Limites connues :
 
-- La taille de la fenêtre n'est pas enregistrée avec le projet.
+- Changer la taille de la fenêtre ne signale pas à l'hôte que le projet est modifié (limite de nice-plug) : pense à enregistrer.
+- Une grande fenêtre, enregistrée sur un grand écran, peut dépasser d'un écran plus petit.
 - Les lecteurs d'écran ne voient pas les réglages : egui-baseview ne transmet pas encore les noms à AccessKit.
 - Si l'hôte est lancé avec `EGL_PLATFORM=wayland`, l'ouverture de la fenêtre le fait planter ([baseview 386](https://github.com/RustAudio/baseview/issues/386)). Lance-le avec `env -u EGL_PLATFORM`.
 
@@ -155,6 +156,7 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/theme.rs` | Couleurs des douze thèmes, thème courant et choix gardé dans `~/.config/rip-ost/theme` |
 | `src/factory.rs` | Liste des presets d'origine, et test qui les joue tous |
 | `src/presets.rs` | Lecture, contrôle et enregistrement des presets |
+| `fonts/` | Barlow Semi Condensed, de The Barlow Project Authors, sous [OFL 1.1](fonts/OFL.txt) |
 | `presets/` | Presets d'origine, compilés dans le plugin |
 | `src/lib.rs` | Lien entre l'hôte et le moteur, export CLAP et VST3 |
 | `xtask/` | Commande `cargo xtask bundle` |
@@ -165,4 +167,4 @@ Quatre règles à garder :
 - Dans `process`, ni allocation, ni verrou, ni accès disque.
 - Les `id` des paramètres, `CLAP_ID` et `VST3_CLASS_ID` sont enregistrés dans les projets : ils ne changent plus après la première version publiée.
 - Un champ `#[persist]` vient d'un projet ou d'un preset : le code qui le lit doit borner et valider ce qu'il reçoit.
-- Le dépôt est sous licence MIT. Vital, Surge XT et Lemon Studio sont sous GPLv3 : on s'en inspire sans copier leur code.
+- Le dépôt est sous licence MIT, sauf la police de `fonts/`, sous OFL 1.1. Vital, Surge XT et Lemon Studio sont sous GPLv3 : on s'en inspire sans copier leur code.

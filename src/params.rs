@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use crossbeam_utils::atomic::AtomicCell;
 use nice_plug::prelude::*;
 
 use crate::dsp::{FILTERS, MAX_UNISON, NOISES, OSCS, Route, SOURCES, SubWave, Volume};
@@ -42,6 +43,10 @@ pub struct SynthParams {
     /// Dernier preset chargé ou enregistré, pour l'afficher à la réouverture du projet.
     #[persist = "preset"]
     pub preset: Mutex<PresetName>,
+    /// Taille de la fenêtre choisie par l'utilisateur, sans l'échelle de l'écran. Gardée par le projet, jamais par un
+    /// preset.
+    #[persist = "zoom"]
+    pub zoom: AtomicCell<Option<f32>>,
 }
 
 /// Vrai pour un preset de l'utilisateur, qui peut porter le nom d'un preset d'origine, puis son nom.
@@ -381,6 +386,7 @@ impl Default for SynthParams {
             .with_value_to_string(formatters::v2s_f32_rounded(3)),
             modulation: ModParams::default(),
             preset: Mutex::default(),
+            zoom: AtomicCell::new(None),
         }
     }
 }

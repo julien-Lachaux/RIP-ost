@@ -9,8 +9,8 @@ use egui::{
 use nice_plug::prelude::*;
 
 use super::Cx;
-use super::controls::{control, menu_item, panel_at, set};
-use super::knob::Knob;
+use super::controls::{at_right, control, menu_item, panel_at, set, subtitle};
+use super::knob::{Knob, LABEL};
 use super::modulation::menu;
 use crate::dsp::SOURCES;
 use crate::effects::{CHAINS, COPIES, Kind};
@@ -121,7 +121,16 @@ fn chain_tabs(ui: &mut Ui, cx: &mut Cx, used: &[i32], chain: i32) {
                 state.message.clear();
             }
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        at_right(ui, |ui| {
+            let more = used.len() < CHAINS;
+            let new = icon(ui, more, SIZE, Icon::Plus, "Nouvelle chaîne");
+            if new.clicked()
+                && let Some(c) = edit::add_chain(p, cx.setter)
+            {
+                state.chain = c;
+                state.message.clear();
+                state.focus = new.has_focus().then_some(Focus::Chain(c));
+            }
             let delete = format!("Supprimer la chaîne {chain}");
             let delete = icon(ui, used.len() > 1, SIZE, Icon::Cross, &delete);
             if delete.clicked() {
@@ -134,15 +143,6 @@ fn chain_tabs(ui: &mut Ui, cx: &mut Cx, used: &[i32], chain: i32) {
                     state.chain = next;
                     state.focus = delete.has_focus().then_some(Focus::Chain(next));
                 }
-            }
-            let more = used.len() < CHAINS;
-            let new = icon(ui, more, SIZE, Icon::Plus, "Nouvelle chaîne");
-            if new.clicked()
-                && let Some(c) = edit::add_chain(p, cx.setter)
-            {
-                state.chain = c;
-                state.message.clear();
-                state.focus = new.has_focus().then_some(Focus::Chain(c));
             }
         });
     });
@@ -161,7 +161,7 @@ fn sources_of(params: &SynthParams, chain: i32) -> String {
 /// Chaîne de chaque source, puis le message de la vue.
 fn sources(ui: &mut Ui, cx: &mut Cx, used: &[i32], chain: i32) {
     let (p, state, t) = (cx.params, &mut cx.state.effets, theme::current());
-    ui.strong("Chaîne de chaque source");
+    subtitle(ui, "Chaîne de chaque source");
     let sources = p.sources();
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
@@ -325,7 +325,7 @@ fn drop_rank(ui: &Ui, rects: &[Rect], from: usize, button: &Response) -> usize {
 
 fn add_buttons(ui: &mut Ui, cx: &mut Cx, chain: i32) {
     let (effects, state) = (&cx.params.effects, &mut cx.state.effets);
-    ui.strong("Ajouter à la fin");
+    subtitle(ui, "Ajouter à la fin");
     ui.spacing_mut().item_spacing.y = 6.0;
     for pair in Kind::ALL.chunks(2) {
         ui.columns(2, |columns| {
@@ -438,7 +438,7 @@ fn card(ui: &mut Ui, cx: &mut Cx, list: &[Copy], copy: Copy, name: &str) {
         };
         if let Some(sync) = sync {
             ui.scope_builder(cell(0.0, menu_width, "Synchro"), |ui| {
-                ui.weak("Synchro");
+                small(ui, "Synchro");
                 let divisions = (0..Division::variants().len()).map(Division::from_index);
                 let label = format!("{name} Synchro");
                 menu(ui, cx.setter, "synchro", label, sync, divisions);
@@ -447,7 +447,7 @@ fn card(ui: &mut Ui, cx: &mut Cx, list: &[Copy], copy: Copy, name: &str) {
         let synced = sync.is_some_and(|s| s.value() != Division::Free);
         if let Some(kind) = kind {
             ui.scope_builder(cell(0.0, menu_width, "Type"), |ui| {
-                ui.weak("Type");
+                small(ui, "Type");
                 // Sans « Désactivé » : l'interrupteur de la carte s'en charge.
                 let kinds = [FilterType::Low, FilterType::Band, FilterType::High];
                 let label = format!("{name} Type");
@@ -459,16 +459,20 @@ fn card(ui: &mut Ui, cx: &mut Cx, list: &[Copy], copy: Copy, name: &str) {
                 if synced && label == "Durée" {
                     ui.multiply_opacity(0.6);
                 }
-                let mut knob = Knob::new(label, param);
+                // Le nom de l'hôte porte le numéro de l'exemplaire, pas celui affiché.
+                let mut knob = Knob::new(label, param).group(name);
                 if kind.is_some() && label == "Coupure" {
                     knob = knob.dest(Dest::EffectFilter1Cutoff.nth(copy.1));
                 }
-                visible(knob.show(ui, cx))
-                    // Le nom de l'hôte porte le numéro de l'exemplaire, pas celui affiché.
-                    .accessible_name(format!("{name} {label}"))
+                visible(knob.show(ui, cx)).accessible_name(format!("{name} {label}"))
             });
         }
     });
+}
+
+/// Étiquette d'un menu, comme celle d'un bouton rotatif.
+fn small(ui: &mut Ui, text: &str) {
+    ui.weak(RichText::new(text).size(LABEL));
 }
 
 fn curve(ui: &mut Ui, rect: Rect, lines: &[Vec<[f32; 2]>], name: &str) {
@@ -813,6 +817,28 @@ mod tests {
             w.click("Nouvelle chaîne");
         }
         assert!(w.find("Nouvelle chaîne").1.is_disabled());
+    }
+
+    #[test]
+    fn la_barre_du_bas_montre_le_numero_de_la_carte() {
+        let mut w = Window::new();
+        // La première distorsion prise est dans la chaîne 1 : l'hôte appelle les suivantes 2 et 3.
+        w.click("Ajouter Distorsion");
+        w.click("Nouvelle chaîne");
+        w.click("Ajouter Distorsion");
+        w.click("Ajouter Distorsion");
+        w.press("Distorsion 1 Gain");
+        assert_eq!(w.state.look.as_ref().unwrap().name, "Distorsion 1 · Gain");
+    }
+
+    #[test]
+    fn le_clavier_suit_l_ordre_de_l_ecran() {
+        let mut w = Window::new();
+        w.press("Nouvelle chaîne");
+        w.key(Key::Tab);
+        assert_eq!(w.focus(), "Nouvelle chaîne");
+        w.key(Key::Tab);
+        assert_eq!(w.focus(), "Supprimer la chaîne 2");
     }
 
     #[test]

@@ -8,7 +8,7 @@ Chaque jalon donne un plugin jouable dans Lemon Studio. Vital sert de référenc
 - [x] Deux oscillateurs wavetable limités en bande, 16 voix, ADSR, pitch bend
 - [x] Tests unitaires du moteur
 - [x] CI : tests, clippy, clap-validator et pluginval
-- [ ] Essai à l'oreille dans Lemon Studio sur la machine de Julien
+- [x] Essai à l'oreille dans Lemon Studio sur la machine de Julien
 
 ## Jalon 1 : un son utilisable
 
@@ -19,7 +19,7 @@ Chaque jalon donne un plugin jouable dans Lemon Studio. Vital sert de référenc
 - [x] De un à six filtres partagés, au choix pour chaque source
 - [x] Fondu court quand une voix est volée, pour supprimer le clic
 - [x] Pédale de maintien, mode mono et glissando
-- [ ] Essai à l'oreille d'une basse, d'un lead et d'une nappe dans Lemon Studio
+- [x] Essai à l'oreille dans Lemon Studio, avec les 36 premiers presets
 
 Terminé quand une basse, un lead et une nappe se jouent sans clic ni repliement audible.
 
@@ -34,7 +34,10 @@ Première fenêtre, à remplacer :
 
 Base commune :
 
-- [ ] Fenêtre de 1280 × 820, redimensionnable, testée sous KDE Wayland (via XWayland) et X11
+- [x] Fenêtre de 1280 × 820, redimensionnable, ouverte dans Lemon Studio sous KDE avec un écran à 120 %
+- [ ] Passage de la fenêtre d'un écran à l'autre
+- [x] Taille de la fenêtre gardée avec le projet
+- [x] Police de la maquette
 - [x] Boutons rotatifs : souris, clavier, saisie de la valeur, retour au défaut, part de la modulation visible
 - [x] Couleurs prises dans un thème, jamais écrites en dur
 - [x] En-tête : presets, choix de la vue, gain
@@ -72,9 +75,9 @@ Vérification finale :
 
 - [x] Comparaison de chaque vue à la maquette
 - [x] Parcours complet au clavier, vérifié par un test, et contraste dans les 12 thèmes
-- [ ] Lecteurs d'écran : egui-baseview 0.9 ne leur transmet rien, les noms sont prêts pour le jour où il le fera
 - [x] Coût processeur de la fenêtre ouverte : environ 1 ms de calcul par image, hors carte graphique, et 4 images par seconde au repos
-- [ ] Essai dans Lemon Studio
+- [ ] Coût de la fenêtre avec une vraie carte graphique
+- [x] Essai dans Lemon Studio
 
 Accessibilité, dès le premier écran : tous les réglages au clavier avec un focus visible, valeur saisissable au clavier, contraste d'au moins 4,5:1 pour le texte, aucune information portée par la couleur seule, noms exposés aux lecteurs d'écran si la bibliothèque le permet (AccessKit).
 
@@ -97,7 +100,9 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 - [x] Banque de presets d'origine : 36 sons, joués par un test
 - [x] Écoute de la banque d'origine
 - [x] Deuxième série : 36 sons de techno, hard tech, frenchcore, acidcore, tribe et mentalcore, joués par un test
-- [ ] Écoute de la deuxième série
+- [x] Écoute de la deuxième série
+- [ ] Retouche des kicks et des screeches avec l'effet Filtre
+- [ ] Écoute des kicks et des screeches retouchés
 - [x] Éditeur de wavetables : dessin, trames, normaliser, lisser, annulation, enregistrement en WAV
 - [x] Outils de l'éditeur : 16 harmoniques réglables, Fondre de la première à la dernière trame, nouvelle table, annulation sur 50 étapes, écoute avant enregistrement
 
@@ -110,13 +115,25 @@ Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taill
 - [x] Huit chaînes d'effets parallèles avec leur volume, huit exemplaires de chaque effet, ordre libre
 - [x] Chaîne d'effets au choix pour chaque source
 - [x] Delay synchronisé au tempo
-- [ ] Mesure du coût processeur à 16 voix avec unisson, SIMD si la mesure le justifie
+- [x] Coût processeur mesuré à 16 voix, trois oscillateurs et unisson de 8 : 18 % d'un cœur de serveur à 2,3 GHz, sans SIMD
 - [x] `cargo audit` en CI, archive Linux préparée avec ses sommes de contrôle
 - [ ] Archive Linux publiée
 
 ## Après la V1
 
 - [ ] Envoi d'une chaîne d'effets dans une autre
+- [ ] Lecteurs d'écran : egui-baseview 0.9 ne leur transmet rien, il faut le modifier. Les noms des réglages sont prêts
+
+Idées, rien n'est décidé :
+
+- Saturations plus dures
+- LFO aléatoire
+- Séquenceur acide
+- Déformation d'onde modulable
+
+## Machine physique
+
+- [ ] Spécification, en cours : deux exemplaires, un Raspberry Pi et 64 commandes, choisis par Julien. Le modèle Pi 5 est une proposition
 
 ## Décisions prises
 

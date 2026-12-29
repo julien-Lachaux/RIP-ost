@@ -16,7 +16,9 @@ use super::footer::{Look, name, signed_percent};
 use crate::modulation::{Dest, Source, links};
 use crate::theme::{self, Theme};
 
-const LABEL: f32 = 16.0;
+/// Taille du texte des étiquettes, puis hauteur de leur ligne.
+pub const LABEL: f32 = 13.0;
+const ROW: f32 = 16.0;
 const DIAL: f32 = 40.0;
 const VALUE: f32 = 17.0;
 /// Course de la souris pour toute la plage, en points, puis avec Maj.
@@ -35,6 +37,19 @@ pub struct Knob<'a, P: Param> {
     width: f32,
     color: Color32,
     dest: Option<Dest>,
+    group: Option<&'a str>,
+}
+
+/// Début du nom d'un réglage : un mot, et son numéro s'il en a un. `None` pour un réglage seul, comme « Macro 1 ».
+fn group(name: &str) -> Option<&str> {
+    let word = name.find(' ')?;
+    let next = &name[word + 1..];
+    let number = next.find(|c: char| !c.is_ascii_digit());
+    match number {
+        Some(0) => Some(&name[..word]),
+        Some(n) => Some(&name[..word + 1 + n]),
+        None => None,
+    }
 }
 
 /// Saisie en cours. Le champ prend le focus à sa première image.
@@ -52,7 +67,20 @@ impl<'a, P: Param> Knob<'a, P> {
             width: 74.0,
             color: theme::current().ink,
             dest: None,
+            group: group(param.name()),
         }
+    }
+
+    /// Nom affiché dans la barre du bas avant celui du réglage. Sans lui, il vient du nom donné à l'hôte.
+    pub fn group(mut self, group: &'a str) -> Self {
+        self.group = Some(group);
+        self
+    }
+
+    /// Nom affiché dans la barre du bas, avec les mots du bouton.
+    fn title(&self, separator: &str) -> String {
+        let group = self.group.map(|g| format!("{g}{separator}"));
+        group.unwrap_or_default() + self.label
     }
 
     pub fn color(mut self, color: Color32) -> Self {
@@ -75,12 +103,11 @@ impl<'a, P: Param> Knob<'a, P> {
 
     pub fn show(self, ui: &mut Ui, cx: &mut Cx) -> Response {
         let (param, theme) = (self.param, theme::current());
-        // Au-delà de 12, « Demi-tons » et « Accord fin » se touchent dans la vue Voix.
-        let font = FontId::proportional(12.0);
+        let font = FontId::proportional(LABEL);
         let label = ui
             .painter()
             .layout_no_wrap(self.label.into(), font, theme.mut_);
-        let size = vec2(self.width.max(label.size().x + 4.0), LABEL + DIAL + VALUE);
+        let size = vec2(self.width.max(label.size().x + 4.0), ROW + DIAL + VALUE);
         let (_, rect) = ui.allocate_space(size);
         let id = ui.scope_id().with(param.name());
         let response = ui.interact(rect, id, Sense::click_and_drag());
@@ -133,7 +160,7 @@ impl<'a, P: Param> Knob<'a, P> {
             }
             let x = rect.center().x - label.size().x / 2.0;
             painter.galley(pos2(x, rect.top()), label, theme.mut_);
-            let center = pos2(rect.center().x, rect.top() + LABEL + 22.0);
+            let center = pos2(rect.center().x, rect.top() + ROW + 22.0);
             let shown = value.unwrap_or(current);
             self.dial(&painter, center, theme, shown, amount, cx);
             if edit.is_none() {
@@ -174,7 +201,7 @@ impl<'a, P: Param> Knob<'a, P> {
 
     /// Montre ce réglage dans la barre du bas dès qu'on le survole, le choisit au clavier ou le change.
     fn look(&self, ui: &Ui, cx: &mut Cx, response: &Response, changed: bool, value: f32) {
-        let name = self.param.name();
+        let name = self.title(" · ");
         let same = cx.state.look.as_ref().is_some_and(|l| l.name == name);
         let entered = response.hovered() && ui.input(|i| i.pointer.is_moving());
         if !same && !(entered || changed || response.gained_focus()) {
@@ -188,7 +215,7 @@ impl<'a, P: Param> Knob<'a, P> {
 
     fn looked(&self, value: f32) -> Look {
         Look {
-            name: self.param.name().into(),
+            name: self.title(" · "),
             value: text(self.param, value),
             dest: self.dest,
         }
@@ -242,7 +269,7 @@ impl<'a, P: Param> Knob<'a, P> {
 
     fn link(&self, cx: &mut Cx, source: Source, amount: f32) -> Option<usize> {
         let Some(dest) = self.dest else {
-            cx.state.message = format!("{} : ce réglage ne se module pas.", self.param.name());
+            cx.state.message = format!("{} : ce réglage ne se module pas.", self.title(", "));
             return None;
         };
         let routes = &cx.params.modulation.routes;
@@ -713,6 +740,25 @@ mod tests {
             "{:?}",
             b.state.message
         );
+    }
+
+    #[test]
+    fn la_barre_du_bas_separe_le_groupe_du_reglage() {
+        for (name, expected) in [
+            ("Osc 1 Accord fin", Some("Osc 1")),
+            ("Filtre 6 Coupure", Some("Filtre 6")),
+            ("Sub Niveau", Some("Sub")),
+            ("Macro 1", None),
+            ("Glissando", None),
+        ] {
+            assert_eq!(group(name), expected, "{name}");
+        }
+        let mut b = Bench::new();
+        let fine: fn(&SynthParams) -> &FloatParam = |p| &p.osc[0].fine;
+        let center = b.frame(fine, None, vec![]).rect.center();
+        b.play(fine, click(center));
+        // Le mot est celui du bouton, « Test » ici, pas celui de l'hôte.
+        assert_eq!(b.state.look.unwrap().name, "Osc 1 · Test");
     }
 
     #[test]
