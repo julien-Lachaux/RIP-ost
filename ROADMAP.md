@@ -47,7 +47,9 @@ Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taill
 
 ## Jalon 5 : effets et version 1.0
 
-- [ ] Distorsion, chorus, delay, réverbération, égaliseur, compresseur
+- [x] Distorsion, chorus, delay, réverbération, égaliseur, compresseur
+- [ ] Réglages des effets dans la fenêtre du plugin
+- [ ] Delay synchronisé au tempo
 - [ ] Mesure du coût processeur à 16 voix avec unisson, SIMD si la mesure le justifie
 - [ ] Archive Linux publiée avec ses sommes de contrôle, `cargo audit` en CI
 

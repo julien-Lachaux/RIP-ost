@@ -2,6 +2,8 @@
 
 mod dsp;
 mod editor;
+mod effects;
+mod effects_params;
 mod params;
 
 use std::sync::Arc;
@@ -10,6 +12,7 @@ use nice_plug::prelude::*;
 use nice_plug_egui::EguiEditor;
 
 use dsp::{Engine, OscMix, Patch};
+use effects::Effects;
 use params::SynthParams;
 
 const BEND_RANGE_SEMIS: f32 = 2.0;
@@ -17,6 +20,7 @@ const BEND_RANGE_SEMIS: f32 = 2.0;
 struct RipOst {
     params: Arc<SynthParams>,
     engine: Engine,
+    effects: Effects,
     bend_semis: f32,
 }
 
@@ -25,6 +29,7 @@ impl Default for RipOst {
         Self {
             params: Arc::new(SynthParams::default()),
             engine: Engine::new(),
+            effects: Effects::new(44_100.0),
             bend_semis: 0.0,
         }
     }
@@ -80,7 +85,10 @@ impl RipOst {
             NoteEvent::MidiCC {
                 cc: control_change::ALL_SOUND_OFF,
                 ..
-            } => self.engine.reset(),
+            } => {
+                self.engine.reset();
+                self.effects.reset();
+            }
             NoteEvent::MidiCC {
                 cc: control_change::ALL_NOTES_OFF,
                 ..
@@ -124,11 +132,13 @@ impl Plugin for RipOst {
         _context: &mut impl ActivateContext<Self>,
     ) -> bool {
         self.engine.set_sample_rate(config.sample_rate);
+        self.effects = Effects::new(config.sample_rate);
         true
     }
 
     fn reset(&mut self) {
         self.engine.reset();
+        self.effects.reset();
         self.bend_semis = 0.0;
     }
 
@@ -140,6 +150,7 @@ impl Plugin for RipOst {
     ) -> ProcessStatus {
         let mut next = context.next_event();
         self.engine.prepare(&self.patch());
+        self.effects.prepare(&self.params.effects.settings());
         for (i, frame) in buffer.iter_samples().enumerate() {
             let mut changed = false;
             while let Some(event) = next.filter(|e| e.timing() as usize <= i) {
@@ -154,12 +165,13 @@ impl Plugin for RipOst {
                 position: self.params.osc[o].position.smoothed.next(),
                 level: self.params.osc[o].level.smoothed.next(),
             });
-            let out = self.engine.tick(mix) * self.params.gain.smoothed.next();
-            for sample in frame {
-                *sample = out;
+            let out = self.effects.tick([self.engine.tick(mix); 2]);
+            let gain = self.params.gain.smoothed.next();
+            for (sample, out) in frame.into_iter().zip(out) {
+                *sample = out * gain;
             }
         }
-        if self.engine.active_voices() > 0 {
+        if self.engine.active_voices() > 0 || self.effects.is_ringing() {
             ProcessStatus::KeepAlive
         } else {
             ProcessStatus::Normal

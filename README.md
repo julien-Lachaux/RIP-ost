@@ -2,7 +2,7 @@
 
 Synthétiseur wavetable polyphonique pour Linux, en VST3 et CLAP. Il vise [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
-État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), une enveloppe ADSR, le pitch bend et une fenêtre de réglages simple. La suite est dans [ROADMAP.md](ROADMAP.md).
+État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), une enveloppe ADSR, le pitch bend, six effets (distorsion, chorus, delay, réverbération, égaliseur, compresseur) et une fenêtre de réglages simple. Les effets sont coupés par défaut et ne sont pas encore dans la fenêtre : ils se règlent depuis l'hôte, dans Lemon Studio par le menu « Browse parameters » du canal. La suite est dans [ROADMAP.md](ROADMAP.md).
 
 ## Compiler et installer
 
@@ -42,6 +42,8 @@ Les plugins compilés se valident avec [clap-validator](https://github.com/free-
 |---|---|
 | `src/dsp.rs` | Moteur audio (wavetable, enveloppe, voix), sans dépendance au framework |
 | `src/params.rs` | Paramètres vus par l'hôte |
+| `src/effects.rs` | Chaîne d'effets, sans dépendance au framework |
+| `src/effects_params.rs` | Paramètres des effets |
 | `src/editor.rs` | Fenêtre de réglages (egui) |
 | `src/lib.rs` | Lien entre l'hôte et le moteur, export CLAP et VST3 |
 | `xtask/` | Commande `cargo xtask bundle` |

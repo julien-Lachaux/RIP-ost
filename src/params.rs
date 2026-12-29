@@ -2,6 +2,8 @@
 
 use nice_plug::prelude::*;
 
+use crate::effects_params::EffectsParams;
+
 #[derive(Params)]
 pub struct SynthParams {
     #[nested(array, group = "Oscillateurs")]
@@ -16,6 +18,8 @@ pub struct SynthParams {
     pub release: FloatParam,
     #[id = "gain"]
     pub gain: FloatParam,
+    #[nested(group = "Effets")]
+    pub effects: EffectsParams,
 }
 
 #[derive(Params)]
@@ -63,10 +67,10 @@ impl Default for SynthParams {
                 OscParams::new(1, 2.0 / 3.0, 1.0),
                 OscParams::new(2, 0.0, 0.5),
             ],
-            attack: seconds("Attaque", 0.005),
-            decay: seconds("Déclin", 0.3),
+            attack: seconds("Attaque", 0.005, 0.001, 10.0),
+            decay: seconds("Déclin", 0.3, 0.001, 10.0),
             sustain: percent("Maintien", 0.7),
-            release: seconds("Relâchement", 0.2),
+            release: seconds("Relâchement", 0.2, 0.001, 10.0),
             gain: FloatParam::new(
                 "Gain",
                 util::db_to_gain(-12.0),
@@ -80,11 +84,12 @@ impl Default for SynthParams {
             .with_unit(" dB")
             .with_value_to_string(formatters::v2s_f32_gain_to_db(1))
             .with_string_to_value(formatters::s2v_f32_gain_to_db()),
+            effects: EffectsParams::default(),
         }
     }
 }
 
-fn percent(name: impl Into<String>, default: f32) -> FloatParam {
+pub(crate) fn percent(name: impl Into<String>, default: f32) -> FloatParam {
     FloatParam::new(name, default, FloatRange::Linear { min: 0.0, max: 1.0 })
         .with_smoother(SmoothingStyle::Linear(10.0))
         .with_unit(" %")
@@ -92,13 +97,13 @@ fn percent(name: impl Into<String>, default: f32) -> FloatParam {
         .with_string_to_value(formatters::s2v_f32_percentage())
 }
 
-fn seconds(name: &str, default: f32) -> FloatParam {
+pub(crate) fn seconds(name: &str, default: f32, min: f32, max: f32) -> FloatParam {
     FloatParam::new(
         name,
         default,
         FloatRange::Skewed {
-            min: 0.001,
-            max: 10.0,
+            min,
+            max,
             factor: 0.25,
         },
     )
