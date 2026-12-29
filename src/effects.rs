@@ -774,7 +774,7 @@ impl Effects {
         } else {
             self.gain = (self.gain + step).min(1.0);
         }
-        let x = x.map(|s| s * self.gain);
+        let x = x.map(|s| flush(s * self.gain));
 
         self.quiet = if entered.max(x[0].abs()).max(x[1].abs()) > SILENCE {
             0
@@ -1072,6 +1072,12 @@ mod tests {
         run(&mut fx, &sine(440.0, 4800));
         play(&mut fx, &chain(&[]), &[0.0; 9600]);
         assert_eq!(energy(&play(&mut fx, &on, &[0.0; 9600])), 0.0);
+    }
+
+    #[test]
+    fn la_sortie_ne_contient_pas_de_denormaux() {
+        let y = play(&mut effects(&chain(&[])), &chain(&[]), &[4e-39; 100]);
+        assert!(y.iter().flatten().all(|&s| s == 0.0));
     }
 
     #[test]
