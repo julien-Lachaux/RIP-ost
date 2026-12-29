@@ -6,6 +6,7 @@ use egui::{
 };
 
 use super::Cx;
+use super::controls::panel;
 use crate::theme::{self, THEMES, Theme};
 
 const COLUMNS: usize = 4;
@@ -13,6 +14,10 @@ const GAP: f32 = 12.0;
 const MAX_HEIGHT: f32 = 180.0;
 
 pub fn show(ui: &mut Ui, cx: &mut Cx) {
+    panel(ui, |ui| themes(ui, cx));
+}
+
+fn themes(ui: &mut Ui, cx: &mut Cx) {
     ui.horizontal(|ui| {
         ui.heading("Thème");
         ui.weak(theme::current().name);

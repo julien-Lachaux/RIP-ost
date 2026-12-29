@@ -2,7 +2,10 @@
 
 use std::time::Duration;
 
-use egui::{Button, ComboBox, Response, Slider, SliderClamping, Stroke, StrokeKind, Ui, vec2};
+use egui::{
+    Button, ComboBox, Rect, Response, Slider, SliderClamping, Stroke, StrokeKind, Ui, UiBuilder,
+    vec2,
+};
 use nice_plug::prelude::*;
 
 use crate::banks::{self, Bank};
@@ -16,17 +19,28 @@ pub fn set<P: Param>(setter: &ParamSetter, param: &P, value: P::Plain) {
     setter.end_set_parameter(param);
 }
 
-/// Panneau d'une vue, sur toute la largeur disponible.
+const PANEL_RADIUS: f32 = 8.0;
+const PANEL_MARGIN: f32 = 12.0;
+
+/// Panneau d'une vue, sur toute la largeur disponible et haut comme son contenu.
 pub fn panel<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     egui::Frame::new()
         .fill(theme::current().pan)
-        .corner_radius(8.0)
-        .inner_margin(12.0)
+        .corner_radius(PANEL_RADIUS)
+        .inner_margin(PANEL_MARGIN)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui)
         })
         .inner
+}
+
+/// Panneau d'une vue, à une place donnée. Le curseur de `ui` ne bouge pas.
+pub fn panel_at<R>(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.painter()
+        .rect_filled(rect, PANEL_RADIUS, theme::current().pan);
+    let builder = UiBuilder::new().max_rect(rect.shrink(PANEL_MARGIN));
+    add(&mut ui.new_child(builder))
 }
 
 /// Onglet ou choix d'un groupe, haut de 32.

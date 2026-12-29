@@ -114,10 +114,9 @@ impl Browser {
     }
 
     fn save_menu(&mut self, ui: &mut Ui, context: &GuiContext, message: &mut String) {
-        ui.set_min_width(260.0);
         let label = ui.label("Nom du preset");
         let field = ui
-            .add(TextEdit::singleline(&mut self.name).desired_width(f32::INFINITY))
+            .add(TextEdit::singleline(&mut self.name).desired_width(260.0))
             .labelled_by(label.id);
         focus_ring(ui, &field);
         if field.changed() {
