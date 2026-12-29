@@ -6,11 +6,13 @@ use egui::{ComboBox, TextEdit, Ui};
 use nice_plug::context::gui::GuiContext;
 
 use crate::editor::menu_item;
+use crate::factory::FACTORY;
 use crate::presets;
 
 #[derive(Clone, PartialEq)]
 struct Entry {
-    factory: bool,
+    /// Catégorie d'un preset d'origine, `None` pour ceux de l'utilisateur.
+    category: Option<&'static str>,
     name: String,
 }
 
@@ -49,13 +51,15 @@ impl Browser {
             }
             None => Vec::new(),
         };
-        let entry = |factory| move |name| Entry { factory, name };
-        self.entries = presets::FACTORY
-            .iter()
-            .map(|(name, _)| name.to_string())
-            .map(entry(true))
-            .chain(user.into_iter().map(entry(false)))
-            .collect();
+        let factory = FACTORY.iter().map(|preset| Entry {
+            category: Some(preset.category),
+            name: preset.name.into(),
+        });
+        let user = user.into_iter().map(|name| Entry {
+            category: None,
+            name,
+        });
+        self.entries = factory.chain(user).collect();
     }
 
     pub fn ui(&mut self, ui: &mut Ui, context: &GuiContext) {
@@ -69,13 +73,9 @@ impl Browser {
                 .selected_text(text)
                 .show_ui(ui, |ui| {
                     for (i, entry) in self.entries.iter().enumerate() {
-                        let first = i == 0 || self.entries[i - 1].factory != entry.factory;
+                        let first = i == 0 || self.entries[i - 1].category != entry.category;
                         if first {
-                            ui.strong(if entry.factory {
-                                "Origine"
-                            } else {
-                                "Mes presets"
-                            });
+                            ui.strong(entry.category.unwrap_or("Mes presets"));
                         }
                         let selected = self.current.as_ref() == Some(entry);
                         if menu_item(ui, selected, &entry.name) {
@@ -141,12 +141,12 @@ impl Browser {
     }
 
     fn load(&mut self, context: &GuiContext, entry: Entry) {
-        let state = if entry.factory {
-            let json = presets::FACTORY
+        let state = if entry.category.is_some() {
+            FACTORY
                 .iter()
-                .find(|(name, _)| *name == entry.name);
-            json.ok_or_else(|| "preset absent".into())
-                .and_then(|(_, json)| presets::parse(json.as_bytes()))
+                .find(|preset| preset.name == entry.name)
+                .ok_or_else(|| "preset absent".into())
+                .and_then(|preset| presets::parse(preset.json.as_bytes()))
         } else {
             self.dir().and_then(|dir| presets::load(&dir, &entry.name))
         };
@@ -180,7 +180,7 @@ impl Browser {
             Ok(name) => {
                 self.status = format!("« {name} » est enregistré.");
                 self.current = Some(Entry {
-                    factory: false,
+                    category: None,
                     name,
                 });
                 self.refresh();
@@ -248,7 +248,7 @@ mod tests {
         fn new(test: &str) -> Self {
             let dir = std::env::temp_dir().join(format!("rip-ost-{test}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
-            let init = presets::parse(presets::FACTORY[0].1.as_bytes()).unwrap();
+            let init = presets::parse(FACTORY[0].json.as_bytes()).unwrap();
             Self {
                 browser: Browser::new(Some(dir.clone())),
                 context: GuiContext::new(Arc::new(Host(Mutex::new(init)))),
@@ -281,12 +281,12 @@ mod tests {
         b.save("Basse", 0.5, false);
         assert!(b.browser.confirm);
         b.step(-1);
-        b.step(-1);
+        b.step(1);
         assert_eq!(attack(&b.context), 0.25, "rien n'est remplacé sans accord");
         b.save("Basse", 0.5, true);
         set_attack(&b.context, 1.0);
         b.step(-1);
-        b.step(-1);
+        b.step(1);
         assert_eq!(attack(&b.context), 0.5);
     }
 
@@ -298,7 +298,7 @@ mod tests {
         std::fs::write(b.dir.join("B.ripost"), b"{").unwrap();
         b.browser.refresh();
         b.browser.current = None;
-        let factory = presets::FACTORY.len();
+        let factory = FACTORY.len();
         for _ in 0..factory {
             b.step(1);
         }
@@ -308,7 +308,7 @@ mod tests {
         assert_eq!(attack(&b.context), 0.25, "le son ne change pas");
         assert_eq!(b.step(1), "C");
         assert!(b.browser.status.is_empty());
-        assert_eq!(b.step(1), presets::FACTORY[0].0);
+        assert_eq!(b.step(1), FACTORY[0].name);
         assert_eq!(b.step(-1), "C");
     }
 

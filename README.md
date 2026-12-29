@@ -79,6 +79,8 @@ Seize connexions relient chacune une source à un réglage, avec une quantité d
 
 La barre du haut choisit un preset, passe au précédent ou au suivant, et enregistre le son actuel sous le nom saisi. Remplacer un preset demande une confirmation.
 
+La banque d'origine contient 36 sons, rangés en basses, leads, nappes, plucks, percussions et effets. La macro 1 change le timbre de chacun, et la molette, la vélocité ou la pression agissent sur certains.
+
 Tes presets sont des fichiers `.ripost` dans `~/.local/share/rip-ost/presets` (ou `$XDG_DATA_HOME/rip-ost/presets`). Pour en ajouter un, copie-le dans ce dossier puis rouvre la liste. Pour en supprimer un, efface son fichier.
 
 Un preset retient le nom de ses wavetables, pas leur contenu : pour partager un preset qui utilise tes propres fichiers WAV, joins-les.
@@ -137,6 +139,7 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/editor.rs` | Fenêtre de réglages (egui) |
 | `src/browser.rs` | Barre de presets dans la fenêtre |
 | `src/theme.rs` | Couleurs des douze thèmes, thème courant et choix gardé dans `~/.config/rip-ost/theme` |
+| `src/factory.rs` | Liste des presets d'origine, et test qui les joue tous |
 | `src/presets.rs` | Lecture, contrôle et enregistrement des presets |
 | `presets/` | Presets d'origine, compilés dans le plugin |
 | `src/lib.rs` | Lien entre l'hôte et le moteur, export CLAP et VST3 |

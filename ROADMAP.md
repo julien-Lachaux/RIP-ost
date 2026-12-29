@@ -92,7 +92,8 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 - [x] Fuzzing des lecteurs de WAV et de presets avec `cargo-fuzz`
 - [x] Modes de déformation : sync, bend, FM entre oscillateurs
 - [x] Navigateur de presets : lecture, enregistrement, passage au suivant
-- [ ] Banque de presets d'origine, au-delà de « Init »
+- [x] Banque de presets d'origine : 36 sons, joués par un test
+- [ ] Écoute et retouche de la banque d'origine
 - [x] Éditeur de wavetables : dessin, trames, normaliser, lisser, annulation, enregistrement en WAV
 - [ ] Outils de l'éditeur : 16 harmoniques réglables, Fondre de la première à la dernière trame, nouvelle table, annulation sur 50 étapes (20 aujourd'hui), écoute avant enregistrement
 
