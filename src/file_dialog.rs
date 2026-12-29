@@ -120,7 +120,8 @@ mod tests {
     fn un_selecteur_absent_n_est_pas_une_annulation() {
         let hour = Duration::from_secs(3600);
         let absent = answer::<Sample>(hour, || None);
-        assert!(absent.is_err_and(|e| e.contains("rip-ost/samples")));
+        let folder = PathBuf::from("rip-ost").join("samples");
+        assert!(absent.is_err_and(|e| e.contains(folder.to_str().unwrap())));
         assert_eq!(answer::<Sample>(Duration::ZERO, || None), Ok(None));
         let missing = answer::<Sample>(hour, || Some("/absent/vent.wav".into()));
         assert!(missing.is_err());
