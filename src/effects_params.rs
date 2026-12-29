@@ -7,8 +7,9 @@ use nice_plug::prelude::*;
 
 use crate::effects::{
     CHAINS, COPIES, ChorusSettings, CompSettings, DelaySettings, DistortionSettings, EqSettings,
-    Kind, MAX_DELAY, ReverbSettings, SLOTS, Settings,
+    FilterSettings, Kind, MAX_DELAY, ReverbSettings, SLOTS, Settings,
 };
+use crate::filter::FilterType;
 use crate::params;
 use crate::params::{percent, seconds, volume};
 
@@ -33,6 +34,27 @@ pub struct EffectsParams {
     pub eq: [EqParams; COPIES],
     #[nested(array, group = "Compresseur")]
     pub comp: [CompParams; COPIES],
+    #[nested(array, group = "Filtre effet")]
+    pub filter: [FilterParams; COPIES],
+}
+
+/// Nommé « Filtre effet » pour l'hôte, qui montre aussi les filtres des voix.
+#[derive(Params)]
+pub struct FilterParams {
+    #[id = "fxfilter_position"]
+    pub position: IntParam,
+    #[id = "fxfilter_chain"]
+    pub chain: IntParam,
+    #[id = "fxfilter_on"]
+    pub on: BoolParam,
+    #[id = "fxfilter_type"]
+    pub kind: EnumParam<FilterType>,
+    #[id = "fxfilter_cutoff"]
+    pub cutoff: FloatParam,
+    #[id = "fxfilter_resonance"]
+    pub resonance: FloatParam,
+    #[id = "fxfilter_mix"]
+    pub mix: FloatParam,
 }
 
 #[derive(Params)]
@@ -74,6 +96,69 @@ pub struct ChorusParams {
     pub mix: FloatParam,
 }
 
+/// Durée du delay : libre, ou une fraction de ronde au tempo de l'hôte. 1/4 vaut une noire.
+#[derive(Enum, Clone, Copy, Debug, PartialEq)]
+pub enum Division {
+    #[id = "free"]
+    #[name = "Libre"]
+    Free,
+    #[id = "1_1"]
+    #[name = "1/1"]
+    Whole,
+    #[id = "1_2"]
+    #[name = "1/2"]
+    Half,
+    #[id = "1_4d"]
+    #[name = "1/4 pointé"]
+    QuarterDotted,
+    #[id = "1_4"]
+    #[name = "1/4"]
+    Quarter,
+    #[id = "1_4t"]
+    #[name = "1/4 triolet"]
+    QuarterTriplet,
+    #[id = "1_8d"]
+    #[name = "1/8 pointé"]
+    EighthDotted,
+    #[id = "1_8"]
+    #[name = "1/8"]
+    Eighth,
+    #[id = "1_8t"]
+    #[name = "1/8 triolet"]
+    EighthTriplet,
+    #[id = "1_16"]
+    #[name = "1/16"]
+    Sixteenth,
+    #[id = "1_32"]
+    #[name = "1/32"]
+    ThirtySecond,
+}
+
+impl Division {
+    /// Durée au tempo donné, `None` en durée libre. Trop longue pour le delay, elle est divisée par deux jusqu'à tenir :
+    /// l'écho reste dans le rythme.
+    fn seconds(self, tempo: f64) -> Option<f32> {
+        let beats = match self {
+            Self::Free => return None,
+            Self::Whole => 4.0,
+            Self::Half => 2.0,
+            Self::QuarterDotted => 1.5,
+            Self::Quarter => 1.0,
+            Self::QuarterTriplet => 2.0 / 3.0,
+            Self::EighthDotted => 0.75,
+            Self::Eighth => 0.5,
+            Self::EighthTriplet => 1.0 / 3.0,
+            Self::Sixteenth => 0.25,
+            Self::ThirtySecond => 0.125,
+        };
+        let mut seconds = beats * 60.0 / tempo.max(1.0);
+        while seconds > f64::from(MAX_DELAY) {
+            seconds /= 2.0;
+        }
+        Some(seconds as f32)
+    }
+}
+
 #[derive(Params)]
 pub struct DelayParams {
     #[id = "delay_position"]
@@ -84,10 +169,19 @@ pub struct DelayParams {
     pub on: BoolParam,
     #[id = "delay_time"]
     pub time: FloatParam,
+    #[id = "delay_sync"]
+    pub sync: EnumParam<Division>,
     #[id = "delay_feedback"]
     pub feedback: FloatParam,
     #[id = "delay_mix"]
     pub mix: FloatParam,
+}
+
+impl DelayParams {
+    pub fn seconds(&self, tempo: f64) -> f32 {
+        let synced = self.sync.value().seconds(tempo);
+        synced.unwrap_or_else(|| self.time.value())
+    }
 }
 
 #[derive(Params)]
@@ -172,6 +266,7 @@ impl Default for EffectsParams {
                 chain,
                 on,
                 time: seconds(&format!("{name} Durée"), 0.375, 0.001, MAX_DELAY),
+                sync: EnumParam::new(format!("{name} Synchro"), Division::Free),
                 feedback: FloatParam::new(
                     format!("{name} Réinjection"),
                     0.4,
@@ -223,6 +318,15 @@ impl Default for EffectsParams {
                 attack: seconds(&format!("{name} Attaque"), 0.01, 0.001, 0.2),
                 release: seconds(&format!("{name} Relâchement"), 0.15, 0.01, 2.0),
                 makeup: decibels(format!("{name} Gain de sortie"), 0.0, 0.0, 24.0),
+            }),
+            filter: copies("Filtre effet", |name, position, chain, on| FilterParams {
+                position,
+                chain,
+                on,
+                kind: EnumParam::new(format!("{name} Type"), FilterType::Low),
+                cutoff: hertz(format!("{name} Coupure"), 2_000.0, 20.0, 20_000.0),
+                resonance: percent(format!("{name} Résonance"), 0.0),
+                mix: percent(format!("{name} Dosage"), 1.0),
             }),
         }
     }
@@ -297,11 +401,14 @@ impl EffectsParams {
             Kind::Compressor => {
                 effect!(self.comp, "Seuil" threshold, "Rapport" ratio, "Attaque" attack, "Relâche" release, "Gain sortie" makeup)
             }
+            Kind::Filter => {
+                effect!(self.filter, "Coupure" cutoff, "Résonance" resonance, "Dosage" mix)
+            }
         }
     }
 
-    /// Le lissage est fait par les effets.
-    pub fn settings(&self) -> Settings {
+    /// Le lissage est fait par les effets. `tempo` en noires par minute.
+    pub fn settings(&self, tempo: f64) -> Settings {
         let mut chains = [0; SLOTS];
         let mut position = [0; SLOTS];
         let mut mix = [0.0; SLOTS];
@@ -331,6 +438,8 @@ impl EffectsParams {
             place(Kind::Equalizer, n, &p.position, &p.chain, &p.on, 1.0);
             let p = &self.comp[n];
             place(Kind::Compressor, n, &p.position, &p.chain, &p.on, 1.0);
+            let p = &self.filter[n];
+            place(Kind::Filter, n, &p.position, &p.chain, &p.on, p.mix.value());
         }
         Settings {
             chain: chains,
@@ -345,7 +454,7 @@ impl EffectsParams {
                 depth: self.chorus[n].depth.value(),
             }),
             delay: from_fn(|n| DelaySettings {
-                seconds: self.delay[n].time.value(),
+                seconds: self.delay[n].seconds(tempo),
                 feedback: self.delay[n].feedback.value(),
             }),
             reverb: from_fn(|n| ReverbSettings {
@@ -364,6 +473,11 @@ impl EffectsParams {
                 attack: self.comp[n].attack.value(),
                 release: self.comp[n].release.value(),
                 makeup_db: self.comp[n].makeup.value(),
+            }),
+            filter: from_fn(|n| FilterSettings {
+                kind: self.filter[n].kind.value(),
+                cutoff: self.filter[n].cutoff.value(),
+                resonance: self.filter[n].resonance.value(),
             }),
         }
     }
@@ -388,6 +502,7 @@ mod tests {
 
     use nice_plug::prelude::{Param, ParamFlags, Params};
 
+    use super::Division;
     use crate::effects::{CHAINS, COPIES, Kind, SLOTS};
     use crate::params::SynthParams;
 
@@ -412,9 +527,10 @@ mod tests {
     #[test]
     fn la_chaine_est_vide_par_defaut() {
         let params = SynthParams::default().effects;
-        assert_eq!(params.settings().position, [0; SLOTS]);
-        assert_eq!(params.settings().chain, [0; SLOTS]);
-        assert_eq!(params.settings().volume, [1.0; CHAINS]);
+        let s = params.settings(120.0);
+        assert_eq!(s.position, [0; SLOTS]);
+        assert_eq!(s.chain, [0; SLOTS]);
+        assert_eq!(s.volume, [1.0; CHAINS]);
         let position = &params.delay[1].position;
         assert!(position.flags().contains(ParamFlags::NON_AUTOMATABLE));
         assert_eq!(position.to_string(), "Absent");
@@ -424,13 +540,34 @@ mod tests {
     #[test]
     fn chaque_reglage_arrive_a_son_exemplaire() {
         let params = SynthParams::default().effects;
-        let s = params.settings();
+        let s = params.settings(120.0);
         // Les dosages par défaut diffèrent d'un type à l'autre.
-        let mixes = [1.0, 0.5, 0.3, 0.25, 1.0, 1.0];
+        let mixes = [1.0, 0.5, 0.3, 0.25, 1.0, 1.0, 1.0];
         for (kind, expected) in Kind::ALL.into_iter().zip(mixes) {
             for n in 0..COPIES {
                 assert_eq!(s.mix[kind.slot(n)], expected, "{kind:?} {n}");
             }
         }
+    }
+
+    #[test]
+    fn la_duree_du_delay_suit_le_tempo_en_synchro() {
+        // Libre par défaut : un preset ou un projet d'avant la synchro garde sa durée, quel que soit le tempo.
+        let params = SynthParams::default().effects;
+        for tempo in [60.0, 174.0] {
+            assert_eq!(params.settings(tempo).delay[0].seconds, 0.375);
+        }
+        let close = |division: Division, tempo, expected: f32| {
+            let seconds = division.seconds(tempo).unwrap();
+            assert!((seconds - expected).abs() < 1e-6, "{division:?} {seconds}");
+        };
+        close(Division::Quarter, 120.0, 0.5);
+        close(Division::EighthDotted, 120.0, 0.375);
+        close(Division::EighthTriplet, 100.0, 0.2);
+        close(Division::Whole, 120.0, 2.0);
+        // 2,67 s ne tiennent pas : une blanche à la place d'une ronde.
+        close(Division::Whole, 90.0, 4.0 / 3.0);
+        // Un tempo absurde ne bloque pas le calcul.
+        close(Division::Whole, 0.0, 1.875);
     }
 }

@@ -1,11 +1,13 @@
-//! Chaînes d'effets après le mélange des voix : distorsion, chorus, delay, réverbération, égaliseur, compresseur, dans
-//! un ordre libre et en plusieurs exemplaires. Les chaînes marchent en parallèle et leurs sorties s'ajoutent. Aucune dépendance au framework de plugin, aucune allocation après
+//! Chaînes d'effets après le mélange des voix : distorsion, chorus, delay, réverbération, égaliseur, compresseur,
+//! filtre, dans un ordre libre et en plusieurs exemplaires. Les chaînes marchent en parallèle et leurs sorties s'ajoutent. Aucune dépendance au framework de plugin, aucune allocation après
 //! `Effects::new`.
 //!
 //! Écrit d'après des méthodes publiées : anticrénelage par primitive (Parker, Zavalishin, Le Bivic, 2016), réseau de
 //! retards bouclés à matrice de Householder (Jot), filtres du « Audio EQ Cookbook » (Bristow-Johnson).
 
 use std::f64::consts::{LN_2, TAU};
+
+use crate::filter::{Coeffs, Filter, FilterType};
 
 type Stereo = [f32; 2];
 
@@ -22,7 +24,7 @@ pub const COPIES: usize = 8;
 /// Chaînes en parallèle.
 pub const CHAINS: usize = 8;
 /// Tous les exemplaires de tous les types, partagés entre les chaînes.
-pub const SLOTS: usize = 6 * COPIES;
+pub const SLOTS: usize = 7 * COPIES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -32,6 +34,7 @@ pub enum Kind {
     Reverb,
     Equalizer,
     Compressor,
+    Filter,
 }
 
 impl Kind {
@@ -42,6 +45,7 @@ impl Kind {
         Self::Reverb,
         Self::Equalizer,
         Self::Compressor,
+        Self::Filter,
     ];
 
     /// Rang de l'exemplaire `n` dans les tableaux de `SLOTS` cases.
@@ -71,6 +75,15 @@ pub struct Settings {
     pub reverb: [ReverbSettings; COPIES],
     pub eq: [EqSettings; COPIES],
     pub comp: [CompSettings; COPIES],
+    pub filter: [FilterSettings; COPIES],
+}
+
+#[derive(Clone, Copy)]
+pub struct FilterSettings {
+    pub kind: FilterType,
+    pub cutoff: f32,
+    /// De 0 à 1.
+    pub resonance: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -528,6 +541,29 @@ impl Effect for Compressor {
     }
 }
 
+/// Le filtre des voix, appliqué à leur mélange.
+struct FilterEffect {
+    filter: Filter,
+    kind: FilterType,
+    /// Coupure en octaves, par rapport à la fréquence d'échantillonnage.
+    cutoff: Smooth,
+    /// Modulation de la coupure, en octaves. Lissée car elle saute d'une note à l'autre.
+    offset: Smooth,
+    resonance: Smooth,
+}
+
+impl Effect for FilterEffect {
+    fn clear(&mut self) {
+        self.filter = Filter::default();
+    }
+
+    fn tick(&mut self, x: Stereo) -> Stereo {
+        let cutoff = (self.cutoff.next() + self.offset.next()).exp2() as f32;
+        let coeffs = Coeffs::new(cutoff, self.resonance.next() as f32);
+        self.filter.process(self.kind, &coeffs, x)
+    }
+}
+
 /// Un effet et la chaîne où il se trouve.
 #[derive(Clone, Copy, PartialEq)]
 struct Place {
@@ -565,6 +601,7 @@ pub struct Effects {
     reverb: [Reverb; COPIES],
     eq: [Equalizer; COPIES],
     comp: [Compressor; COPIES],
+    filter: [FilterEffect; COPIES],
     mix: [Smooth; SLOTS],
     clean: [bool; SLOTS],
     volume: [Smooth; CHAINS],
@@ -628,6 +665,13 @@ impl Effects {
                 release: 0.0,
                 reduction: 0.0,
             }),
+            filter: from_fn(|_| FilterEffect {
+                filter: Filter::default(),
+                kind: FilterType::Low,
+                cutoff: fast,
+                offset: Smooth::new(0.002, sr),
+                resonance: fast,
+            }),
             mix: [Smooth::new(0.005, sr); SLOTS],
             clean: [true; SLOTS],
             volume: [fast; CHAINS],
@@ -651,6 +695,7 @@ impl Effects {
             Kind::Reverb => &mut self.reverb[n],
             Kind::Equalizer => &mut self.eq[n],
             Kind::Compressor => &mut self.comp[n],
+            Kind::Filter => &mut self.filter[n],
         }
     }
 
@@ -672,6 +717,13 @@ impl Effects {
     /// écho.
     pub fn cut(&mut self) {
         self.cutting = true;
+    }
+
+    /// Modulation de la coupure de chaque filtre, en demi-tons. À appeler avant chaque `tick`.
+    pub fn modulate(&mut self, cutoffs: &[f32; COPIES]) {
+        for (filter, semis) in self.filter.iter_mut().zip(cutoffs) {
+            filter.offset.set(f64::from(*semis) / 12.0);
+        }
     }
 
     /// À appeler au début de chaque bloc.
@@ -755,6 +807,12 @@ impl Effects {
                 comp.makeup_db.set(c.makeup_db.into());
                 comp.attack = one_pole(c.attack.into(), sr) as f32;
                 comp.release = one_pole(c.release.into(), sr) as f32;
+            }
+            Kind::Filter => {
+                let (filter, f) = (&mut self.filter[n], s.filter[n]);
+                filter.kind = f.kind;
+                filter.cutoff.set((f64::from(f.cutoff) / sr).log2());
+                filter.resonance.set(f.resonance.into());
             }
         }
     }
@@ -857,6 +915,11 @@ mod tests {
                 attack: 0.001,
                 release: 0.2,
                 makeup_db: 0.0,
+            }; COPIES],
+            filter: [FilterSettings {
+                kind: FilterType::Low,
+                cutoff: 1000.0,
+                resonance: 0.0,
             }; COPIES],
         };
         for (i, (kind, n)) in effects.iter().enumerate() {
@@ -1166,6 +1229,23 @@ mod tests {
     }
 
     #[test]
+    fn le_filtre_coupe_l_aigu_et_suit_sa_modulation() {
+        // Amplitude d'un sinus à 4 kHz : deux octaves au-dessus de la coupure, soit 24 dB de moins.
+        let sine: Vec<f32> = (0..9600)
+            .map(|i| (TAU * 4000.0 * f64::from(i) / f64::from(SR)).sin() as f32)
+            .collect();
+        let level = |semis: f32| {
+            let mut fx = effects(&one(Kind::Filter, 1.0));
+            fx.modulate(&[semis; COPIES]);
+            let y = run(&mut fx, &sine);
+            y[4800..].iter().fold(0.0, |m: f32, s| m.max(s[0].abs()))
+        };
+        assert!((db(level(0.0)) + 24.0).abs() < 1.5, "{}", db(level(0.0)));
+        // Deux octaves plus haut, la coupure est à 4 kHz : -3 dB.
+        assert!((db(level(24.0)) + 3.0).abs() < 0.3, "{}", db(level(24.0)));
+    }
+
+    #[test]
     fn la_queue_est_signalee_puis_se_termine() {
         // Deux delays en série : le premier écho sort après quatre secondes.
         let mut on = chain(&[(Kind::Delay, 0), (Kind::Delay, 1)]);
@@ -1232,12 +1312,18 @@ mod tests {
             release: 0.01,
             makeup_db: 24.0,
         }; COPIES];
+        max.filter = [FilterSettings {
+            kind: FilterType::Band,
+            cutoff: 20_000.0,
+            resonance: 1.0,
+        }; COPIES];
         // L'autre extrême, dans l'ordre inverse.
         let mut min = max;
         min.position.reverse();
         min.chain = std::array::from_fn(|slot| (slot % CHAINS) as u8);
         for n in 0..COPIES {
             min.delay[n].seconds = 0.001;
+            min.filter[n].cutoff = 20.0;
             min.eq[n].mid_hz = 20.0;
             min.eq[n].mid_db = -18.0;
         }
@@ -1247,6 +1333,7 @@ mod tests {
             let mut seed = 1u32;
             for block in 0..200 {
                 fx.prepare(if block % 40 < 20 { &max } else { &min });
+                fx.modulate(&[if block % 2 == 0 { 1536.0 } else { -1536.0 }; COPIES]);
                 for _ in 0..256 {
                     seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                     let x = seed as f32 / u32::MAX as f32 * 32.0 - 16.0;

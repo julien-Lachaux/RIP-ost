@@ -168,6 +168,15 @@ impl RipOst {
         }
     }
 
+    /// Rend un échantillon : les voix, les effets, puis le volume général.
+    fn tick(&mut self) -> [f32; 2] {
+        let chains = self.engine.tick(&self.next_mix());
+        self.effects.modulate(&self.engine.effect_cutoffs);
+        let out = self.effects.tick(chains);
+        let gain = self.params.gain.smoothed.next();
+        out.map(|x| x * gain)
+    }
+
     fn handle(&mut self, event: NoteEvent<()>) {
         match event {
             NoteEvent::NoteOn {
@@ -355,7 +364,8 @@ impl Plugin for RipOst {
         self.engine.modulation.set_transport(transport.tempo, beats);
         let mut next = context.next_event();
         self.prepare();
-        self.effects.prepare(&self.params.effects.settings());
+        let tempo = self.engine.modulation.tempo;
+        self.effects.prepare(&self.params.effects.settings(tempo));
         for (i, frame) in buffer.iter_samples().enumerate() {
             let mut changed = false;
             while let Some(event) = next.filter(|e| e.timing() as usize <= i) {
@@ -367,12 +377,10 @@ impl Plugin for RipOst {
             if changed {
                 self.prepare();
             }
-            let chains = self.engine.tick(&self.next_mix());
-            let out = self.effects.tick(chains);
+            let out = self.tick();
             self.report_ended(i as u32, context);
-            let gain = self.params.gain.smoothed.next();
             for (sample, out) in frame.into_iter().zip(out) {
-                *sample = effects::flush(out * gain);
+                *sample = effects::flush(out);
             }
         }
         if self.engine.active_voices() > 0 || self.effects.is_ringing() {

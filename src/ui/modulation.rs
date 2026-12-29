@@ -125,6 +125,7 @@ fn matrix(ui: &mut Ui, cx: &mut Cx) {
     }
 
     let present = p.filters.each_ref().map(|f| f.present.value());
+    let effects = p.effects.filter.each_ref().map(|f| f.position.value() > 0);
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         for i in (0..ROUTES).filter(|&i| shown(open, i)).collect::<Vec<_>>() {
             let route = &routes[i];
@@ -141,7 +142,7 @@ fn matrix(ui: &mut Ui, cx: &mut Cx) {
             });
             inside(ui, dest, |ui| {
                 let label = format!("Destination de la liaison {}", i + 1);
-                let dests = links::dests(present);
+                let dests = links::dests(present, effects);
                 menu(ui, setter, ("dest", i), label, &route.dest, dests);
             });
             inside(ui, quantity, |ui| {
@@ -171,7 +172,7 @@ fn text<T: Enum + PartialEq + 'static>(param: &EnumParam<T>) -> &'static str {
 }
 
 /// Menu déroulant d'un réglage à choix. Vrai quand un choix vient d'être fait.
-fn menu<T: Enum + PartialEq + Copy + 'static>(
+pub fn menu<T: Enum + PartialEq + Copy + 'static>(
     ui: &mut Ui,
     setter: &ParamSetter,
     id: impl std::hash::Hash + std::fmt::Debug,
@@ -510,6 +511,7 @@ mod tests {
     use super::*;
     use crate::browser::Browser;
     use crate::dsp::FILTERS;
+    use crate::effects::COPIES;
     use crate::modulation::Dest;
 
     /// Taille de la vue dans la fenêtre par défaut.
@@ -673,7 +675,7 @@ mod tests {
     fn la_matrice_pleine_bloque_l_ajout() {
         let mut w = Window::open();
         let setter = &ParamSetter::new(&w.host);
-        for dest in links::dests([true; FILTERS]).take(ROUTES) {
+        for dest in links::dests([true; FILTERS], [true; COPIES]).take(ROUTES) {
             links::connect(&w.p.modulation.routes, setter, Source::Macro1, dest, 0.2);
         }
         w.frame(vec![]);

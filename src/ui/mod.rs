@@ -613,7 +613,9 @@ mod tests {
         for kind in crate::effects::Kind::ALL {
             crate::effects_edit::add(&p.effects, setter, 1, kind);
         }
-        for dest in crate::modulation::links::dests([true; FILTERS]).take(16) {
+        for dest in crate::modulation::links::dests([true; FILTERS], [true; crate::effects::COPIES])
+            .take(16)
+        {
             links::connect(&p.modulation.routes, setter, Source::Lfo1, dest, 0.2);
         }
         let mut faults = Vec::new();
