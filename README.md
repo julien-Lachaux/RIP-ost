@@ -61,6 +61,8 @@ Chaque bruit peut jouer un fichier WAV : dépose-le dans `~/.local/share/rip-ost
 
 Chaque réglage a un curseur et un champ de saisie. Au clavier : Tab pour changer de réglage, flèches gauche et droite pour bouger le curseur, ou saisie d'une valeur puis Entrée.
 
+Les oscillateurs ont des boutons rotatifs. À la souris : glisser vers le haut ou le bas (Maj pour affiner), double-cliquer pour la valeur par défaut, cliquer sur la valeur pour la saisir. Au clavier : flèches, Page préc. et Page suiv., Début, Fin, Suppr pour la valeur par défaut, Entrée pour saisir, Échap pour annuler. L'arc extérieur montre la somme des modulations.
+
 Limites connues :
 
 - La fenêtre a une taille fixe.
@@ -134,8 +136,9 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/params.rs` | Paramètres vus par l'hôte |
 | `src/effects.rs` | Chaîne d'effets, sans dépendance au framework |
 | `src/effects_params.rs` | Paramètres des effets |
-| `src/editor.rs` | Fenêtre de réglages (egui) |
+| `src/ui/` | Fenêtre (egui) : un fichier par vue, contrôles communs et bouton rotatif |
 | `src/browser.rs` | Barre de presets dans la fenêtre |
+| `src/theme.rs` | Couleurs des douze thèmes, thème courant et choix gardé dans `~/.config/rip-ost/theme` |
 | `src/presets.rs` | Lecture, contrôle et enregistrement des presets |
 | `presets/` | Presets d'origine, compilés dans le plugin |
 | `src/lib.rs` | Lien entre l'hôte et le moteur, export CLAP et VST3 |

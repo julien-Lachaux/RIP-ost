@@ -3,7 +3,6 @@
 mod banks;
 mod browser;
 mod dsp;
-mod editor;
 mod effects;
 mod effects_edit;
 mod effects_params;
@@ -13,6 +12,8 @@ mod modulation;
 mod noise;
 mod params;
 mod presets;
+mod theme;
+mod ui;
 mod warp;
 mod wav;
 mod wave_edit;
@@ -271,7 +272,7 @@ impl Plugin for RipOst {
     const MIDI_INPUT: MidiConfig = MidiConfig::MidiCCs;
     const SAMPLE_ACCURATE_AUTOMATION: bool = true;
 
-    type Editor = EguiEditor<editor::Gui>;
+    type Editor = EguiEditor<ui::Gui>;
     type SysExMessage = ();
     type BackgroundTask = Task;
 
@@ -290,7 +291,7 @@ impl Plugin for RipOst {
     }
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
-        editor::create(self.params.clone())
+        ui::create(self.params.clone())
     }
 
     fn activate(

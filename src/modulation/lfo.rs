@@ -113,7 +113,9 @@ pub struct Lfo {
 /// du point.
 pub type Point = [f32; 3];
 
-const MAX_POINTS: usize = 64;
+/// Cases d'un dessin fait à la souris, un point à chaque bord.
+const GRID: usize = 64;
+const MAX_POINTS: usize = GRID + 1;
 const TABLE_LEN: usize = 256;
 
 /// Formes dessinées, partagées entre l'interface et le thread audio. Celui-ci ne lit que les tables atomiques, donc
@@ -160,6 +162,41 @@ impl Drawings {
         }
         self.0.points.lock().unwrap_or_else(|e| e.into_inner())[lfo] = points;
         true
+    }
+
+    /// Copie une forme dans le dessin, pour la retoucher. À appeler au début d'un geste.
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub fn trace(&self, lfo: usize, shape: Shape) {
+        self.draw(lfo, self.grid(lfo, shape));
+    }
+
+    /// Trait de crayon entre deux positions `[x, y]`, x de 0 à 1 et y de -1 à 1. Ce qui dépasse est ramené au bord.
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub fn paint(&self, lfo: usize, from: [f32; 2], to: [f32; 2]) {
+        let cell = |x: f32| (x.clamp(0.0, 1.0) * GRID as f32).round() as usize;
+        let ((a, y0), (b, y1)) = ((cell(from[0]), from[1]), (cell(to[0]), to[1]));
+        let mut points = self.grid(lfo, Shape::Drawn);
+        for (i, point) in points
+            .iter_mut()
+            .enumerate()
+            .take(a.max(b) + 1)
+            .skip(a.min(b))
+        {
+            let t = if a == b {
+                1.0
+            } else {
+                (i as f32 - a as f32) / (b as f32 - a as f32)
+            };
+            point[1] = (y0 + (y1 - y0) * t).clamp(-1.0, 1.0);
+        }
+        self.draw(lfo, points);
+    }
+
+    fn grid(&self, lfo: usize, shape: Shape) -> Vec<Point> {
+        let x = |i: usize| i as f32 / GRID as f32;
+        (0..=GRID)
+            .map(|i| [x(i), self.value(lfo, shape, x(i)).clamp(-1.0, 1.0), 0.0])
+            .collect()
     }
 
     fn sample(&self, lfo: usize, phase: f32) -> f32 {
@@ -268,6 +305,37 @@ mod tests {
         }
         assert!(!d.draw(LFOS, vec![[0.0; 3]]));
         assert_eq!(d.value(0, Shape::Drawn, 0.5), 1.0);
+    }
+
+    #[test]
+    fn un_trait_de_crayon_ne_change_que_ses_cases() {
+        let d = Drawings::default();
+        let at = |x| d.value(0, Shape::Drawn, x);
+        let close = |x, want: f32| assert!((at(x) - want).abs() < 1e-5, "{x} : {}", at(x));
+        d.trace(0, Shape::Square);
+        close(0.25, 1.0);
+        close(0.75, -1.0);
+
+        // De droite à gauche, comme de gauche à droite.
+        for (from, to) in [([0.25, 0.0], [0.5, -1.0]), ([0.5, -1.0], [0.25, 0.0])] {
+            d.trace(0, Shape::Square);
+            d.paint(0, from, to);
+            close(0.25, 0.0);
+            close(0.375, -0.5);
+            close(0.5, -1.0);
+            close(0.125, 1.0);
+            close(0.75, -1.0);
+        }
+        // Un clic, puis un trait qui sort du cadre.
+        d.paint(0, [0.125, 0.3], [0.125, 0.3]);
+        close(0.125, 0.3);
+        close(0.0625, 1.0);
+        d.paint(0, [0.75, 5.0], [9.0, 5.0]);
+        close(0.75, 1.0);
+        close(1.0, 1.0);
+        // Position illisible : le dessin reste.
+        d.paint(0, [0.125, f32::NAN], [0.125, f32::NAN]);
+        close(0.125, 0.3);
     }
 
     #[test]
