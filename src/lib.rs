@@ -8,6 +8,7 @@ mod effects;
 mod effects_params;
 mod envelope;
 mod filter;
+mod gallery;
 mod modulation;
 mod noise;
 mod params;
