@@ -15,6 +15,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
+crossbeam-utils = "0.8.23"
 nice-plug = { version = "0.4.2", default-features = false, features = ["editor", "vst3", "tracing-subscriber"] }
 nice-plug-egui = "0.6.0"
 # Seulement pour activer les polices intégrées ; même version que nice-plug-egui.

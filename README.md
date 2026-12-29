@@ -2,7 +2,7 @@
 
 Synthétiseur wavetable polyphonique pour Linux, en VST3 et CLAP. Il vise [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
-État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), une enveloppe ADSR, le pitch bend et une fenêtre de réglages simple. La suite est dans [ROADMAP.md](ROADMAP.md).
+État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), l'import de wavetables WAV, une enveloppe ADSR, le pitch bend et une fenêtre de réglages simple. La suite est dans [ROADMAP.md](ROADMAP.md).
 
 ## Compiler et installer
 
@@ -16,6 +16,16 @@ cp -r --remove-destination target/bundled/RIP-ost.vst3 ~/.vst3/
 ```
 
 Redémarre ensuite Lemon Studio et relance la recherche de plugins. `--remove-destination` évite de faire planter un hôte ouvert qui utilise encore l'ancienne version.
+
+## Wavetables
+
+Dépose tes fichiers WAV dans `~/.local/share/rip-ost/wavetables` (ou `$XDG_DATA_HOME/rip-ost/wavetables`), sous-dossiers compris, puis choisis-les dans le menu « Wavetable » de chaque oscillateur.
+
+- Trames de 2048 échantillons bout à bout, comme dans Serum, 256 au plus.
+- PCM 16, 24 ou 32 bits, ou flottant 32 bits. D'un fichier stéréo, seul le canal gauche est lu.
+- Un fichier dont la longueur n'est pas un multiple de 2048, de plus de 8 Mio, avec des valeurs non finies ou situé hors du dossier (liens symboliques compris) est refusé, et la raison s'affiche.
+
+Le projet enregistre le nom du fichier, pas son contenu : pour ouvrir le projet ailleurs, copie aussi la wavetable. Changer de wavetable ne signale pas à l'hôte que le projet est modifié (limite de nice-plug) : pense à enregistrer.
 
 ## Interface
 
@@ -41,6 +51,8 @@ Les plugins compilés se valident avec [clap-validator](https://github.com/free-
 | Fichier | Rôle |
 |---|---|
 | `src/dsp.rs` | Moteur audio (wavetable, enveloppe, voix), sans dépendance au framework |
+| `src/wav.rs` | Lecture et contrôle des fichiers WAV, sans dépendance |
+| `src/wavetables.rs` | Dossier de l'utilisateur, préparation des tables, passage au thread audio |
 | `src/params.rs` | Paramètres vus par l'hôte |
 | `src/editor.rs` | Fenêtre de réglages (egui) |
 | `src/lib.rs` | Lien entre l'hôte et le moteur, export CLAP et VST3 |

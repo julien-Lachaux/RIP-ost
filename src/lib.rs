@@ -3,16 +3,25 @@
 mod dsp;
 mod editor;
 mod params;
+mod wav;
+mod wavetables;
 
 use std::sync::Arc;
 
 use nice_plug::prelude::*;
 use nice_plug_egui::EguiEditor;
 
-use dsp::{Engine, OscMix, Patch};
+use dsp::{Engine, OscMix, Patch, Wavetable};
 use params::SynthParams;
 
 const BEND_RANGE_SEMIS: f32 = 2.0;
+
+/// Travail fait hors du thread audio.
+enum Task {
+    LoadWavetable(usize),
+    /// Libère une table remplacée.
+    Discard(Box<Wavetable>),
+}
 
 struct RipOst {
     params: Arc<SynthParams>,
@@ -107,7 +116,15 @@ impl Plugin for RipOst {
 
     type Editor = EguiEditor<editor::Gui>;
     type SysExMessage = ();
-    type BackgroundTask = ();
+    type BackgroundTask = Task;
+
+    fn task_executor(&mut self) -> TaskExecutor<Self> {
+        let params = self.params.clone();
+        Box::new(move |task| match task {
+            Task::LoadWavetable(osc) => params.osc[osc].wavetable.load(),
+            Task::Discard(table) => drop(table),
+        })
+    }
 
     fn params(&self) -> Arc<dyn Params> {
         self.params.clone()
@@ -121,8 +138,14 @@ impl Plugin for RipOst {
         &mut self,
         _layout: &AudioIOLayout,
         config: &BufferConfig,
-        _context: &mut impl ActivateContext<Self>,
+        context: &mut impl ActivateContext<Self>,
     ) -> bool {
+        // Chargement immédiat, pour qu'un rendu hors ligne commence avec les bonnes tables.
+        for (o, osc) in self.params.osc.iter().enumerate() {
+            if osc.wavetable.take_request() {
+                context.execute(Task::LoadWavetable(o));
+            }
+        }
         self.engine.set_sample_rate(config.sample_rate);
         true
     }
@@ -138,6 +161,15 @@ impl Plugin for RipOst {
         _aux: &mut AuxiliaryBuffers,
         context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
+        for (o, osc) in self.params.osc.iter().enumerate() {
+            if osc.wavetable.take_request() {
+                context.execute_background(Task::LoadWavetable(o));
+            }
+            if let Some(table) = osc.wavetable.take_ready() {
+                let old = self.engine.swap_table(o, table);
+                context.execute_background(Task::Discard(old));
+            }
+        }
         let mut next = context.next_event();
         self.engine.prepare(&self.patch());
         for (i, frame) in buffer.iter_samples().enumerate() {
@@ -188,3 +220,69 @@ impl Vst3Plugin for RipOst {
 
 nice_export_clap!(RipOst);
 nice_export_vst3!(RipOst);
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use nice_plug::context::process::SendEventError;
+
+    use super::*;
+
+    /// Hôte factice qui garde les tâches demandées au lieu de les exécuter.
+    #[derive(Default)]
+    struct Host(RefCell<Vec<Task>>);
+
+    impl ProcessContext<RipOst> for Host {
+        fn plugin_api(&self) -> PluginApi {
+            PluginApi::Clap
+        }
+        fn execute_background(&self, task: Task) {
+            self.0.borrow_mut().push(task);
+        }
+        fn execute_gui(&self, _: Task) {}
+        fn transport(&self) -> &Transport {
+            unimplemented!()
+        }
+        fn next_event(&mut self) -> Option<NoteEvent<()>> {
+            None
+        }
+        fn try_send_event(
+            &mut self,
+            event: NoteEvent<()>,
+        ) -> Result<(), (NoteEvent<()>, SendEventError)> {
+            Err((event, SendEventError::NoOutputBuffer))
+        }
+        fn set_latency_samples(&self, _: u32) {}
+        fn request_restart(&self) {}
+        fn set_current_voice_capacity(&self, _: u32) {}
+    }
+
+    #[test]
+    fn la_wavetable_choisie_est_chargee_hors_du_thread_audio() {
+        let mut plugin = RipOst::default();
+        let execute = plugin.task_executor();
+        let mut host = Host::default();
+        let mut run = |plugin: &mut RipOst| {
+            let mut aux = AuxiliaryBuffers {
+                inputs: &mut [],
+                outputs: &mut [],
+            };
+            plugin.process(&mut Buffer::default(), &mut aux, &mut host);
+            host.0.take()
+        };
+        assert!(run(&mut plugin).is_empty());
+
+        // Refusée sans accès disque : la table intégrée est livrée par le même chemin.
+        plugin.params.osc[1]
+            .wavetable
+            .select(Some("../refusee.wav".into()));
+        let mut tasks = run(&mut plugin);
+        assert!(matches!(tasks[..], [Task::LoadWavetable(1)]));
+        assert!(run(&mut plugin).is_empty(), "une seule demande");
+        execute(tasks.remove(0));
+        let tasks = run(&mut plugin);
+        assert!(matches!(tasks[..], [Task::Discard(_)]));
+        assert!(run(&mut plugin).is_empty());
+    }
+}

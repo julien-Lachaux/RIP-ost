@@ -5,21 +5,22 @@ use std::f32::consts::TAU;
 
 pub const MAX_VOICES: usize = 16;
 
-const TABLE_LEN: usize = 2048;
+pub const TABLE_LEN: usize = 2048;
 /// Le niveau `l` contient 2^l harmoniques, jusqu'à 1024.
-const MIP_LEVELS: usize = 11;
+pub const MIP_LEVELS: usize = 11;
 const FRAMES: usize = 4;
 /// En dessous (-80 dB), une voix qui s'éteint est terminée.
 const SILENCE: f32 = 1e-4;
 
-/// Table d'ondes intégrée : sinus, triangle, dent de scie, carré. Chaque trame existe en versions limitées en bande
-/// pour éviter le repliement dans l'aigu.
+/// Table d'ondes, avec au moins une trame. Chaque trame existe en versions limitées en bande pour éviter le repliement
+/// dans l'aigu.
 pub struct Wavetable {
     /// `[trame][niveau]`, avec un échantillon de garde pour l'interpolation.
-    frames: Vec<Vec<[f32; TABLE_LEN + 1]>>,
+    pub frames: Vec<Vec<[f32; TABLE_LEN + 1]>>,
 }
 
 impl Wavetable {
+    /// Table intégrée : sinus, triangle, dent de scie, carré.
     pub fn new() -> Self {
         use std::f32::consts::PI;
         let harmonics: [fn(usize) -> f32; FRAMES] = [
@@ -75,9 +76,10 @@ impl Wavetable {
             let t = &self.frames[frame][level];
             t[i] + (t[i + 1] - t[i]) * (x - i as f32)
         };
-        let p = position.clamp(0.0, 1.0) * (FRAMES - 1) as f32;
-        let frame = (p as usize).min(FRAMES - 2);
-        let (a, b) = (read(frame), read(frame + 1));
+        let last = self.frames.len() - 1;
+        let p = position.clamp(0.0, 1.0) * last as f32;
+        let frame = p as usize;
+        let (a, b) = (read(frame), read((frame + 1).min(last)));
         a + (b - a) * (p - frame as f32)
     }
 }
@@ -166,7 +168,7 @@ impl Voice {
 }
 
 pub struct Engine {
-    table: Wavetable,
+    tables: [Box<Wavetable>; 2],
     voices: [Option<Voice>; MAX_VOICES],
     sample_rate: f32,
     rates: Rates,
@@ -176,7 +178,7 @@ pub struct Engine {
 impl Engine {
     pub fn new() -> Self {
         Self {
-            table: Wavetable::new(),
+            tables: [0, 1].map(|_| Box::new(Wavetable::new())),
             voices: [None; MAX_VOICES],
             sample_rate: 44_100.0,
             rates: Rates::default(),
@@ -186,6 +188,11 @@ impl Engine {
 
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         self.sample_rate = sample_rate;
+    }
+
+    /// Remplace la table d'un oscillateur et rend l'ancienne, à libérer hors du thread audio.
+    pub fn swap_table(&mut self, osc: usize, table: Box<Wavetable>) -> Box<Wavetable> {
+        std::mem::replace(&mut self.tables[osc], table)
     }
 
     pub fn reset(&mut self) {
@@ -265,7 +272,7 @@ impl Engine {
             for (o, m) in mix.iter().enumerate() {
                 // Au-dessus de Nyquist même la fondamentale se replierait.
                 if v.inc[o] < 0.5 {
-                    sum += m.level * self.table.sample(m.position, v.mip[o], v.phase[o]);
+                    sum += m.level * self.tables[o].sample(m.position, v.mip[o], v.phase[o]);
                     v.phase[o] = (v.phase[o] + v.inc[o]).fract();
                 }
             }
@@ -364,6 +371,23 @@ mod tests {
         let x = render(&mut e, &PATCH, mix, SR as usize);
         assert!(magnitude(&x, 7040.0) > 0.2);
         assert!(magnitude(&x, 23_360.0) < 0.001);
+    }
+
+    #[test]
+    fn chaque_oscillateur_joue_sa_table_meme_d_une_seule_trame() {
+        let mut e = engine();
+        let mut saw = Wavetable::new();
+        saw.frames = vec![saw.frames.swap_remove(2)];
+        e.swap_table(1, Box::new(saw));
+        e.note_on(69, 0, None, 1.0);
+        for position in [0.0, 0.5, 1.0] {
+            let mut mix = [SINE[1], SINE[0]];
+            mix[1].position = position;
+            let x = render(&mut e, &PATCH, mix, SR as usize);
+            assert!(magnitude(&x, 880.0) > 0.3);
+        }
+        let x = render(&mut e, &PATCH, SINE, SR as usize);
+        assert!(magnitude(&x, 880.0) < 0.01);
     }
 
     #[test]

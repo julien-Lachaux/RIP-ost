@@ -1,8 +1,9 @@
 //! Fenêtre du plugin : réglages des deux oscillateurs, de l'enveloppe et du volume.
 
 use std::sync::Arc;
+use std::time::Duration;
 
-use egui::{Response, Slider, SliderClamping, Ui};
+use egui::{ComboBox, Response, Slider, SliderClamping, Ui};
 use nice_plug::context::gui::GuiContext;
 use nice_plug::prelude::*;
 use nice_plug_egui::baseview::{HandlerError, dpi::LogicalSize};
@@ -12,13 +13,16 @@ use nice_plug_egui::{
 };
 
 use crate::params::SynthParams;
+use crate::wavetables::{self, WavetableSlot};
 
 const WIDTH: f32 = 720.0;
-const HEIGHT: f32 = 260.0;
+const HEIGHT: f32 = 340.0;
 
 pub struct Gui {
     params: Arc<SynthParams>,
     context: Option<GuiContext>,
+    /// Wavetables proposées, relues à chaque ouverture d'un menu.
+    wavetables: Vec<String>,
 }
 
 pub fn create(params: Arc<SynthParams>) -> Option<EguiEditor<Gui>> {
@@ -29,6 +33,7 @@ pub fn create(params: Arc<SynthParams>) -> Option<EguiEditor<Gui>> {
         Gui {
             params,
             context: None,
+            wavetables: Vec::new(),
         },
     )
 }
@@ -42,23 +47,32 @@ impl NiceEguiApp for Gui {
     ) -> Result<(), HandlerError> {
         egui_ctx.set_theme(egui::Theme::Dark);
         self.context = Some(context);
+        self.wavetables = wavetables::list();
         Ok(())
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
         if let Some(context) = &self.context {
-            draw(ui, &self.params, &context.param_setter());
+            draw(
+                ui,
+                &self.params,
+                &context.param_setter(),
+                &mut self.wavetables,
+            );
         }
     }
 }
 
-fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter) {
+fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, files: &mut Vec<String>) {
     egui::CentralPanel::default().show(ui, |ui| {
         ui.spacing_mut().slider_width = 140.0;
         ui.columns(3, |columns| {
             for (o, osc) in params.osc.iter().enumerate() {
                 let ui = &mut columns[o];
                 ui.heading(format!("Oscillateur {}", o + 1));
+                if wavetable_menu(ui, &osc.wavetable, files) {
+                    *files = wavetables::list();
+                }
                 control(ui, setter, "Position", &osc.position);
                 control(ui, setter, "Niveau", &osc.level);
                 control(ui, setter, "Demi-tons", &osc.semis);
@@ -74,6 +88,41 @@ fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter) {
         ui.separator();
         control(ui, setter, "Gain", &params.gain);
     });
+}
+
+/// Choix de la wavetable, et raison d'un échec de chargement. Vrai quand le menu vient d'être ouvert ou fermé.
+fn wavetable_menu(ui: &mut Ui, slot: &WavetableSlot, files: &[String]) -> bool {
+    let label = ui.label("Wavetable");
+    let current = slot.name();
+    let built_in = "Intégrée";
+    let response = ComboBox::from_id_salt("wavetable")
+        .width(ui.available_width())
+        .truncate()
+        .selected_text(current.as_deref().unwrap_or(built_in))
+        .show_ui(ui, |ui| {
+            if ui.selectable_label(current.is_none(), built_in).clicked() {
+                slot.select(None);
+            }
+            for file in files.iter() {
+                let selected = current.as_ref() == Some(file);
+                if ui.selectable_label(selected, file).clicked() {
+                    slot.select(Some(file.clone()));
+                }
+            }
+            if files.is_empty()
+                && let Some(dir) = wavetables::user_dir()
+            {
+                ui.label(format!("Dépose tes fichiers WAV dans {}", dir.display()));
+            }
+        })
+        .response
+        .labelled_by(label.id);
+    if let Some(error) = slot.error() {
+        ui.colored_label(ui.visuals().warn_fg_color, format!("Échec : {error}"));
+    }
+    // Le chargement finit hors de la fenêtre : sans cela, son résultat attendrait un geste de la souris.
+    ui.ctx().request_repaint_after(Duration::from_millis(250));
+    response.clicked()
 }
 
 /// Curseur et champ de saisie d'un paramètre, utilisables à la souris et au clavier.
@@ -232,6 +281,68 @@ mod tests {
         frame(&ctx, &host, param, key(Key::Enter));
         frame(&ctx, &host, param, vec![]);
         assert_eq!(host.take(), ["begin", "set", "end"]);
+    }
+
+    #[test]
+    fn la_wavetable_se_choisit_au_clavier() {
+        let (ctx, slot) = (egui::Context::default(), WavetableSlot::default());
+        let files = ["a.wav".to_owned(), "b.wav".to_owned()];
+        let mut opened = 0;
+        let mut frame = |events| {
+            let input = RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                opened += usize::from(wavetable_menu(ui, &slot, &files));
+            });
+            output.textures_delta.clear();
+        };
+        frame(vec![]);
+        // Ouvrir le menu, puis descendre jusqu'au deuxième fichier.
+        for k in [
+            Key::Tab,
+            Key::Enter,
+            Key::Tab,
+            Key::Tab,
+            Key::Tab,
+            Key::Enter,
+        ] {
+            frame(key(k));
+            frame(vec![]);
+        }
+        assert_eq!(opened, 1);
+        assert_eq!(slot.name().as_deref(), Some("b.wav"));
+        assert!(slot.take_request());
+    }
+
+    #[test]
+    fn tout_tient_dans_la_fenetre() {
+        let (ctx, host) = (egui::Context::default(), Host::default());
+        let p = SynthParams::default();
+        for osc in &p.osc {
+            // Refusé sans accès disque : le message d'erreur s'affiche.
+            osc.wavetable
+                .select(Some(format!("../{}.wav", "long".repeat(40))));
+            osc.wavetable.load();
+        }
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(WIDTH, HEIGHT));
+        for _ in 0..3 {
+            let input = RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                draw(ui, &p, &ParamSetter::new(&host), &mut Vec::new());
+            });
+            output.textures_delta.clear();
+            for shape in output.shapes {
+                if let egui::Shape::Text(text) = shape.shape {
+                    let rect = text.visual_bounding_rect();
+                    assert!(screen.contains_rect(rect), "{} {rect}", text.galley.text());
+                }
+            }
+        }
     }
 
     #[test]
