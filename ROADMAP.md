@@ -15,6 +15,7 @@ Chaque jalon donne un plugin jouable dans Lemon Studio. Vital sert de référenc
 - [x] Filtre par voix (passe-bas, passe-bande, passe-haut) avec résonance et sa propre enveloppe
 - [x] Unisson par oscillateur : nombre de voix, désaccord, largeur stéréo
 - [x] Panoramique, phase de départ, sub et bruit
+- [x] Troisième oscillateur, sub séparé, deux bruits avec samples, un filtre par source, délai et enveloppe du sub et des bruits
 - [x] Fondu court quand une voix est volée, pour supprimer le clic
 - [x] Pédale de maintien, mode mono et glissando
 - [ ] Essai à l'oreille d'une basse, d'un lead et d'une nappe dans Lemon Studio
@@ -33,7 +34,7 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 ## Jalon 3 : modulation
 
 - [x] Moteur : trois enveloppes, quatre LFO dessinables et synchronisables au tempo
-- [x] Moteur : matrice de 16 connexions vers la position, le niveau et la hauteur des oscillateurs, la coupure et la résonance du filtre
+- [x] Moteur : matrice de 16 connexions vers la position, le niveau et la hauteur, la coupure et la résonance de chaque source
 - [x] Vélocité, aftertouch, molette et quatre macros comme sources
 - [x] Modulation par note en CLAP : position, niveau, accord et macros
 - [ ] Essai de la modulation par note dans un hôte CLAP qui la gère

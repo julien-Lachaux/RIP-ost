@@ -1,4 +1,5 @@
-//! Wavetables des banques et de l'utilisateur : recherche dans son dossier, préparation pour le moteur, passage au thread audio.
+//! Wavetables et samples : recherche dans les banques et le dossier de l'utilisateur, préparation pour le moteur, passage
+//! au thread audio.
 
 use std::f32::consts::TAU;
 use std::fs::File;
@@ -11,6 +12,7 @@ use crossbeam_utils::atomic::AtomicCell;
 use nice_plug::params::persist::PersistentField;
 
 use crate::dsp::{MIP_LEVELS, TABLE_LEN, Wavetable};
+use crate::noise::Sample;
 use crate::{banks, wav};
 
 const _: () = assert!(TABLE_LEN == wav::FRAME_LEN);
@@ -19,19 +21,63 @@ const _: () = assert!(TABLE_LEN == wav::FRAME_LEN);
 const MAX_LISTED: usize = 2000;
 const MAX_DEPTH: usize = 4;
 
-/// Wavetable choisie pour un oscillateur. Son nom est enregistré dans le projet : l'identifiant d'une
-/// table des banques, ou un chemin relatif au dossier de l'utilisateur.
+/// Contenu d'un fichier WAV de l'utilisateur. La valeur par défaut est jouée quand aucun fichier n'est choisi.
+pub trait UserFile: Default + Send {
+    /// Sous-dossier de `rip-ost`.
+    const FOLDER: &str;
+    const MAX_LEN: u64;
+    const TOO_BIG: &str;
+
+    fn read(bytes: &[u8]) -> Result<Self, &'static str>;
+
+    /// Contenu livré avec le plugin sous cet identifiant.
+    fn built_in(_id: &str) -> Option<Self> {
+        None
+    }
+}
+
+impl UserFile for Wavetable {
+    const FOLDER: &str = "wavetables";
+    const MAX_LEN: u64 = wav::MAX_FILE_LEN;
+    const TOO_BIG: &str = "fichier de plus de 8 Mio";
+
+    fn read(bytes: &[u8]) -> Result<Self, &'static str> {
+        Ok(analyse(&wav::parse(bytes)?, TABLE_LEN))
+    }
+
+    fn built_in(id: &str) -> Option<Self> {
+        let (table, frame_len) = banks::find(id)?;
+        Some(analyse(&table.samples(), frame_len))
+    }
+}
+
+impl UserFile for Sample {
+    const FOLDER: &str = "samples";
+    const MAX_LEN: u64 = wav::MAX_SAMPLE_FILE_LEN;
+    const TOO_BIG: &str = "fichier de plus de 20 Mo";
+
+    fn read(bytes: &[u8]) -> Result<Self, &'static str> {
+        let (frames, rate) = wav::parse_sample(bytes)?;
+        Ok(Self { frames, rate })
+    }
+}
+
+pub type WavetableSlot = FileSlot<Wavetable>;
+pub type SampleSlot = FileSlot<Sample>;
+
+/// Fichier choisi pour une source. Son nom est enregistré dans le projet : l'identifiant d'une table
+/// des banques, ou un chemin relatif au dossier de l'utilisateur.
 #[derive(Default)]
-pub struct WavetableSlot {
-    /// `None` pour la table intégrée.
+pub struct FileSlot<T> {
+    /// `None` pour la valeur par défaut.
     name: RwLock<Option<String>>,
     /// Raison du dernier échec, à montrer à l'utilisateur.
     error: RwLock<Option<String>>,
     requested: AtomicBool,
-    ready: AtomicCell<Option<Box<Wavetable>>>,
+    ready: AtomicCell<Option<Box<T>>>,
 }
 
-impl WavetableSlot {
+impl<T: UserFile> FileSlot<T> {
     pub fn name(&self) -> Option<String> {
         self.name.read().unwrap().clone()
     }
@@ -40,7 +86,7 @@ impl WavetableSlot {
         self.error.read().unwrap().clone()
     }
 
-    /// La table est chargée au prochain passage du thread audio, qui en fait la demande.
+    /// Le fichier est chargé au prochain passage du thread audio, qui en fait la demande.
     pub fn select(&self, name: Option<String>) {
         *self.name.write().unwrap() = name;
         self.requested.store(true, Ordering::Release);
@@ -51,32 +97,32 @@ impl WavetableSlot {
         self.requested.swap(false, Ordering::AcqRel)
     }
 
-    /// Table prête à jouer, s'il y en a une nouvelle. Sans attente : utilisable sur le thread audio.
-    pub fn take_ready(&self) -> Option<Box<Wavetable>> {
+    /// Contenu prêt à jouer, s'il y en a un nouveau. Sans attente : utilisable sur le thread audio.
+    pub fn take_ready(&self) -> Option<Box<T>> {
         self.ready.take()
     }
 
-    /// Lit et prépare la table demandée. Lent, avec accès disque : jamais sur le thread audio. En cas d'échec, la table
-    /// intégrée est jouée et le nom est gardé, pour que le projet retrouve sa wavetable quand le fichier revient.
+    /// Lit et prépare le fichier demandé. Lent, avec accès disque : jamais sur le thread audio. En cas d'échec, la valeur
+    /// par défaut est jouée et le nom est gardé, pour que le projet retrouve son fichier quand il revient.
     pub fn load(&self) {
         let result = self.name().map(|name| {
-            if let Some((table, frame_len)) = banks::find(&name) {
-                return Ok(analyse(&table.samples(), frame_len));
+            if let Some(content) = T::built_in(&name) {
+                return Ok(content);
             }
-            let dir = user_dir().ok_or("dossier personnel introuvable")?;
+            let dir = user_dir::<T>().ok_or("dossier personnel introuvable")?;
             load_from(&dir, &name)
         });
-        let (table, error) = match result {
-            None => (Wavetable::new(), None),
-            Some(Ok(table)) => (table, None),
-            Some(Err(e)) => (Wavetable::new(), Some(e)),
+        let (content, error) = match result {
+            None => (T::default(), None),
+            Some(Ok(content)) => (content, None),
+            Some(Err(e)) => (T::default(), Some(e)),
         };
         *self.error.write().unwrap() = error;
-        self.ready.store(Some(Box::new(table)));
+        self.ready.store(Some(Box::new(content)));
     }
 }
 
-impl PersistentField<'_, Option<String>> for WavetableSlot {
+impl<T: UserFile> PersistentField<'_, Option<String>> for FileSlot<T> {
     fn set(&self, name: Option<String>) {
         self.select(name);
     }
@@ -86,18 +132,18 @@ impl PersistentField<'_, Option<String>> for WavetableSlot {
     }
 }
 
-/// `$XDG_DATA_HOME/rip-ost/wavetables`, donc `~/.local/share/rip-ost/wavetables` par défaut.
-pub fn user_dir() -> Option<PathBuf> {
+/// Par exemple `$XDG_DATA_HOME/rip-ost/wavetables`, donc `~/.local/share/rip-ost/wavetables` par défaut.
+pub fn user_dir<T: UserFile>() -> Option<PathBuf> {
     let data = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| Some(std::env::home_dir()?.join(".local/share")))?;
-    Some(data.join("rip-ost/wavetables"))
+    Some(data.join("rip-ost").join(T::FOLDER))
 }
 
 /// Fichiers WAV du dossier de l'utilisateur, créé au besoin, par chemin relatif trié.
-pub fn list() -> Vec<String> {
-    let Some(dir) = user_dir() else {
+pub fn list<T: UserFile>() -> Vec<String> {
+    let Some(dir) = user_dir::<T>() else {
         return Vec::new();
     };
     let _ = std::fs::create_dir_all(&dir);
@@ -136,15 +182,15 @@ fn list_in(dir: &Path) -> Vec<String> {
 }
 
 /// `name` vient du projet, donc d'une source non fiable : le fichier doit se trouver sous `dir`, liens suivis.
-fn load_from(dir: &Path, name: &str) -> Result<Wavetable, String> {
+pub(crate) fn load_from<T: UserFile>(dir: &Path, name: &str) -> Result<T, String> {
     let name = Path::new(name);
     if !name.components().all(|c| matches!(c, Component::Normal(_))) {
-        return Err("chemin hors du dossier des wavetables".into());
+        return Err("chemin hors du dossier de l'utilisateur".into());
     }
     let dir = dir.canonicalize().map_err(|e| e.to_string())?;
     let path = dir.join(name).canonicalize().map_err(|e| e.to_string())?;
     if !path.starts_with(&dir) {
-        return Err("chemin hors du dossier des wavetables".into());
+        return Err("chemin hors du dossier de l'utilisateur".into());
     }
     // Avant d'ouvrir : l'ouverture d'un tube nommé attendrait sans fin.
     if !path.is_file() {
@@ -152,12 +198,12 @@ fn load_from(dir: &Path, name: &str) -> Result<Wavetable, String> {
     }
     let mut bytes = Vec::new();
     File::open(&path)
-        .and_then(|f| f.take(wav::MAX_FILE_LEN + 1).read_to_end(&mut bytes))
+        .and_then(|f| f.take(T::MAX_LEN + 1).read_to_end(&mut bytes))
         .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > wav::MAX_FILE_LEN {
-        return Err("fichier de plus de 8 Mio".into());
+    if bytes.len() as u64 > T::MAX_LEN {
+        return Err(T::TOO_BIG.into());
     }
-    Ok(analyse(&wav::parse(&bytes)?, TABLE_LEN))
+    Ok(T::read(&bytes)?)
 }
 
 /// Décline chaque trame de `frame_len` échantillons, `TABLE_LEN` au plus, en versions limitées en bande. La composante
@@ -343,7 +389,8 @@ mod tests {
         let outside = tmp.0.join("dehors.wav");
         fs::write(&outside, &bytes).unwrap();
 
-        assert!(load_from(&tmp.tables(), "pack/ok.wav").is_ok());
+        assert!(load_from::<Wavetable>(&tmp.tables(), "pack/ok.wav").is_ok());
+        assert!(load_from::<Sample>(&tmp.tables(), "pack/ok.wav").is_ok());
         for name in [
             "../dehors.wav",
             "pack/../../dehors.wav",
@@ -352,12 +399,15 @@ mod tests {
             "pack",
             "absent.wav",
         ] {
-            assert!(load_from(&tmp.tables(), name).is_err(), "{name}");
+            assert!(
+                load_from::<Wavetable>(&tmp.tables(), name).is_err(),
+                "{name}"
+            );
         }
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(&outside, tmp.tables().join("lien.wav")).unwrap();
-            assert!(load_from(&tmp.tables(), "lien.wav").is_err());
+            assert!(load_from::<Wavetable>(&tmp.tables(), "lien.wav").is_err());
         }
     }
 
@@ -384,8 +434,11 @@ mod tests {
         let tmp = TempDir::new("taille");
         let file = File::create(tmp.tables().join("gros.wav")).unwrap();
         file.set_len(wav::MAX_FILE_LEN + 1).unwrap();
-        let error = load_from(&tmp.tables(), "gros.wav").err().unwrap();
-        assert!(error.contains("8 Mio"), "{error}");
+        let error = load_from::<Wavetable>(&tmp.tables(), "gros.wav").err();
+        assert_eq!(error.as_deref(), Some(Wavetable::TOO_BIG));
+        file.set_len(wav::MAX_SAMPLE_FILE_LEN + 1).unwrap();
+        let error = load_from::<Sample>(&tmp.tables(), "gros.wav").err();
+        assert_eq!(error.as_deref(), Some(Sample::TOO_BIG));
     }
 
     #[test]
@@ -409,5 +462,6 @@ mod tests {
     #[test]
     fn le_passage_au_thread_audio_est_sans_verrou() {
         assert!(AtomicCell::<Option<Box<Wavetable>>>::is_lock_free());
+        assert!(AtomicCell::<Option<Box<Sample>>>::is_lock_free());
     }
 }

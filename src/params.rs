@@ -4,35 +4,32 @@ use std::sync::Arc;
 
 use nice_plug::prelude::*;
 
-use crate::dsp::MAX_UNISON;
+use crate::dsp::{MAX_UNISON, NOISES, OSCS, SOURCES, SubWave, Volume};
 use crate::effects_params::EffectsParams;
 use crate::filter::FilterType;
 use crate::modulation::HostTarget;
-use crate::modulation::params::ModParams;
-use crate::wavetables::WavetableSlot;
+use crate::modulation::params::{EnvParams, ModParams};
+use crate::noise::NoiseKind;
+use crate::wavetables::{SampleSlot, WavetableSlot};
 
 #[derive(Params)]
 pub struct SynthParams {
     #[nested(array, group = "Oscillateurs")]
-    pub osc: [OscParams; 2],
-    #[id = "attack"]
-    pub attack: FloatParam,
-    #[id = "decay"]
-    pub decay: FloatParam,
-    #[id = "sustain"]
-    pub sustain: FloatParam,
-    #[id = "release"]
-    pub release: FloatParam,
+    pub osc: [OscParams; OSCS],
+    #[nested(id_prefix = "sub", group = "Sub")]
+    pub sub: SubParams,
+    #[nested(array, group = "Bruits")]
+    pub noise: [NoiseParams; NOISES],
+    /// Enveloppe de volume des oscillateurs.
+    #[nested]
+    pub env: EnvParams,
+    /// Enveloppe commune à tous les filtres.
+    #[nested(id_prefix = "filter", group = "Enveloppe des filtres")]
+    pub filter_env: EnvParams,
     #[id = "gain"]
     pub gain: FloatParam,
     #[nested(group = "Effets")]
     pub effects: EffectsParams,
-    #[nested(id_prefix = "filter", group = "Filtre")]
-    pub filter: FilterParams,
-    #[id = "sub"]
-    pub sub: FloatParam,
-    #[id = "noise"]
-    pub noise: FloatParam,
     #[id = "mono"]
     pub mono: BoolParam,
     #[id = "glide"]
@@ -51,20 +48,71 @@ pub struct FilterParams {
     pub resonance: FloatParam,
     #[id = "amount"]
     pub amount: FloatParam,
-    #[id = "attack"]
-    pub attack: FloatParam,
-    #[id = "decay"]
-    pub decay: FloatParam,
-    #[id = "sustain"]
-    pub sustain: FloatParam,
-    #[id = "release"]
-    pub release: FloatParam,
+}
+
+/// Volume propre au sub et à chaque bruit.
+#[derive(Params)]
+pub struct VolumeParams {
+    #[id = "delay"]
+    pub delay: FloatParam,
+    #[nested]
+    pub env: EnvParams,
+}
+
+#[derive(Params)]
+pub struct SubParams {
+    #[id = "on"]
+    pub on: BoolParam,
+    #[id = "wave"]
+    pub wave: EnumParam<SubWave>,
+    #[id = "level"]
+    pub level: FloatParam,
+    #[id = "octave"]
+    pub octave: IntParam,
+    #[id = "fine"]
+    pub fine: FloatParam,
+    #[id = "pan"]
+    pub pan: FloatParam,
+    #[id = "phase"]
+    pub phase: FloatParam,
+    #[nested]
+    pub volume: VolumeParams,
+    #[nested(id_prefix = "filter")]
+    pub filter: FilterParams,
+}
+
+#[derive(Params)]
+pub struct NoiseParams {
+    #[persist = "noise_sample"]
+    pub sample: SampleSlot,
+    #[id = "noise_on"]
+    pub on: BoolParam,
+    #[id = "noise_type"]
+    pub kind: EnumParam<NoiseKind>,
+    #[id = "noise_level"]
+    pub level: FloatParam,
+    #[id = "noise_pitch"]
+    pub semis: FloatParam,
+    #[id = "noise_start"]
+    pub start: FloatParam,
+    #[id = "noise_pan"]
+    pub pan: FloatParam,
+    #[id = "noise_loop"]
+    pub repeat: BoolParam,
+    #[id = "noise_track"]
+    pub track: BoolParam,
+    #[nested(id_prefix = "noise")]
+    pub volume: VolumeParams,
+    #[nested(id_prefix = "noise_filter")]
+    pub filter: FilterParams,
 }
 
 #[derive(Params)]
 pub struct OscParams {
     #[persist = "wavetable"]
     pub wavetable: WavetableSlot,
+    #[id = "on"]
+    pub on: BoolParam,
     #[id = "position"]
     pub position: FloatParam,
     #[id = "level"]
@@ -83,12 +131,108 @@ pub struct OscParams {
     pub pan: FloatParam,
     #[id = "phase"]
     pub phase: FloatParam,
+    #[nested(id_prefix = "filter")]
+    pub filter: FilterParams,
+}
+
+/// Réglages communs à toutes les sources.
+pub struct SourceParams<'a> {
+    pub on: &'a BoolParam,
+    pub level: &'a FloatParam,
+    pub pan: &'a FloatParam,
+    pub filter: &'a FilterParams,
+}
+
+impl SynthParams {
+    /// Dans l'ordre des sources de `dsp`.
+    pub fn sources(&self) -> [SourceParams<'_>; SOURCES] {
+        macro_rules! source {
+            ($p:expr) => {
+                SourceParams {
+                    on: &$p.on,
+                    level: &$p.level,
+                    pan: &$p.pan,
+                    filter: &$p.filter,
+                }
+            };
+        }
+        let ([a, b, c], [d, e]) = (&self.osc, &self.noise);
+        [
+            source!(a),
+            source!(b),
+            source!(c),
+            source!(self.sub),
+            source!(d),
+            source!(e),
+        ]
+    }
+}
+
+impl VolumeParams {
+    fn new(name: &str) -> Self {
+        Self {
+            delay: seconds(&format!("{name} Délai"), 0.0, 0.0, 5.0),
+            env: EnvParams::new(name, 0.7),
+        }
+    }
+
+    pub fn volume(&self) -> Volume {
+        Volume {
+            delay: self.delay.value(),
+            env: self.env.adsr(),
+        }
+    }
+}
+
+impl NoiseParams {
+    fn new(n: usize) -> Self {
+        let name = format!("Bruit {n}");
+        Self {
+            sample: SampleSlot::default(),
+            on: switch(format!("{name} Actif"), false),
+            kind: EnumParam::new(format!("{name} Type"), NoiseKind::White),
+            level: percent(format!("{name} Niveau"), 0.25),
+            semis: FloatParam::new(
+                format!("{name} Hauteur"),
+                0.0,
+                FloatRange::Linear {
+                    min: -48.0,
+                    max: 48.0,
+                },
+            )
+            .with_unit(" st")
+            .with_step_size(0.01),
+            start: percent(format!("{name} Début"), 0.0),
+            pan: percent_from(-1.0, format!("{name} Panoramique"), 0.0),
+            repeat: switch(format!("{name} Boucle"), true),
+            track: switch(format!("{name} Suivi du clavier"), false),
+            volume: VolumeParams::new(&name),
+            filter: FilterParams::new(&name),
+        }
+    }
+}
+
+impl Default for SubParams {
+    fn default() -> Self {
+        Self {
+            on: switch("Sub Actif", false),
+            wave: EnumParam::new("Sub Forme", SubWave::Sine),
+            level: percent("Sub Niveau", 0.5),
+            octave: IntParam::new("Sub Octave", -1, IntRange::Linear { min: -4, max: 0 }),
+            fine: cents("Sub Fin"),
+            pan: percent_from(-1.0, "Sub Panoramique", 0.0),
+            phase: percent("Sub Phase", 0.0),
+            volume: VolumeParams::new("Sub"),
+            filter: FilterParams::new("Sub"),
+        }
+    }
 }
 
 impl OscParams {
-    fn new(n: usize, position: f32, level: f32) -> Self {
+    fn new(n: usize, on: bool, position: f32, level: f32) -> Self {
         Self {
             wavetable: WavetableSlot::default(),
+            on: switch(format!("Osc {n} Actif"), on),
             position: percent(format!("Osc {n} Position"), position)
                 .with_poly_modulation_id(HostTarget::Position(n - 1).id()),
             level: percent(format!("Osc {n} Niveau"), level)
@@ -100,17 +244,8 @@ impl OscParams {
             )
             .with_unit(" st")
             .with_poly_modulation_id(HostTarget::Semis(n - 1).id()),
-            fine: FloatParam::new(
-                format!("Osc {n} Fin"),
-                0.0,
-                FloatRange::Linear {
-                    min: -100.0,
-                    max: 100.0,
-                },
-            )
-            .with_unit(" ct")
-            .with_step_size(0.1)
-            .with_poly_modulation_id(HostTarget::Fine(n - 1).id()),
+            fine: cents(format!("Osc {n} Fin"))
+                .with_poly_modulation_id(HostTarget::Fine(n - 1).id()),
             unison: IntParam::new(
                 format!("Osc {n} Unisson"),
                 1,
@@ -134,6 +269,7 @@ impl OscParams {
             width: percent(format!("Osc {n} Largeur"), 0.5),
             pan: percent_from(-1.0, format!("Osc {n} Panoramique"), 0.0),
             phase: percent(format!("Osc {n} Phase"), 0.0),
+            filter: FilterParams::new(&format!("Osc {n}")),
         }
     }
 }
@@ -143,13 +279,14 @@ impl Default for SynthParams {
         Self {
             // Position 2/3 : dent de scie (voir `Wavetable`).
             osc: [
-                OscParams::new(1, 2.0 / 3.0, 1.0),
-                OscParams::new(2, 0.0, 0.5),
+                OscParams::new(1, true, 2.0 / 3.0, 1.0),
+                OscParams::new(2, true, 0.0, 0.5),
+                OscParams::new(3, false, 0.0, 0.5),
             ],
-            attack: seconds("Attaque", 0.005, 0.001, 10.0),
-            decay: seconds("Déclin", 0.3, 0.001, 10.0),
-            sustain: percent("Maintien", 0.7),
-            release: seconds("Relâchement", 0.2, 0.001, 10.0),
+            sub: SubParams::default(),
+            noise: [NoiseParams::new(1), NoiseParams::new(2)],
+            env: EnvParams::new("Env 1", 0.7),
+            filter_env: EnvParams::new("Filtres", 0.5),
             gain: FloatParam::new(
                 "Gain",
                 util::db_to_gain(-12.0),
@@ -164,9 +301,6 @@ impl Default for SynthParams {
             .with_value_to_string(formatters::v2s_f32_gain_to_db(1))
             .with_string_to_value(formatters::s2v_f32_gain_to_db()),
             effects: EffectsParams::default(),
-            filter: FilterParams::default(),
-            sub: percent("Sub", 0.0),
-            noise: percent("Bruit", 0.0),
             mono: BoolParam::new("Mode", false)
                 .with_value_to_string(Arc::new(|mono| if mono { "Mono" } else { "Poly" }.into()))
                 .with_string_to_value(Arc::new(|text| match text.trim().to_lowercase().as_str() {
@@ -190,13 +324,12 @@ impl Default for SynthParams {
     }
 }
 
-impl Default for FilterParams {
-    fn default() -> Self {
+impl FilterParams {
+    fn new(source: &str) -> Self {
         Self {
-            // Désactivé par défaut : les projets enregistrés avant le filtre gardent leur son.
-            kind: EnumParam::new("Filtre Type", FilterType::Off),
+            kind: EnumParam::new(format!("{source} Filtre Type"), FilterType::Off),
             cutoff: FloatParam::new(
-                "Filtre Coupure",
+                format!("{source} Filtre Coupure"),
                 2_000.0,
                 FloatRange::Skewed {
                     min: 20.0,
@@ -207,9 +340,9 @@ impl Default for FilterParams {
             .with_smoother(SmoothingStyle::Logarithmic(10.0))
             .with_value_to_string(formatters::v2s_f32_hz_then_khz(0))
             .with_string_to_value(formatters::s2v_f32_hz_then_khz()),
-            resonance: percent("Filtre Résonance", 0.0),
+            resonance: percent(format!("{source} Filtre Résonance"), 0.0),
             amount: FloatParam::new(
-                "Filtre Modulation",
+                format!("{source} Filtre Enveloppe"),
                 0.0,
                 FloatRange::Linear {
                     min: -96.0,
@@ -219,12 +352,28 @@ impl Default for FilterParams {
             .with_smoother(SmoothingStyle::Linear(10.0))
             .with_unit(" st")
             .with_step_size(0.1),
-            attack: seconds("Filtre Attaque", 0.005, 0.001, 10.0),
-            decay: seconds("Filtre Déclin", 0.3, 0.001, 10.0),
-            sustain: percent("Filtre Maintien", 0.5),
-            release: seconds("Filtre Relâchement", 0.2, 0.001, 10.0),
         }
     }
+}
+
+fn switch(name: impl Into<String>, default: bool) -> BoolParam {
+    BoolParam::new(name, default)
+        .with_value_to_string(Arc::new(|on| if on { "Oui" } else { "Non" }.into()))
+        .with_string_to_value(Arc::new(|text| match text.trim().to_lowercase().as_str() {
+            "oui" => Some(true),
+            "non" => Some(false),
+            _ => None,
+        }))
+}
+
+fn cents(name: impl Into<String>) -> FloatParam {
+    let range = FloatRange::Linear {
+        min: -100.0,
+        max: 100.0,
+    };
+    FloatParam::new(name, 0.0, range)
+        .with_unit(" ct")
+        .with_step_size(0.1)
 }
 
 pub(crate) fn percent(name: impl Into<String>, default: f32) -> FloatParam {
@@ -268,7 +417,17 @@ mod tests {
             "fine_2",
             "attack",
             "gain",
-            "filter_cutoff",
+            "on_3",
+            "filter_attack",
+            "filter_cutoff_1",
+            "sub_on",
+            "sub_delay",
+            "sub_attack",
+            "sub_filter_type",
+            "noise_loop_2",
+            "noise_delay_1",
+            "noise_release_2",
+            "noise_filter_amount_2",
             "env2_attack",
             "env3_release",
             "lfo_shape_1",
@@ -279,6 +438,40 @@ mod tests {
         ] {
             assert!(ids.contains(id), "{id}");
         }
+    }
+
+    #[test]
+    fn chaque_source_expose_ses_propres_reglages() {
+        let p = SynthParams::default();
+        let names = ["Osc 1", "Osc 2", "Osc 3", "Sub", "Bruit 1", "Bruit 2"];
+        for (s, name) in p.sources().iter().zip(names) {
+            let f = s.filter;
+            let params: [&str; 7] = [
+                s.on.name(),
+                s.level.name(),
+                s.pan.name(),
+                f.kind.name(),
+                f.cutoff.name(),
+                f.resonance.name(),
+                f.amount.name(),
+            ];
+            assert!(params.iter().all(|p| p.starts_with(name)), "{params:?}");
+        }
+        assert_eq!(
+            p.sources().map(|s| s.on.value()),
+            [true, true, false, false, false, false]
+        );
+    }
+
+    #[test]
+    fn le_projet_retient_le_sample_de_chaque_bruit() {
+        let saved = SynthParams::default();
+        saved.noise[1].sample.select(Some("vent.wav".into()));
+        let restored = SynthParams::default();
+        restored.deserialize_fields(&saved.serialize_fields());
+        assert_eq!(restored.noise[0].sample.name(), None);
+        assert_eq!(restored.noise[1].sample.name().as_deref(), Some("vent.wav"));
+        assert!(restored.noise[1].sample.take_request());
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! Lecture d'un WAV de wavetable. Le fichier peut venir d'internet : rien n'est cru sur parole, et rien n'est alloué
+//! Lecture des WAV de l'utilisateur : wavetables et samples. Le fichier peut venir d'internet : rien n'est cru sur parole, et rien n'est alloué
 //! avant d'avoir vérifié les tailles.
 
 /// Taille d'une trame dans les wavetables de Serum.
@@ -11,12 +11,22 @@ const PCM: u16 = 1;
 const FLOAT: u16 = 3;
 const EXTENSIBLE: u16 = 0xFFFE;
 
-/// Rend les trames bout à bout, sans dépasser l'amplitude 1. D'un fichier stéréo, seul le canal gauche est lu.
-pub fn parse(bytes: &[u8]) -> Result<Vec<f32>, &'static str> {
+/// Un sample stéréo de 32 bits à 48 kHz peut durer 52 secondes.
+pub const MAX_SAMPLE_FILE_LEN: u64 = 20_000_000;
+
+/// Format et données, tailles vérifiées.
+struct Wav<'a> {
+    format: Format,
+    data: &'a [u8],
+    /// Bloc propre à Serum.
+    clm: Option<&'a [u8]>,
+}
+
+fn read(bytes: &[u8]) -> Result<Wav<'_>, &'static str> {
     if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
         return Err("ce n'est pas un fichier WAV");
     }
-    let (mut format, mut data) = (None, None);
+    let (mut format, mut data, mut clm) = (None, None, None);
     let mut rest = &bytes[12..];
     while rest.len() >= 8 {
         let size = u32::from_le_bytes([rest[4], rest[5], rest[6], rest[7]]) as usize;
@@ -26,17 +36,25 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<f32>, &'static str> {
         match &rest[..4] {
             b"fmt " => format = Some(read_format(body)?),
             b"data" => data = Some(body),
-            b"clm " => check_serum_frame_len(body)?,
+            b"clm " => clm = Some(body),
             _ => {}
         }
         // Les blocs sont alignés sur deux octets.
         rest = rest[8 + size..].get(size % 2..).unwrap_or_default();
     }
-    let (Some((decode, width, channels)), Some(data)) = (format, data) else {
+    let (Some(format), Some(data)) = (format, data) else {
         return Err("WAV incomplet : le format ou les données manquent");
     };
+    Ok(Wav { format, data, clm })
+}
 
-    let block = width * channels;
+/// Rend les trames bout à bout, sans dépasser l'amplitude 1. D'un fichier stéréo, seul le canal gauche est lu.
+pub fn parse(bytes: &[u8]) -> Result<Vec<f32>, &'static str> {
+    let Wav { format, data, clm } = read(bytes)?;
+    if let Some(clm) = clm {
+        check_serum_frame_len(clm)?;
+    }
+    let block = format.width * format.channels;
     let samples = data.len() / block;
     if samples == 0 || data.len() % block != 0 || samples % FRAME_LEN != 0 {
         return Err("la longueur n'est pas un multiple de 2048 échantillons");
@@ -44,21 +62,56 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<f32>, &'static str> {
     if samples / FRAME_LEN > MAX_FRAMES {
         return Err("plus de 256 trames");
     }
-    let mut out: Vec<f32> = data.chunks_exact(block).map(decode).collect();
-    if out.iter().any(|s| !s.is_finite()) {
+    let mut out: Vec<f32> = data.chunks_exact(block).map(format.decode).collect();
+    limit(&mut out)?;
+    Ok(out)
+}
+
+/// Rend les échantillons stéréo d'un sample et sa fréquence, sans dépasser l'amplitude 1.
+pub fn parse_sample(bytes: &[u8]) -> Result<(Vec<[f32; 2]>, f32), &'static str> {
+    let Wav { format, data, .. } = read(bytes)?;
+    let block = format.width * format.channels;
+    if data.is_empty() || data.len() % block != 0 {
+        return Err("les données sont vides ou tronquées");
+    }
+    if !(1_000..=768_000).contains(&format.rate) {
+        return Err("fréquence d'échantillonnage hors limites");
+    }
+    // Le dernier canal est aussi le premier d'un fichier mono.
+    let right = block - format.width;
+    let mut out: Vec<[f32; 2]> = data
+        .chunks_exact(block)
+        .map(|b| [(format.decode)(b), (format.decode)(&b[right..])])
+        .collect();
+    limit(out.as_flattened_mut())?;
+    Ok((out, format.rate as f32))
+}
+
+/// Refuse les valeurs non finies et ramène l'amplitude à 1 au plus.
+fn limit(samples: &mut [f32]) -> Result<(), &'static str> {
+    if samples.iter().any(|s| !s.is_finite()) {
         return Err("le fichier contient des valeurs non finies");
     }
-    let peak = out.iter().fold(1.0f32, |peak, s| peak.max(s.abs()));
-    for s in &mut out {
+    let peak = samples.iter().fold(1.0f32, |peak, s| peak.max(s.abs()));
+    for s in samples {
         *s /= peak;
     }
-    Ok(out)
+    Ok(())
 }
 
 type Decode = fn(&[u8]) -> f32;
 
-/// Décodeur du premier canal, octets par échantillon, nombre de canaux.
-fn read_format(fmt: &[u8]) -> Result<(Decode, usize, usize), &'static str> {
+struct Format {
+    /// Décodeur du premier canal d'un bloc.
+    decode: Decode,
+    /// Octets par échantillon.
+    width: usize,
+    channels: usize,
+    /// Fréquence d'échantillonnage annoncée, non vérifiée.
+    rate: u32,
+}
+
+fn read_format(fmt: &[u8]) -> Result<Format, &'static str> {
     let u16_at = |i: usize| {
         fmt.get(i..i + 2)
             .map(|b| u16::from_le_bytes([b[0], b[1]]))
@@ -81,7 +134,12 @@ fn read_format(fmt: &[u8]) -> Result<(Decode, usize, usize), &'static str> {
         (FLOAT, 32) => |b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
         _ => return Err("format accepté : PCM 16, 24 ou 32 bits, ou flottant 32 bits"),
     };
-    Ok((decode, usize::from(bits / 8), usize::from(channels)))
+    Ok(Format {
+        decode,
+        width: usize::from(bits / 8),
+        channels: usize::from(channels),
+        rate: u32::from(u16_at(4)?) | u32::from(u16_at(6)?) << 16,
+    })
 }
 
 /// Serum écrit un bloc `clm ` qui commence par `<!>2048 `. Une autre taille annoncée donnerait un découpage faux.
@@ -226,6 +284,21 @@ pub mod tests {
         assert!(parse(&w).is_err());
     }
 
+    #[test]
+    fn lit_un_sample_mono_ou_stereo_de_longueur_libre() {
+        let (out, rate) = parse_sample(&wav(PCM, 2, 16, &[0x00, 0xC0, 0x00, 0x40], 3)).unwrap();
+        assert_eq!((out, rate), (vec![[-0.5, 0.5]; 3], 44_100.0));
+        let (out, _) = parse_sample(&float_wav(&[4.0, -2.0])).unwrap();
+        assert_eq!(out, [[1.0; 2], [-0.5; 2]]);
+        assert!(parse_sample(&float_wav(&[f32::NAN])).is_err());
+        assert!(parse_sample(&float_wav(&[])).is_err());
+        for rate in [0u32, 999, 768_001, u32::MAX] {
+            let mut w = float_wav(&[0.0; 4]);
+            w[24..28].copy_from_slice(&rate.to_le_bytes());
+            assert!(parse_sample(&w).is_err(), "{rate}");
+        }
+    }
+
     /// Mutations pseudo-aléatoires : aucune panique, et ce qui est accepté respecte les bornes.
     #[test]
     fn resiste_aux_fichiers_abimes() {
@@ -249,6 +322,10 @@ pub mod tests {
             if let Ok(out) = parse(&w) {
                 assert!(!out.is_empty() && out.len() <= MAX_FRAMES * FRAME_LEN);
                 assert!(out.iter().all(|s| s.abs() <= 1.0));
+            }
+            if let Ok((out, rate)) = parse_sample(&w) {
+                assert!(!out.is_empty() && 2 * out.len() <= w.len() && rate >= 1_000.0);
+                assert!(out.iter().flatten().all(|s| s.abs() <= 1.0));
             }
         }
     }

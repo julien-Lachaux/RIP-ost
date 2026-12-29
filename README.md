@@ -2,7 +2,7 @@
 
 Synthétiseur wavetable polyphonique pour Linux, en VST3 et CLAP. Il vise [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
-État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), 54 tables d'ondes sous CC0 en deux banques, l'import de wavetables WAV, unisson jusqu'à 8 voix, sub et bruit, un filtre par voix (passe-bas, passe-bande, passe-haut) avec sa propre enveloppe, une enveloppe de volume, le pitch bend, la pédale de maintien, un mode mono, le glissando, une matrice de modulation, six effets (distorsion, chorus, delay, réverbération, égaliseur, compresseur) et une fenêtre de réglages simple. Les effets sont coupés par défaut et ne sont pas encore dans la fenêtre : ils se règlent depuis l'hôte, dans Lemon Studio par le menu « Browse parameters » du canal. La suite est dans [ROADMAP.md](ROADMAP.md).
+État actuel : 16 voix, trois oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), 54 tables d'ondes sous CC0 en deux banques, l'import de wavetables WAV, unisson jusqu'à 8 voix, un sub à cinq formes, deux bruits (blanc, rose, brun ou sample WAV), un filtre par source (passe-bas, passe-bande, passe-haut) avec une enveloppe commune, une enveloppe de volume pour les oscillateurs et une, avec délai, pour le sub et chaque bruit, le pitch bend, la pédale de maintien, un mode mono, le glissando, une matrice de modulation, six effets (distorsion, chorus, delay, réverbération, égaliseur, compresseur) et une fenêtre de réglages simple. Les effets sont coupés par défaut et ne sont pas encore dans la fenêtre : ils se règlent depuis l'hôte, dans Lemon Studio par le menu « Browse parameters » du canal. La suite est dans [ROADMAP.md](ROADMAP.md).
 
 ## Compiler et installer
 
@@ -29,11 +29,20 @@ Pour ajouter les tiennes, dépose tes fichiers WAV dans `~/.local/share/rip-ost/
 
 Le projet enregistre le nom du fichier, pas son contenu : pour ouvrir le projet ailleurs, copie aussi la wavetable. Changer de wavetable ne signale pas à l'hôte que le projet est modifié (limite de nice-plug) : pense à enregistrer.
 
+## Samples
+
+Chaque bruit peut jouer un fichier WAV : dépose-le dans `~/.local/share/rip-ost/samples`, règle le type du bruit sur « Sample », puis choisis le fichier.
+
+- Mêmes formats que les wavetables, mais en mono ou en stéréo, de 1 à 768 kHz et de 20 Mo au plus.
+- Avec le suivi du clavier, le sample garde sa hauteur d'origine sur la touche MIDI 60.
+- Le projet enregistre le nom du fichier, pas son contenu, avec les mêmes limites que pour les wavetables.
+
 ## Jeu
 
 - Mono : la dernière touche enfoncée sonne. En jeu lié, la hauteur change sans relancer les enveloppes ; au relâchement, la touche encore enfoncée la plus récente reprend.
 - Glissando : il part de la note précédente, en mono comme en poly. À 0, il est coupé.
-- Le filtre est désactivé par défaut.
+- Les oscillateurs 1 et 2 sont actifs par défaut ; l'oscillateur 3, le sub, les bruits et tous les filtres sont désactivés.
+- Le délai du sub et des bruits part de la note. Une touche relâchée avant la fin du délai ne les fait pas sonner.
 
 ## Interface
 
@@ -49,8 +58,8 @@ Limites connues :
 
 Seize connexions relient chacune une source à un réglage, avec une quantité de -100 à 100 %. Elles n'ont pas encore d'écran : elles se règlent dans la liste des paramètres de l'hôte (« Mod 1 Source », « Mod 1 Destination », « Mod 1 Quantité »).
 
-- Sources : enveloppes 1 à 3 (la première est celle de l'amplitude), LFO 1 à 4, vélocité, aftertouch, molette, macros 1 à 4.
-- Destinations : position, niveau et hauteur de chaque oscillateur, coupure et résonance du filtre. À 100 %, la hauteur bouge de 24 demi-tons et la coupure de 96.
+- Sources : enveloppes 1 à 3 (la première est le volume des oscillateurs), LFO 1 à 4, vélocité, aftertouch, molette, macros 1 à 4.
+- Destinations : position de chaque oscillateur ; niveau, hauteur, coupure et résonance de chaque source. À 100 %, la hauteur bouge de 24 demi-tons et la coupure de 96.
 - Un LFO repart à chaque note, ou suit la position du morceau si « Relance par note » est désactivé. La forme « Dessin » reste un triangle tant que l'interface ne permet pas de la dessiner.
 
 ## Tester
@@ -71,12 +80,13 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | Fichier | Rôle |
 |---|---|
 | `src/dsp.rs` | Moteur audio (wavetable, voix, jeu des notes), sans dépendance directe au framework |
+| `src/noise.rs` | Bruits et lecture des samples |
 | `src/envelope.rs` | Enveloppe ADSR |
 | `src/filter.rs` | Filtre d'état variable stéréo |
 | `src/modulation/` | Sources, LFO, matrice et leurs paramètres |
 | `src/wav.rs` | Lecture et contrôle des fichiers WAV, sans dépendance |
 | `src/banks.rs` | Banques de tables livrées avec le plugin, lues dans `wavetables/` |
-| `src/wavetables.rs` | Dossier de l'utilisateur, préparation des tables, passage au thread audio |
+| `src/wavetables.rs` | Dossiers de l'utilisateur, préparation des tables et des samples, passage au thread audio |
 | `src/params.rs` | Paramètres vus par l'hôte |
 | `src/effects.rs` | Chaîne d'effets, sans dépendance au framework |
 | `src/effects_params.rs` | Paramètres des effets |
