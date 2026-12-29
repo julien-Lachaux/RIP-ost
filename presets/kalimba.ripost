@@ -13,6 +13,9 @@
   "chain_3": {
    "i32": 1
   },
+  "chain_present_1": {
+   "bool": true
+  },
   "chorus_chain_1": {
    "i32": 1
   },
