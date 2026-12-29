@@ -29,7 +29,7 @@ pub fn waveform(ui: &mut Ui, table: &Wavetable, position: f32) {
     curve(ui, &painter, response.rect, wave);
 }
 
-fn describe(response: &Response, role: Role, label: &str) {
+pub fn describe(response: &Response, role: Role, label: &str) {
     response.widget_info(|| WidgetInfo::labeled(role, true, label));
 }
 
@@ -267,7 +267,7 @@ impl WaveEditor {
     }
 
     fn save(&mut self, slot: &WavetableSlot) {
-        match wavetables::save(self.edit.name(), self.edit.samples(), self.replace) {
+        match wavetables::save(self.edit.name(), &self.edit.samples(), self.replace) {
             Ok(file) => {
                 self.message = format!("Enregistré : {file}");
                 slot.select(Some(file));

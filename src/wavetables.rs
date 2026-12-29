@@ -80,7 +80,7 @@ pub struct Thumbnail {
 }
 
 impl Thumbnail {
-    fn new(samples: &[f32], frame_len: usize) -> Self {
+    pub fn new(samples: &[f32], frame_len: usize) -> Self {
         let frames = samples.len() / frame_len;
         let middle = &samples[frames / 2 * frame_len..][..frame_len];
         Self {
@@ -151,6 +151,15 @@ impl FileSlot<Wavetable> {
         shown
             .get_or_insert_with(|| Arc::new(richest(&Wavetable::new())))
             .clone()
+    }
+
+    /// Joue et montre une table en cours d'édition, sans changer le nom enregistré dans le projet.
+    pub fn preview(&self, samples: &[f32]) {
+        let table = analyse(samples, TABLE_LEN);
+        // Un chargement demandé avant la retouche remplacerait la table éditée.
+        self.requested.store(false, Ordering::Release);
+        *self.shown.write().unwrap() = table.preview().map(Arc::new);
+        self.ready.store(Some(Box::new(table)));
     }
 }
 
@@ -599,6 +608,17 @@ mod tests {
         assert_eq!(two.frames, 2);
         assert!((two.wave[16] - 1.0).abs() < 1e-3);
         assert!(load_from::<Thumbnail>(&tmp.tables(), "../deux.wav").is_err());
+    }
+
+    #[test]
+    fn la_table_en_cours_d_edition_se_joue_sans_changer_de_nom() {
+        let slot = WavetableSlot::default();
+        slot.select(Some("akwf:flute".into()));
+        slot.preview(&harmonic(1).collect::<Vec<_>>());
+        assert!(!slot.take_request());
+        assert_eq!(slot.take_ready().unwrap().frames.len(), 1);
+        assert_eq!(slot.shown().frames.len(), 1);
+        assert_eq!(slot.name().as_deref(), Some("akwf:flute"));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Modèle de l'éditeur de wavetables : des trames et les opérations d'édition, sans interface.
 
 use std::f32::consts::TAU;
+use std::sync::Arc;
 
 use crate::dsp::{TABLE_LEN, Wavetable};
 use crate::wav::MAX_FRAMES;
@@ -9,16 +10,16 @@ type Frame = [f32; TABLE_LEN];
 
 /// Colonnes que le clavier peut choisir dans une trame.
 pub const COLUMNS: usize = 64;
-/// Une copie complète pèse jusqu'à 2 Mio.
-const MAX_UNDO: usize = 20;
+const MAX_UNDO: usize = 50;
 /// Harmoniques réglables, à partir de la fondamentale.
 pub const HARMONICS: usize = 16;
 
 pub struct WaveEdit {
     /// Au moins une trame, au plus `MAX_FRAMES`.
-    frames: Vec<Frame>,
+    frames: Vec<Arc<Frame>>,
     selected: usize,
-    undo: Vec<(Vec<Frame>, usize)>,
+    /// Les trames inchangées sont partagées : une étape ne pèse que ce qu'elle a modifié.
+    undo: Vec<(Vec<Arc<Frame>>, usize)>,
     /// Trame et harmonique du geste en cours : un glissement s'annule d'un coup.
     harmonic: Option<(usize, usize)>,
     name: String,
@@ -33,7 +34,7 @@ impl WaveEdit {
         let frames = table
             .frames
             .iter()
-            .map(|levels| std::array::from_fn(|i| levels[levels.len() - 1][i]))
+            .map(|levels| Arc::new(std::array::from_fn(|i| levels[levels.len() - 1][i])))
             .collect();
         Self {
             frames,
@@ -43,6 +44,16 @@ impl WaveEdit {
             name: name.into(),
             own,
             saved: true,
+        }
+    }
+
+    /// Table à l'utilisateur, d'une seule trame sinus, pas encore enregistrée.
+    pub fn sine(name: &str) -> Self {
+        let mut table = Wavetable::new();
+        table.frames.truncate(1);
+        Self {
+            saved: false,
+            ..Self::new(&table, name, true)
         }
     }
 
@@ -96,8 +107,16 @@ impl WaveEdit {
     }
 
     /// Trames bout à bout, comme dans le fichier WAV.
-    pub fn samples(&self) -> &[f32] {
-        self.frames.as_flattened()
+    pub fn samples(&self) -> Vec<f32> {
+        self.frames().flatten().copied().collect()
+    }
+
+    pub fn frames(&self) -> impl Iterator<Item = &Frame> {
+        self.frames.iter().map(|frame| &**frame)
+    }
+
+    fn frame_mut(&mut self) -> &mut Frame {
+        Arc::make_mut(&mut self.frames[self.selected])
     }
 
     /// Marque le point où `undo` reviendra. À appeler avant `draw` et `raise`, une fois par geste. La première retouche
@@ -137,7 +156,7 @@ impl WaveEdit {
             (to, from)
         };
         let width = (b.0 - a.0).max(1) as f32;
-        let span = &mut self.frames[self.selected][a.0..=b.0];
+        let span = &mut self.frame_mut()[a.0..=b.0];
         for (i, s) in span.iter_mut().enumerate() {
             *s = a.1 + (b.1 - a.1) * i as f32 / width;
         }
@@ -145,7 +164,7 @@ impl WaveEdit {
 
     /// Monte ou descend une des `COLUMNS` colonnes de la trame.
     pub fn raise(&mut self, column: usize, delta: f32) {
-        let columns = self.frames[self.selected].as_chunks_mut::<{ TABLE_LEN / COLUMNS }>();
+        let columns = self.frame_mut().as_chunks_mut::<{ TABLE_LEN / COLUMNS }>();
         for s in &mut columns.0[column] {
             *s = (*s + delta).clamp(-1.0, 1.0);
         }
@@ -155,7 +174,8 @@ impl WaveEdit {
     pub fn duplicate(&mut self) {
         if !self.is_full() {
             self.begin();
-            self.frames.insert(self.selected + 1, *self.frame());
+            let copy = self.frames[self.selected].clone();
+            self.frames.insert(self.selected + 1, copy);
             self.selected += 1;
         }
     }
@@ -182,10 +202,10 @@ impl WaveEdit {
         if self.len() > 2 {
             self.begin();
             let last = self.len() - 1;
-            let (a, b) = (self.frames[0], self.frames[last]);
-            for (j, frame) in self.frames.iter_mut().enumerate() {
+            let (a, b) = (self.frames[0].clone(), self.frames[last].clone());
+            for (j, frame) in self.frames[..last].iter_mut().enumerate().skip(1) {
                 let t = j as f32 / last as f32;
-                *frame = std::array::from_fn(|i| a[i] * (1.0 - t) + b[i] * t);
+                *frame = Arc::new(std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t));
             }
         }
     }
@@ -224,7 +244,7 @@ impl WaveEdit {
         } else {
             (1.0, 0.0)
         };
-        for (i, y) in self.frames[self.selected].iter_mut().enumerate() {
+        for (i, y) in self.frame_mut().iter_mut().enumerate() {
             let (s, c) = angle(h, i).sin_cos();
             *y += (amplitude - current) * (sin * s + cos * c);
         }
@@ -236,7 +256,7 @@ impl WaveEdit {
         const HALF: usize = 19;
         self.begin();
         let old = *self.frame();
-        self.frames[self.selected] = std::array::from_fn(|i| {
+        *self.frame_mut() = std::array::from_fn(|i| {
             let sum: f32 = (0..=2 * HALF)
                 .map(|k| old[(i + TABLE_LEN + k - HALF) % TABLE_LEN])
                 .sum();
@@ -247,7 +267,7 @@ impl WaveEdit {
     /// Centre la trame sur zéro et porte sa crête à 1. Une trame plate devient silencieuse.
     pub fn normalize(&mut self) {
         self.begin();
-        let frame = &mut self.frames[self.selected];
+        let frame = self.frame_mut();
         let mean = frame.iter().sum::<f32>() / TABLE_LEN as f32;
         let peak = frame.iter().fold(0.0f32, |p, s| p.max((s - mean).abs()));
         // En dessous, il ne reste que l'erreur d'arrondi de la moyenne.
@@ -326,20 +346,26 @@ mod tests {
     #[test]
     fn annuler_rend_les_trames_et_la_selection() {
         let mut e = edit();
-        let before = e.samples().to_vec();
+        let before = e.samples();
         e.select(3);
         e.remove();
         e.begin();
         e.draw((0.0, 0.0), (1.0, 1.0));
         e.undo();
         e.undo();
-        assert_eq!((e.samples(), e.selected()), (&before[..], 3));
+        assert!(e.samples() == before && e.selected() == 3);
         assert!(!e.can_undo());
         e.undo();
         for _ in 0..MAX_UNDO + 5 {
             e.begin();
         }
         assert_eq!(e.undo.len(), MAX_UNDO);
+        // Une retouche ne recopie que sa trame.
+        e.begin();
+        e.raise(0, 0.1);
+        let (previous, _) = e.undo.last().unwrap();
+        let shared = |i: usize| Arc::ptr_eq(&previous[i], &e.frames[i]);
+        assert_eq!([0, 1, 2, 3].map(shared), [true, true, true, false]);
     }
 
     #[test]
@@ -369,9 +395,9 @@ mod tests {
     #[test]
     fn fondre_relie_la_premiere_trame_a_la_derniere() {
         let mut e = edit();
-        let (first, last) = (e.frames[0], e.frames[3]);
+        let (first, last) = (e.frames[0].clone(), e.frames[3].clone());
         e.morph();
-        assert!((e.frames[0], e.frames[3]) == (first, last));
+        assert!(e.frames[0] == first && e.frames[3] == last);
         for i in [100, 700, 1500] {
             let expected = first[i] + (last[i] - first[i]) / 3.0;
             assert!((e.frames[1][i] - expected).abs() < 1e-6);
