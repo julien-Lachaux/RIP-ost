@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crossbeam_utils::atomic::AtomicCell;
 use nice_plug::prelude::*;
 
 use crate::dsp::{FILTERS, MAX_UNISON, NOISES, OSCS, Route, SOURCES, SubWave, Volume};
@@ -39,6 +40,10 @@ pub struct SynthParams {
     pub glide: FloatParam,
     #[nested]
     pub modulation: ModParams,
+    /// Taille de la fenêtre choisie par l'utilisateur, sans l'échelle de l'écran. Gardée par le projet, jamais par un
+    /// preset.
+    #[persist = "zoom"]
+    pub zoom: AtomicCell<Option<f32>>,
 }
 
 /// Filtre où passe une source.
@@ -374,6 +379,7 @@ impl Default for SynthParams {
             .with_unit(" s")
             .with_value_to_string(formatters::v2s_f32_rounded(3)),
             modulation: ModParams::default(),
+            zoom: AtomicCell::new(None),
         }
     }
 }

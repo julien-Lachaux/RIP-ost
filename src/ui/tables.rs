@@ -207,7 +207,7 @@ impl State {
     fn banks(&mut self, ui: &mut Ui, slots: &[&WavetableSlot]) {
         let theme = theme::current();
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Banques").size(19.0).strong());
+            ui.heading("Banques");
             at_right(ui, |ui| {
                 ui.label(RichText::new("Table de").color(theme.mut_));
                 for o in 0..slots.len() {
