@@ -17,7 +17,7 @@ macro_rules! preset {
     };
 }
 
-/// Rangés par catégorie.
+/// Rangés par famille de sons, puis par style de musique.
 pub const FACTORY: &[Preset] = &[
     preset!("Départ", "Init", "Init"),
     preset!("Basses", "Basse ronde", "basse_ronde"),
@@ -56,6 +56,42 @@ pub const FACTORY: &[Preset] = &[
     preset!("Effets", "Vent", "vent"),
     preset!("Effets", "Sirène", "sirene"),
     preset!("Effets", "Robot", "robot"),
+    preset!("Techno", "Kick techno", "kick_techno"),
+    preset!("Techno", "Grondement techno", "grondement_techno"),
+    preset!("Techno", "Basse contretemps", "basse_contretemps"),
+    preset!("Techno", "Accord dub (mineur)", "accord_dub"),
+    preset!("Techno", "Lead hypnotique", "boucle_hypnotique"),
+    preset!("Techno", "Percussion métallique", "percussion_metal"),
+    preset!("Hard tech", "Kick hard tech", "kick_hard_tech"),
+    preset!("Hard tech", "Basse hard tech", "basse_hard_tech"),
+    preset!("Hard tech", "Accord rave (mineur)", "accord_rave"),
+    preset!("Hard tech", "Lead hard tech", "lead_hard_tech"),
+    preset!("Hard tech", "Caisse hard tech", "caisse_hard_tech"),
+    preset!("Hard tech", "Montée hard tech", "montee_hard_tech"),
+    preset!("Frenchcore", "Kick frenchcore", "kick_frenchcore"),
+    preset!("Frenchcore", "Basse frenchcore", "basse_frenchcore"),
+    preset!("Frenchcore", "Screech frenchcore", "screech_frenchcore"),
+    preset!("Frenchcore", "Hoover", "hoover"),
+    preset!("Frenchcore", "Lead frenchcore", "lead_frenchcore"),
+    preset!("Frenchcore", "Alarme de teuf", "alarme"),
+    preset!("Acidcore", "Acid scie", "acid_scie"),
+    preset!("Acidcore", "Acid carrée", "acid_carree"),
+    preset!("Acidcore", "Acid saturée", "acid_saturee"),
+    preset!("Acidcore", "Acid hurlante", "acid_hurlante"),
+    preset!("Acidcore", "Acid double", "acid_double"),
+    preset!("Acidcore", "Kick acidcore", "kick_acidcore"),
+    preset!("Tribe", "Kick tribe", "kick_tribe"),
+    preset!("Tribe", "Basse tribe", "basse_tribe"),
+    preset!("Tribe", "Pouet tribe", "pouet_tribe"),
+    preset!("Tribe", "Lead tribe", "lead_tribe"),
+    preset!("Tribe", "Percussion tribe", "percussion_tribe"),
+    preset!("Tribe", "Séquence tribe", "sequence_tribe"),
+    preset!("Mentalcore", "Kick mentalcore", "kick_mentalcore"),
+    preset!("Mentalcore", "Bourdon mental", "bourdon_mental"),
+    preset!("Mentalcore", "Texture mentale", "texture_mentale"),
+    preset!("Mentalcore", "Séquence mentale", "sequence_mentale"),
+    preset!("Mentalcore", "Cri mental", "cri_mental"),
+    preset!("Mentalcore", "Impact mental", "impact_mental"),
 ];
 
 #[cfg(test)]
@@ -219,6 +255,36 @@ mod tests {
     #[test]
     fn les_effets_sonnent() {
         check("Effets", 5.5);
+    }
+
+    #[test]
+    fn la_techno_sonne() {
+        check("Techno", 1.0);
+    }
+
+    #[test]
+    fn la_hard_tech_sonne() {
+        check("Hard tech", 4.5);
+    }
+
+    #[test]
+    fn la_frenchcore_sonne() {
+        check("Frenchcore", 1.0);
+    }
+
+    #[test]
+    fn l_acidcore_sonne() {
+        check("Acidcore", 1.0);
+    }
+
+    #[test]
+    fn la_tribe_sonne() {
+        check("Tribe", 1.0);
+    }
+
+    #[test]
+    fn la_mentalcore_sonne() {
+        check("Mentalcore", 2.0);
     }
 
     /// La lecture ignore un réglage inconnu et ramène une valeur dans ses limites : ici, ce serait une faute de frappe.

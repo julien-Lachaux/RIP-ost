@@ -1,0 +1,355 @@
+{
+ "fields": {
+  "wavetable_2": "\"akwf:distorted\""
+ },
+ "params": {
+  "attack": {
+   "f32": 0.001
+  },
+  "chain_1": {
+   "i32": 1
+  },
+  "chain_2": {
+   "i32": 2
+  },
+  "chain_present_1": {
+   "bool": true
+  },
+  "chain_present_2": {
+   "bool": true
+  },
+  "chain_volume_1": {
+   "f32": 1.0
+  },
+  "chain_volume_2": {
+   "f32": 0.7
+  },
+  "decay": {
+   "f32": 0.9
+  },
+  "delay_chain_1": {
+   "i32": 2
+  },
+  "delay_feedback_1": {
+   "f32": 0.55
+  },
+  "delay_mix_1": {
+   "f32": 0.35
+  },
+  "delay_position_1": {
+   "i32": 4
+  },
+  "delay_time_1": {
+   "f32": 0.36
+  },
+  "detune_1": {
+   "f32": 15.0
+  },
+  "detune_2": {
+   "f32": 15.0
+  },
+  "dist_chain_1": {
+   "i32": 1
+  },
+  "dist_chain_2": {
+   "i32": 2
+  },
+  "dist_drive_1": {
+   "f32": 24.0
+  },
+  "dist_drive_2": {
+   "f32": 24.0
+  },
+  "dist_mix_1": {
+   "f32": 0.9
+  },
+  "dist_mix_2": {
+   "f32": 0.8
+  },
+  "dist_position_1": {
+   "i32": 1
+  },
+  "dist_position_2": {
+   "i32": 3
+  },
+  "env2_attack": {
+   "f32": 0.001
+  },
+  "env2_decay": {
+   "f32": 0.15
+  },
+  "env2_release": {
+   "f32": 0.1
+  },
+  "env2_sustain": {
+   "f32": 0.0
+  },
+  "eq_chain_1": {
+   "i32": 1
+  },
+  "eq_freq_1": {
+   "f32": 300.0
+  },
+  "eq_high_1": {
+   "f32": -4.0
+  },
+  "eq_low_1": {
+   "f32": 3.0
+  },
+  "eq_mid_1": {
+   "f32": 2.0
+  },
+  "eq_position_1": {
+   "i32": 2
+  },
+  "filter_1": {
+   "string": "none"
+  },
+  "filter_2": {
+   "string": "filter1"
+  },
+  "filter_amount_1": {
+   "f32": 50.0
+  },
+  "filter_amount_2": {
+   "f32": 0.0
+  },
+  "filter_attack": {
+   "f32": 0.001
+  },
+  "filter_cutoff_1": {
+   "f32": 700.0
+  },
+  "filter_cutoff_2": {
+   "f32": 1500.0
+  },
+  "filter_decay": {
+   "f32": 0.3
+  },
+  "filter_present_1": {
+   "bool": true
+  },
+  "filter_present_2": {
+   "bool": true
+  },
+  "filter_release": {
+   "f32": 0.3
+  },
+  "filter_resonance_1": {
+   "f32": 0.3
+  },
+  "filter_resonance_2": {
+   "f32": 0.5
+  },
+  "filter_sustain": {
+   "f32": 0.0
+  },
+  "filter_type_1": {
+   "string": "low"
+  },
+  "filter_type_2": {
+   "string": "band"
+  },
+  "fine_1": {
+   "f32": 0.0
+  },
+  "fine_2": {
+   "f32": 0.0
+  },
+  "gain": {
+   "f32": 0.198
+  },
+  "glide": {
+   "f32": 0.0
+  },
+  "level_1": {
+   "f32": 1.0
+  },
+  "level_2": {
+   "f32": 0.4
+  },
+  "mod_amount_1": {
+   "f32": 1.0
+  },
+  "mod_amount_2": {
+   "f32": 0.6
+  },
+  "mod_amount_3": {
+   "f32": 0.5
+  },
+  "mod_amount_4": {
+   "f32": 0.2
+  },
+  "mod_dest_1": {
+   "string": "osc1_pitch"
+  },
+  "mod_dest_2": {
+   "string": "osc1_pitch"
+  },
+  "mod_dest_3": {
+   "string": "osc2_pitch"
+  },
+  "mod_dest_4": {
+   "string": "filter1_cutoff"
+  },
+  "mod_source_1": {
+   "string": "env2"
+  },
+  "mod_source_2": {
+   "string": "env2"
+  },
+  "mod_source_3": {
+   "string": "env2"
+  },
+  "mod_source_4": {
+   "string": "macro1"
+  },
+  "mono": {
+   "bool": true
+  },
+  "noise_attack_1": {
+   "f32": 0.001
+  },
+  "noise_attack_2": {
+   "f32": 0.002
+  },
+  "noise_chain_1": {
+   "i32": 2
+  },
+  "noise_chain_2": {
+   "i32": 2
+  },
+  "noise_decay_1": {
+   "f32": 0.6
+  },
+  "noise_decay_2": {
+   "f32": 0.3
+  },
+  "noise_delay_1": {
+   "f32": 0.0
+  },
+  "noise_delay_2": {
+   "f32": 0.18
+  },
+  "noise_filter_1": {
+   "string": "filter1"
+  },
+  "noise_filter_2": {
+   "string": "filter2"
+  },
+  "noise_level_1": {
+   "f32": 0.6
+  },
+  "noise_level_2": {
+   "f32": 0.4
+  },
+  "noise_on_1": {
+   "bool": true
+  },
+  "noise_on_2": {
+   "bool": true
+  },
+  "noise_pan_1": {
+   "f32": 0.0
+  },
+  "noise_pan_2": {
+   "f32": 0.0
+  },
+  "noise_release_1": {
+   "f32": 0.4
+  },
+  "noise_release_2": {
+   "f32": 0.3
+  },
+  "noise_sustain_1": {
+   "f32": 0.0
+  },
+  "noise_sustain_2": {
+   "f32": 0.0
+  },
+  "noise_type_1": {
+   "string": "brown"
+  },
+  "noise_type_2": {
+   "string": "white"
+  },
+  "on_1": {
+   "bool": true
+  },
+  "on_2": {
+   "bool": true
+  },
+  "on_3": {
+   "bool": false
+  },
+  "pan_1": {
+   "f32": 0.0
+  },
+  "pan_2": {
+   "f32": 0.0
+  },
+  "phase_1": {
+   "f32": 0.0
+  },
+  "phase_2": {
+   "f32": 0.0
+  },
+  "position_1": {
+   "f32": 0.0
+  },
+  "position_2": {
+   "f32": 0.5
+  },
+  "release": {
+   "f32": 0.4
+  },
+  "reverb_chain_1": {
+   "i32": 2
+  },
+  "reverb_damping_1": {
+   "f32": 0.5
+  },
+  "reverb_decay_1": {
+   "f32": 8.0
+  },
+  "reverb_mix_1": {
+   "f32": 0.5
+  },
+  "reverb_position_1": {
+   "i32": 5
+  },
+  "semis_1": {
+   "i32": 0
+  },
+  "semis_2": {
+   "i32": -12
+  },
+  "sustain": {
+   "f32": 0.0
+  },
+  "unison_1": {
+   "i32": 1
+  },
+  "unison_2": {
+   "i32": 1
+  },
+  "warp_1": {
+   "string": "off"
+  },
+  "warp_2": {
+   "string": "off"
+  },
+  "warp_amount_1": {
+   "f32": 0.0
+  },
+  "warp_amount_2": {
+   "f32": 0.0
+  },
+  "width_1": {
+   "f32": 0.5
+  },
+  "width_2": {
+   "f32": 0.5
+  }
+ }
+}

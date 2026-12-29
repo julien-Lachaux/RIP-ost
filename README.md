@@ -90,7 +90,7 @@ Seize connexions relient chacune une source à un réglage, avec une quantité d
 
 La barre du haut choisit un preset, passe au précédent ou au suivant, et enregistre le son actuel (bouton « Enregistrer… »). Remplacer un preset demande une confirmation.
 
-La banque d'origine contient 36 sons, rangés en basses, leads, nappes, plucks, percussions et effets. La macro 1 change le timbre de chacun, et la molette, la vélocité ou la pression agissent sur certains.
+La banque d'origine contient 72 sons : 36 rangés en basses, leads, nappes, plucks, percussions et effets, et 36 rangés par style (techno, hard tech, frenchcore, acidcore, tribe et mentalcore). Les kicks se jouent dans le grave, vers le do 1 ou le do 2. Les lignes acides glissent d'une note à l'autre. La macro 1 change le timbre de chacun, et la molette, la vélocité ou la pression agissent sur certains.
 
 Tes presets sont des fichiers `.ripost` dans `~/.local/share/rip-ost/presets` (ou `$XDG_DATA_HOME/rip-ost/presets`). Pour en ajouter un, copie-le dans ce dossier puis rouvre la liste. Pour en supprimer un, efface son fichier.
 
