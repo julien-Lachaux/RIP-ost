@@ -332,8 +332,9 @@ fn resize_corner(ui: &mut Ui, last: &mut Resize) {
     }
     if wanted != zoom {
         last.asked = Some(now);
-    } else if last.zoom.is_none() {
-        // À la première image, egui remplace la taille de la fenêtre par 10 000 points si un zoom était gardé.
+    } else if ui.ctx().cumulative_frame_nr() == 0 {
+        // À la première image, egui remplace la taille de la fenêtre par 10 000 points si un zoom était gardé. Il peut la
+        // dessiner en plusieurs passes.
         ui.ctx().request_repaint();
     } else if let Some(saved) = last.restore.take() {
         (wanted, restored) = (saved, true);
@@ -539,9 +540,37 @@ mod tests {
                 time: Some(f64::from(time)),
                 ..Default::default()
             };
-            let mut output = ctx.run_ui(input, |ui| resize_corner(ui, &mut last));
+            let mut output = ctx.run_ui(input, |ui| {
+                resize_corner(ui, &mut last);
+                ui.ctx().request_discard("deuxième passe");
+            });
             output.textures_delta.clear();
             assert_eq!(ctx.zoom_factor(), 0.8, "image {time}");
+        }
+    }
+
+    #[test]
+    fn la_vraie_fenetre_rouverte_a_120_pour_cent_ne_grandit_pas() {
+        const SCALE: f32 = 1.2;
+        let context = GuiContext::new(Arc::new(Host::default()));
+        let p = SynthParams::default();
+        // nice-plug garde le zoom de l'ouverture précédente, qui remplit ici 1280 × 820 pixels.
+        let zoom = 1.0 / SCALE;
+        let ctx = egui::Context::default();
+        ctx.set_zoom_factor(zoom);
+        dress(&ctx);
+        let mut state = State::new(Browser::new(None));
+        for time in 0..10 {
+            let mut input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, HEIGHT))),
+                time: Some(0.1 * f64::from(time)),
+                ..Default::default()
+            };
+            let viewport = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            viewport.native_pixels_per_point = Some(SCALE);
+            let mut output = ctx.run_ui(input, |ui| draw(ui, &p, &context, &mut state));
+            output.textures_delta.clear();
+            assert!((ctx.zoom_factor() - zoom).abs() < 0.002, "image {time}");
         }
     }
 
