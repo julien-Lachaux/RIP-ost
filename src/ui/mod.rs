@@ -400,14 +400,12 @@ mod tests {
     }
 
     #[test]
-    fn les_vues_et_les_pages_se_choisissent_au_clavier() {
+    fn les_vues_se_choisissent_au_clavier() {
         // Quatre éléments dans la barre de presets, puis les vues, le curseur et la saisie du gain, et Réglages.
         for (i, (view, _)) in VIEWS.into_iter().enumerate() {
             let gain = if view == View::Reglages { 2 } else { 0 };
             assert_eq!(choose(4 + i + gain + 1).view, view);
         }
-        let state = choose(4 + VIEWS.len() + 2 + 2);
-        assert!(state.voix.page == voix::Page::SubNoise);
     }
 
     #[test]
@@ -496,14 +494,10 @@ mod tests {
         }
         // Écran plus haut que la fenêtre, car egui ne dessine pas ce qui en dépasse.
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(WIDTH, 4.0 * HEIGHT));
-        let voices = voix::PAGES.map(|(page, name)| (View::Voix, page, name));
-        let page = voix::Page::Oscillators;
-        let views = VIEWS.map(|(view, name)| (view, page, name));
-        for (view, page, name) in voices.into_iter().chain(views) {
+        for (view, name) in VIEWS {
             let ctx = egui::Context::default();
             let mut state = State::new(Browser::new(None));
             state.view = view;
-            state.voix.page = page;
             state.message = knob::FULL.into();
             let mut bottom = 0.0f32;
             for _ in 0..3 {

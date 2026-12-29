@@ -42,9 +42,9 @@ Base commune :
 
 Vue Voix :
 
-- [ ] Trois oscillateurs : table, déformation, trames en perspective, réglages
-- [ ] Sub et deux bruits : forme ou sample, réglages, délai et enveloppe de volume
-- [ ] Filtres : ajout, suppression, courbe, filtre de chaque source
+- [x] Trois oscillateurs : table, déformation, trames en perspective, réglages
+- [x] Sub et deux bruits : forme ou sample, réglages, délai et enveloppe de volume
+- [x] Filtres : ajout, suppression, courbe, filtre de chaque source
 
 Vue Effets :
 

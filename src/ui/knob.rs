@@ -75,7 +75,8 @@ impl<'a, P: Param> Knob<'a, P> {
 
     pub fn show(self, ui: &mut Ui, cx: &mut Cx) -> Response {
         let (param, theme) = (self.param, theme::current());
-        let font = FontId::proportional(13.0);
+        // Au-delà de 12, « Demi-tons » et « Accord fin » se touchent dans la vue Voix.
+        let font = FontId::proportional(12.0);
         let label = ui
             .painter()
             .layout_no_wrap(self.label.into(), font, theme.mut_);

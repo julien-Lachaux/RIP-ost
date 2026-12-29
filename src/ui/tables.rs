@@ -14,7 +14,6 @@ use crate::banks::{self, BANKS};
 use crate::dsp::{TABLE_LEN, Wavetable};
 use crate::theme;
 use crate::wave_edit::{COLUMNS, HARMONICS, WaveEdit};
-use crate::wave_view::describe;
 use crate::wavetables::{self, SaveError, Thumbnail, WavetableSlot};
 
 /// Hauteur d'une vue dans la fenêtre de 1280 × 820.
@@ -567,7 +566,7 @@ impl Editor {
         let theme = theme::current();
         let size = vec2(ui.available_width(), height);
         let (response, painter) = ui.allocate_painter(size, Sense::click_and_drag());
-        describe(&response, Role::Canvas, "Dessin de la trame");
+        response.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, "Dessin de la trame"));
         let rect = response.rect;
         let pointer = response
             .is_pointer_button_down_on()
