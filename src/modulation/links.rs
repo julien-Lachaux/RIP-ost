@@ -65,6 +65,8 @@ pub fn remove(routes: &Routes, setter: &ParamSetter, i: usize) {
 }
 
 /// Retire une source d'un réglage, doublons compris.
+// À retirer avec la barre du bas, qui appelle cette fonction. `allow` : `expect` casserait sa fusion.
+#[allow(dead_code)]
 pub fn disconnect(routes: &Routes, setter: &ParamSetter, source: Source, dest: Dest) {
     for (i, _) in onto(routes, dest).filter(|(_, r)| r.source.value() == source) {
         remove(routes, setter, i);

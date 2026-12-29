@@ -36,6 +36,9 @@ pub struct EffectsParams {
 
 #[derive(Params)]
 pub struct ChainParams {
+    /// Vrai pour une chaîne ajoutée, même vide.
+    #[id = "chain_present"]
+    pub present: BoolParam,
     #[id = "chain_volume"]
     pub volume: FloatParam,
 }
@@ -144,6 +147,8 @@ impl Default for EffectsParams {
     fn default() -> Self {
         Self {
             chains: from_fn(|n| ChainParams {
+                present: BoolParam::new(format!("Chaîne {} Présente", n + 1), n == 0)
+                    .non_automatable(),
                 volume: volume(format!("Chaîne {} Volume", n + 1), 1.0),
             }),
             distortion: copies("Distorsion", |name, position, chain, on| DistortionParams {
@@ -258,7 +263,42 @@ fn copies<T>(kind: &str, build: impl Fn(&str, IntParam, IntParam, BoolParam) -> 
     })
 }
 
+/// Réglages d'un exemplaire, quel que soit son type.
+pub struct EffectParams<'a> {
+    pub position: &'a IntParam,
+    pub chain: &'a IntParam,
+    pub on: &'a BoolParam,
+    /// Nom court et paramètre de chaque réglage.
+    pub knobs: Vec<(&'static str, &'a FloatParam)>,
+}
+
 impl EffectsParams {
+    pub fn get(&self, kind: Kind, n: usize) -> EffectParams<'_> {
+        macro_rules! effect {
+            ($p:expr, $($name:literal $knob:ident),*) => {{
+                let p = &$p[n];
+                EffectParams {
+                    position: &p.position,
+                    chain: &p.chain,
+                    on: &p.on,
+                    knobs: vec![$(($name, &p.$knob)),*],
+                }
+            }};
+        }
+        match kind {
+            Kind::Distortion => effect!(self.distortion, "Gain" drive, "Dosage" mix),
+            Kind::Chorus => effect!(self.chorus, "Vitesse" rate, "Profondeur" depth, "Dosage" mix),
+            Kind::Delay => effect!(self.delay, "Durée" time, "Réinjection" feedback, "Dosage" mix),
+            Kind::Reverb => effect!(self.reverb, "Durée" decay, "Amortiss." damping, "Dosage" mix),
+            Kind::Equalizer => {
+                effect!(self.eq, "Grave" low, "Fréq. méd." freq, "Médium" mid, "Aigu" high)
+            }
+            Kind::Compressor => {
+                effect!(self.comp, "Seuil" threshold, "Rapport" ratio, "Attaque" attack, "Relâche" release, "Gain sortie" makeup)
+            }
+        }
+    }
+
     /// Le lissage est fait par les effets.
     pub fn settings(&self) -> Settings {
         let mut chains = [0; SLOTS];

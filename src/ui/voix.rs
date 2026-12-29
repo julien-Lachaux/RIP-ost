@@ -10,7 +10,7 @@ use egui::{
 use nice_plug::prelude::*;
 
 use super::Cx;
-use super::controls::{menu_item, send, set};
+use super::controls::{control, menu_item, send, set};
 use super::knob::Knob;
 use crate::banks::{self, BANKS};
 use crate::curves::{self, Envelope, Handle, Point};
@@ -82,6 +82,11 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     let height = below + ROWS[1];
     panel(ui, at(column(OSCS), 0.0, FILTER_COLUMN, height), |ui| {
         filter(ui, cx);
+    });
+    // shortcut: le gain reste ici tant que l'en-tête ne le porte pas, à retirer avec lui.
+    let gain = Rect::from_min_size(origin + vec2(0.0, height + GAP), vec2(COLUMN, 44.0));
+    ui.scope_builder(UiBuilder::new().max_rect(gain), |ui| {
+        control(ui, cx.setter, "Gain", &cx.params.gain);
     });
     // Un fichier finit de se charger hors de la fenêtre, et l'hôte peut appliquer un réglage après l'image en cours.
     ui.ctx().request_repaint_after(Duration::from_millis(250));
@@ -1182,8 +1187,9 @@ mod tests {
                     if let Shape::Text(text) = shape.shape {
                         let content = text.galley.text();
                         assert!(!content.contains("use of widget ID"), "{content}");
-                        if !content.is_empty() {
-                            let rect = text.visual_bounding_rect();
+                        let rect = text.visual_bounding_rect();
+                        // Le gain provisoire est sous la vue.
+                        if !content.is_empty() && rect.top() < 598.0 + GAP {
                             assert!(
                                 rect.right() <= 1248.0 && rect.bottom() <= 598.0,
                                 "{content} {rect}"

@@ -5,6 +5,7 @@ mod browser;
 mod curves;
 mod dsp;
 mod effects;
+mod effects_edit;
 mod effects_params;
 mod envelope;
 mod file_dialog;
