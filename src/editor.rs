@@ -12,6 +12,7 @@ use nice_plug_egui::{
     create_egui_editor,
 };
 
+use crate::banks::{self, BANKS};
 use crate::params::SynthParams;
 use crate::wavetables::{self, WavetableSlot};
 
@@ -111,22 +112,36 @@ fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, files: &mut Vec
     });
 }
 
+/// Ligne d'un menu déroulant, vraie quand elle est choisie. egui ne fait pas défiler la liste jusqu'au focus clavier.
+fn menu_item(ui: &mut Ui, selected: bool, text: &str) -> bool {
+    let response = ui.selectable_label(selected, text);
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    response.clicked()
+}
+
 /// Choix de la wavetable, et raison d'un échec de chargement. Vrai quand le menu vient d'être ouvert ou fermé.
 fn wavetable_menu(ui: &mut Ui, slot: &WavetableSlot, files: &[String]) -> bool {
     let label = ui.label("Wavetable");
     let current = slot.name();
     let built_in = "Intégrée";
+    let selected_text = current.as_deref().map_or(built_in, |name| {
+        banks::find(name).map_or(name, |(table, _)| table.name)
+    });
     let response = ComboBox::from_id_salt("wavetable")
         .width(ui.available_width())
         .truncate()
-        .selected_text(current.as_deref().unwrap_or(built_in))
+        .height(320.0)
+        .selected_text(selected_text)
         .show_ui(ui, |ui| {
-            if ui.selectable_label(current.is_none(), built_in).clicked() {
+            if menu_item(ui, current.is_none(), built_in) {
                 slot.select(None);
             }
+            ui.strong("Mes fichiers");
             for file in files.iter() {
                 let selected = current.as_ref() == Some(file);
-                if ui.selectable_label(selected, file).clicked() {
+                if menu_item(ui, selected, file) {
                     slot.select(Some(file.clone()));
                 }
             }
@@ -134,6 +149,16 @@ fn wavetable_menu(ui: &mut Ui, slot: &WavetableSlot, files: &[String]) -> bool {
                 && let Some(dir) = wavetables::user_dir()
             {
                 ui.label(format!("Dépose tes fichiers WAV dans {}", dir.display()));
+            }
+            for bank in &BANKS {
+                ui.separator();
+                ui.strong(bank.name);
+                for table in bank.tables {
+                    let selected = current.as_deref() == Some(table.id);
+                    if menu_item(ui, selected, table.name) {
+                        slot.select(Some(table.id.into()));
+                    }
+                }
             }
         })
         .response
@@ -358,6 +383,41 @@ mod tests {
         assert_eq!(opened, 1);
         assert_eq!(slot.name().as_deref(), Some("b.wav"));
         assert!(slot.take_request());
+    }
+
+    #[test]
+    fn la_derniere_table_des_banques_s_atteint_au_clavier() {
+        let (ctx, slot) = (egui::Context::default(), WavetableSlot::default());
+        let last = BANKS.last().unwrap().tables.last().unwrap();
+        let mut visible = false;
+        let mut frame = |events| {
+            let input = RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                wavetable_menu(ui, &slot, &[]);
+            });
+            output.textures_delta.clear();
+            visible = output.shapes.iter().any(|s| {
+                matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == last.name
+                    && s.clip_rect.contains_rect(t.visual_bounding_rect()))
+            });
+            visible
+        };
+        frame(vec![]);
+        let tabs = 1 + BANKS.iter().map(|b| b.tables.len()).sum::<usize>();
+        for k in [Key::Tab, Key::Enter]
+            .into_iter()
+            .chain(std::iter::repeat_n(Key::Tab, tabs))
+        {
+            frame(key(k));
+            frame(vec![]);
+        }
+        // Le défilement est animé.
+        assert!((0..60).any(|_| frame(vec![])));
+        frame(key(Key::Enter));
+        assert_eq!(slot.name().as_deref(), Some(last.id));
     }
 
     #[test]
