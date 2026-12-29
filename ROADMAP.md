@@ -40,7 +40,7 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 ## Jalon 4 : wavetables et presets
 
 - [x] Import de wavetables WAV, dont le découpage en trames de 2048 échantillons utilisé par Serum
-- [ ] Fuzzing du lecteur WAV avec `cargo-fuzz` (en attendant, un test abîme l'en-tête au hasard)
+- [x] Fuzzing du lecteur WAV avec `cargo-fuzz`
 - [ ] Modes de déformation (sync, bend, FM entre oscillateurs)
 - [ ] Navigateur de presets et banque d'origine
 - [ ] Éditeur de wavetables
