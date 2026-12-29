@@ -63,6 +63,8 @@ fn curve(ui: &Ui, painter: &Painter, rect: Rect, wave: impl Iterator<Item = (f32
 
 const MARGIN: f32 = 0.84;
 
+type Action = fn(&mut WaveEdit);
+
 /// Écran d'édition. Il travaille sur une copie : rien n'est joué ni écrit avant « Enregistrer ».
 pub struct WaveEditor {
     pub osc: usize,
@@ -131,7 +133,7 @@ impl WaveEditor {
                 self.edit.select(number - 1);
                 self.raising = false;
             }
-            let actions: [(&str, bool, fn(&mut WaveEdit)); 7] = [
+            let actions: [(&str, bool, Action); 7] = [
                 ("Dupliquer", !self.edit.is_full(), WaveEdit::duplicate),
                 ("Supprimer", count > 1, WaveEdit::remove),
                 ("Reculer", at > 0, |e| e.swap_with(e.selected() - 1)),

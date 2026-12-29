@@ -89,16 +89,16 @@ impl WaveEdit {
             (to, from)
         };
         let width = (b.0 - a.0).max(1) as f32;
-        for i in a.0..=b.0 {
-            let t = (i - a.0) as f32 / width;
-            self.frames[self.selected][i] = a.1 + (b.1 - a.1) * t;
+        let span = &mut self.frames[self.selected][a.0..=b.0];
+        for (i, s) in span.iter_mut().enumerate() {
+            *s = a.1 + (b.1 - a.1) * i as f32 / width;
         }
     }
 
     /// Monte ou descend une des `COLUMNS` colonnes de la trame.
     pub fn raise(&mut self, column: usize, delta: f32) {
-        let columns = self.frames[self.selected].chunks_exact_mut(TABLE_LEN / COLUMNS);
-        for s in columns.into_iter().nth(column).into_iter().flatten() {
+        let columns = self.frames[self.selected].as_chunks_mut::<{ TABLE_LEN / COLUMNS }>();
+        for s in &mut columns.0[column] {
             *s = (*s + delta).clamp(-1.0, 1.0);
         }
     }
