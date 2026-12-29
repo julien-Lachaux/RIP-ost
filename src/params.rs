@@ -7,6 +7,8 @@ use nice_plug::prelude::*;
 use crate::dsp::MAX_UNISON;
 use crate::effects_params::EffectsParams;
 use crate::filter::FilterType;
+use crate::modulation::HostTarget;
+use crate::modulation::params::ModParams;
 use crate::wavetables::WavetableSlot;
 
 #[derive(Params)]
@@ -35,6 +37,8 @@ pub struct SynthParams {
     pub mono: BoolParam,
     #[id = "glide"]
     pub glide: FloatParam,
+    #[nested]
+    pub modulation: ModParams,
 }
 
 #[derive(Params)]
@@ -85,14 +89,17 @@ impl OscParams {
     fn new(n: usize, position: f32, level: f32) -> Self {
         Self {
             wavetable: WavetableSlot::default(),
-            position: percent(format!("Osc {n} Position"), position),
-            level: percent(format!("Osc {n} Niveau"), level),
+            position: percent(format!("Osc {n} Position"), position)
+                .with_poly_modulation_id(HostTarget::Position(n - 1).id()),
+            level: percent(format!("Osc {n} Niveau"), level)
+                .with_poly_modulation_id(HostTarget::Level(n - 1).id()),
             semis: IntParam::new(
                 format!("Osc {n} Demi-tons"),
                 0,
                 IntRange::Linear { min: -24, max: 24 },
             )
-            .with_unit(" st"),
+            .with_unit(" st")
+            .with_poly_modulation_id(HostTarget::Semis(n - 1).id()),
             fine: FloatParam::new(
                 format!("Osc {n} Fin"),
                 0.0,
@@ -102,7 +109,8 @@ impl OscParams {
                 },
             )
             .with_unit(" ct")
-            .with_step_size(0.1),
+            .with_step_size(0.1)
+            .with_poly_modulation_id(HostTarget::Fine(n - 1).id()),
             unison: IntParam::new(
                 format!("Osc {n} Unisson"),
                 1,
@@ -177,6 +185,7 @@ impl Default for SynthParams {
             )
             .with_unit(" s")
             .with_value_to_string(formatters::v2s_f32_rounded(3)),
+            modulation: ModParams::default(),
         }
     }
 }
@@ -247,6 +256,30 @@ pub(crate) fn seconds(name: &str, default: f32, min: f32, max: f32) -> FloatPara
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn identifiants_uniques_et_stables() {
+        let map = SynthParams::default().param_map();
+        let ids: HashSet<_> = map.iter().map(|(id, _, _)| id.as_str()).collect();
+        assert_eq!(ids.len(), map.len());
+        for id in [
+            "position_1",
+            "fine_2",
+            "attack",
+            "gain",
+            "filter_cutoff",
+            "env2_attack",
+            "env3_release",
+            "lfo_shape_1",
+            "lfo_retrigger_4",
+            "macro_4",
+            "mod_source_1",
+            "mod_amount_16",
+        ] {
+            assert!(ids.contains(id), "{id}");
+        }
+    }
 
     #[test]
     fn le_projet_retient_la_wavetable_de_chaque_oscillateur() {
