@@ -278,7 +278,8 @@ impl Default for SubParams {
             on: switch("Sub Actif", false),
             wave: EnumParam::new("Sub Forme", SubWave::Sine),
             level: percent("Sub Niveau", 0.5),
-            octave: IntParam::new("Sub Octave", -1, IntRange::Linear { min: -4, max: 0 }),
+            octave: IntParam::new("Sub Octave", -1, IntRange::Linear { min: -4, max: 0 })
+                .with_unit(" oct"),
             fine: cents("Sub Fin"),
             pan: percent_from(-1.0, "Sub Panoramique", 0.0),
             phase: percent("Sub Phase", 0.0),

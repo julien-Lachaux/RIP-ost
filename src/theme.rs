@@ -387,6 +387,13 @@ fn luminance(color: Color32) -> f32 {
     0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b())
 }
 
+/// Contraste de deux couleurs opaques, selon WCAG 2.
+#[cfg(test)]
+pub fn contrast(a: Color32, b: Color32) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
 /// Indice dans `THEMES`, commun à toutes les fenêtres RIP-ost du même hôte.
 static CURRENT: LazyLock<AtomicUsize> =
     LazyLock::new(|| AtomicUsize::new(preference().map_or(0, |path| load(&path))));
@@ -444,11 +451,6 @@ fn store(path: &Path, theme: &Theme) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn contrast(a: Color32, b: Color32) -> f32 {
-        let (a, b) = (luminance(a), luminance(b));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
-    }
 
     #[test]
     fn les_textes_de_chaque_theme_sont_lisibles() {

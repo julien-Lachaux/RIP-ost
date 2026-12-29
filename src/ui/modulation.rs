@@ -1,13 +1,13 @@
 //! Vue Modulation : matrice, enveloppes, LFO et mode de jeu.
 
 use egui::{
-    Button, ComboBox, EventFilter, Key, Mesh, Painter, Pos2, Rect, Response, ScrollArea, Sense,
-    Shape as Paint, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2,
+    Button, ComboBox, EventFilter, Key, Mesh, Painter, Pos2, Rect, Response, RichText, ScrollArea,
+    Sense, Shape as Paint, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2,
 };
 use nice_plug::prelude::*;
 
 use super::Cx;
-use super::controls::{menu_item, panel_at, set, slider};
+use super::controls::{at_right, focus_ring, menu_item, panel_at, set, slider, tab};
 use super::knob::Knob;
 use crate::modulation::lfo::{Drawings, GRID, Shape, Sync};
 use crate::modulation::params::EnvParams;
@@ -154,7 +154,8 @@ fn matrix(ui: &mut Ui, cx: &mut Cx) {
                 name(ui, &response, format!("Quantité, {link}"));
             });
             inside(ui, remove, |ui| {
-                let response = ui.add_sized([ROW, ROW], Button::new("×"));
+                let response = ui.add_sized([ROW, ROW], Button::new(RichText::new("×").size(20.0)));
+                focus_ring(ui, &response);
                 name(ui, &response, format!("Retirer {link}"));
                 if response.clicked() {
                     links::remove(routes, setter, i);
@@ -193,6 +194,7 @@ fn menu<T: Enum + PartialEq + Copy + 'static>(
             }
         })
         .response;
+    focus_ring(ui, &response);
     name(ui, &response, format!("{label} : {}", text(param)));
     changed
 }
@@ -201,8 +203,7 @@ fn menu<T: Enum + PartialEq + Copy + 'static>(
 fn tabs<'a>(ui: &mut Ui, selected: &mut usize, titles: impl Iterator<Item = &'a str>) {
     ui.spacing_mut().item_spacing.x = 4.0;
     for (i, title) in titles.enumerate() {
-        let tab = Button::selectable(*selected == i, title).min_size(vec2(0.0, ROW));
-        if ui.add(tab).clicked() {
+        if tab(ui, *selected == i, title).clicked() {
             *selected = i;
         }
     }
@@ -389,8 +390,7 @@ fn lfos(ui: &mut Ui, cx: &mut Cx) {
         middle.vertical_centered(|ui| Knob::new("Vitesse", &lfo.hz).show(ui, cx));
         right.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let on = lfo.retrigger.value();
-            let button = Button::selectable(on, "Relance par note").min_size(vec2(0.0, ROW));
-            if ui.add(button).clicked() {
+            if tab(ui, on, "Relance par note").clicked() {
                 set(setter, &lfo.retrigger, !on);
             }
         });
@@ -486,11 +486,10 @@ fn play(ui: &mut Ui, cx: &mut Cx) {
     inside(ui, mode, |ui| {
         ui.horizontal(|ui| {
             ui.weak("Mode de jeu");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                for (mono, title) in [(true, "Mono"), (false, "Poly")] {
+            at_right(ui, |ui| {
+                for (mono, title) in [(false, "Poly"), (true, "Mono")] {
                     let on = p.mono.value() == mono;
-                    let button = Button::selectable(on, title).min_size(vec2(0.0, ROW));
-                    if ui.add(button).clicked() && !on {
+                    if tab(ui, on, title).clicked() && !on {
                         set(setter, &p.mono, mono);
                     }
                 }
