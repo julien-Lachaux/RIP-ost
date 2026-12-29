@@ -514,7 +514,8 @@ impl Engine {
             let mut x = [0.0; 2];
             for (o, m) in mix.osc.iter().enumerate() {
                 let unison = &self.unison[o];
-                let modulator = v.last[1 - o];
+                // Source de la FM : l'oscillateur suivant, le dernier prenant le premier.
+                let modulator = v.last[(o + 1) % v.last.len()];
                 let mut sum = 0.0;
                 for u in 0..unison.voices {
                     let inc = v.inc[o] * unison.ratio[u];
@@ -527,7 +528,8 @@ impl Engine {
                         sum += s;
                         x[0] += s * gains[o][u][0];
                         x[1] += s * gains[o][u][1];
-                        v.phase[o][u] = (phase + inc).fract();
+                        let next = phase + inc;
+                        v.phase[o][u] = if next >= 1.0 { next - 1.0 } else { next };
                     }
                 }
                 // Même puissance quel que soit l'unisson, comme dans `Unison::gains`.
@@ -584,10 +586,7 @@ mod tests {
         level: 1.0,
         pan: 0.0,
         width: 0.0,
-        warp: Warp {
-            mode: WarpMode::Off,
-            amount: 0.0,
-        },
+        warp: Warp::OFF,
     };
     const MUTE: OscMix = OscMix { level: 0.0, ..OSC };
     const SINE: Mix = Mix {
@@ -680,10 +679,7 @@ mod tests {
             let mut mix = SINE;
             mix.osc = [MUTE; 2];
             mix.osc[carrier].level = 1.0;
-            mix.osc[carrier].warp = Warp {
-                mode: WarpMode::Fm,
-                amount: 0.2,
-            };
+            mix.osc[carrier].warp = Warp::new(WarpMode::Fm, 0.2);
             let x = render(&mut e, &p, &mix, SR as usize);
             assert!(magnitude(&x, 1320.0) > 0.1, "porteuse {carrier}");
         }

@@ -77,10 +77,7 @@ impl RipOst {
                 level: p.osc[o].level.smoothed.next(),
                 pan: p.osc[o].pan.smoothed.next(),
                 width: p.osc[o].width.smoothed.next(),
-                warp: Warp {
-                    mode: p.osc[o].warp.value(),
-                    amount: p.osc[o].warp_amount.smoothed.next(),
-                },
+                warp: Warp::new(p.osc[o].warp.value(), p.osc[o].warp_amount.smoothed.next()),
             }),
             sub: p.sub.smoothed.next(),
             noise: p.noise.smoothed.next(),

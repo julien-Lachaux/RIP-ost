@@ -10,6 +10,8 @@ const SYNC_OCTAVES: f32 = 4.0;
 const BEND_OCTAVES: f32 = 3.0;
 /// Écart de phase de la FM à fond, en cycles, pour un modulateur d'amplitude 1.
 const FM_CYCLES: f32 = 1.0;
+/// Part de l'octave occupée par le fondu entre deux niveaux de table.
+const FADE: f32 = 0.25;
 
 /// Les `id` sont enregistrés dans les projets : ne jamais les renommer.
 #[derive(Enum, Clone, Copy, Debug, PartialEq)]
@@ -37,14 +39,35 @@ pub enum WarpMode {
 
 #[derive(Clone, Copy)]
 pub struct Warp {
-    pub mode: WarpMode,
-    /// De 0 à 1.
-    pub amount: f32,
+    mode: WarpMode,
+    /// Sync : rapport de fréquence. Bend : pente au milieu de la période. FM : écart de phase en cycles.
+    depth: f32,
 }
 
 impl Warp {
+    #[cfg(test)]
+    pub const OFF: Self = Self {
+        mode: WarpMode::Off,
+        depth: 0.0,
+    };
+
+    /// `amount` de 0 à 1. À construire une fois par échantillon et non par voix : l'exponentielle est coûteuse.
+    pub fn new(mode: WarpMode, amount: f32) -> Self {
+        let depth = match mode {
+            WarpMode::Off => 0.0,
+            WarpMode::Sync => (amount * SYNC_OCTAVES).exp2(),
+            WarpMode::BendPlus => (amount * BEND_OCTAVES).exp2(),
+            WarpMode::BendMinus => (-amount * BEND_OCTAVES).exp2(),
+            WarpMode::Fm => amount * FM_CYCLES,
+        };
+        Self { mode, depth }
+    }
+
     /// Lit la table à `phase` après déformation. `level` est le niveau sans déformation, `inc` est en cycles par
-    /// échantillon, sous 0,5. `modulator` contient les deux dernières valeurs de l'autre oscillateur, la plus récente d'abord.
+    /// échantillon, sous 0,5. `modulator` contient les deux dernières valeurs de l'autre oscillateur, la plus récente
+    /// d'abord.
+    // Sans `inline(always)`, l'appel par voix d'unisson coûte jusqu'à un tiers du rendu.
+    #[inline(always)]
     pub fn read(
         self,
         table: &Wavetable,
@@ -54,43 +77,48 @@ impl Warp {
         phase: f32,
         modulator: [f32; 2],
     ) -> f32 {
-        // Au-delà de cette pente, même la fondamentale se replierait.
-        let slope = |octaves: f32| (self.amount * octaves).exp2().min(0.5 / inc);
+        // Lue plus vite qu'un demi-cycle par échantillon, même la fondamentale se replierait.
+        let fastest = || 0.5 / inc;
         match self.mode {
             WarpMode::Off => table.sample(position, level, phase),
             WarpMode::Sync => {
-                let ratio = slope(SYNC_OCTAVES);
+                let ratio = self.depth.min(fastest());
                 let read = |phase: f32| banded(table, position, inc * ratio, phase);
-                let out = read((phase * ratio).fract());
+                let out = read(wrap(phase * ratio));
                 match poly_blep(phase, inc) {
                     0.0 => out,
-                    blep => out + 0.5 * (read(0.0) - read(ratio.fract())) * blep,
+                    blep => out + 0.5 * (read(0.0) - read(wrap(ratio))) * blep,
                 }
             }
-            WarpMode::BendPlus => {
-                let (phase, slope) = bend(phase, slope(BEND_OCTAVES));
-                banded(table, position, inc * slope, phase)
-            }
-            WarpMode::BendMinus => {
-                let (phase, slope) = bend(phase, slope(BEND_OCTAVES).recip());
+            WarpMode::BendPlus | WarpMode::BendMinus => {
+                let (phase, slope) = bend(phase, self.depth.clamp(2.0 * inc, fastest()));
                 banded(table, position, inc * slope, phase)
             }
             // shortcut: un indice élevé dans l'aigu se replie, à suréchantillonner si cela s'entend.
             WarpMode::Fm => {
-                let depth = self.amount * FM_CYCLES;
-                let inc = (inc + depth * (modulator[0] - modulator[1])).abs();
-                let phase = (phase + depth * modulator[0]).rem_euclid(1.0);
-                banded(table, position, inc, phase)
+                let inc = (inc + self.depth * (modulator[0] - modulator[1])).abs();
+                banded(
+                    table,
+                    position,
+                    inc,
+                    wrap(phase + self.depth * modulator[0]),
+                )
             }
         }
     }
 }
 
+/// Partie fractionnaire, dans [0, 1]. `fract` et `rem_euclid` appellent une fonction de la libm sur x86-64 de base.
+fn wrap(x: f32) -> f32 {
+    let r = x - x as i32 as f32;
+    if r < 0.0 { r + 1.0 } else { r }
+}
+
 /// Phase déformée et pente locale. La pente vaut `k` au milieu de la période et `1/k` aux bords, sans cassure.
 fn bend(phase: f32, k: f32) -> (f32, f32) {
     let half = |u: f32| {
-        let d = u + (1.0 - u) * k;
-        (0.5 * u / d, k / (d * d))
+        let r = 1.0 / (u + (1.0 - u) * k);
+        (0.5 * u * r, k * r * r)
     };
     if phase < 0.5 {
         half(2.0 * phase)
@@ -100,17 +128,20 @@ fn bend(phase: f32, k: f32) -> (f32, f32) {
     }
 }
 
-/// Lecture dont la richesse suit la vitesse locale `inc`, avec un fondu entre niveaux : la vitesse change en continu et
-/// un saut de niveau s'entendrait.
+/// Lecture dont la richesse suit la vitesse locale `inc`. La vitesse change en continu et un saut de niveau s'entendrait :
+/// un fondu relie deux niveaux au début de chaque octave, le reste ne lit qu'un niveau.
 fn banded(table: &Wavetable, position: f32, inc: f32, phase: f32) -> f32 {
     let harmonics = (0.5 / inc.max(f32::MIN_POSITIVE)).clamp(1.0, 1024.0);
     // `log2` coûterait trop cher par voix : l'exposant du flottant donne le niveau, la mantisse la place dans l'octave.
     let bits = harmonics.to_bits();
     let high = (bits >> 23) as usize - 127;
-    let blend = f32::from_bits(bits & 0x007F_FFFF | 0x3F80_0000) - 1.0;
-    let a = table.sample(position, high.saturating_sub(1), phase);
+    let octave = f32::from_bits(bits & 0x007F_FFFF | 0x3F80_0000) - 1.0;
     let b = table.sample(position, high, phase);
-    a + (b - a) * blend
+    if octave >= FADE || high == 0 {
+        return b;
+    }
+    let a = table.sample(position, high - 1, phase);
+    a + (b - a) * octave / FADE
 }
 
 /// Correction polynomiale d'un saut de hauteur 2 au passage de la phase par zéro.
@@ -183,7 +214,7 @@ mod tests {
     #[test]
     fn a_zero_un_sinus_reste_intact() {
         for mode in MODES {
-            let x = render(Warp { mode, amount: 0.0 }, SINE, 440, 440);
+            let x = render(Warp::new(mode, 0.0), SINE, 440, 440);
             assert!((magnitude(&x, 440) - 1.0).abs() < 0.001, "{mode:?}");
             assert!(magnitude(&x, 880) < 0.001, "{mode:?}");
         }
@@ -192,10 +223,7 @@ mod tests {
     #[test]
     fn la_synchro_multiplie_la_frequence() {
         // Un quart de course : une octave, donc un rapport entier et aucun saut.
-        let warp = Warp {
-            mode: WarpMode::Sync,
-            amount: 0.25,
-        };
+        let warp = Warp::new(WarpMode::Sync, 0.25);
         let x = render(warp, SINE, 440, 0);
         assert!((magnitude(&x, 880) - 1.0).abs() < 0.001);
         assert!(magnitude(&x, 440) < 0.001);
@@ -204,10 +232,7 @@ mod tests {
     #[test]
     fn la_synchro_garde_la_note_et_limite_le_repliement() {
         // Rapport 2,25 : saut maximal d'un sinus. Les harmoniques de 3520 Hz au-delà de la 6e se replient.
-        let warp = Warp {
-            mode: WarpMode::Sync,
-            amount: 2.25f32.log2() / SYNC_OCTAVES,
-        };
+        let warp = Warp::new(WarpMode::Sync, 2.25f32.log2() / SYNC_OCTAVES);
         let x = render(warp, SINE, 3520, 0);
         assert!(magnitude(&x, 3520) > 0.1);
         let naive: Vec<f32> = (0..LEN)
@@ -245,7 +270,7 @@ mod tests {
     #[test]
     fn le_bend_enrichit_un_sinus_sans_changer_la_note() {
         for mode in [WarpMode::BendPlus, WarpMode::BendMinus] {
-            let x = render(Warp { mode, amount: 0.7 }, SINE, 440, 0);
+            let x = render(Warp::new(mode, 0.7), SINE, 440, 0);
             assert!(magnitude(&x, 440) > 0.3, "{mode:?}");
             assert!(magnitude(&x, 880) > 0.1, "{mode:?}");
             assert!(magnitude(&x, 660) < 0.001, "{mode:?}");
@@ -255,10 +280,7 @@ mod tests {
     #[test]
     fn la_fm_cree_les_bandes_laterales_attendues() {
         // Indice 0,2 pi : J0 = 0,904 et J1 = 0,299.
-        let warp = Warp {
-            mode: WarpMode::Fm,
-            amount: 0.1,
-        };
+        let warp = Warp::new(WarpMode::Fm, 0.1);
         let x = render(warp, SINE, 440, 1320);
         assert!((magnitude(&x, 440) - 0.904).abs() < 0.005);
         assert!((magnitude(&x, 1760) - 0.299).abs() < 0.005);
@@ -270,7 +292,7 @@ mod tests {
         for mode in MODES {
             for amount in [0.0, 0.33, 1.0] {
                 for (position, cycles) in [(SAW, 1), (1.0, 8), (SAW, 12_544), (1.0, 23_999)] {
-                    let x = render_start(Warp { mode, amount }, position, cycles, 23_999, 4800);
+                    let x = render_start(Warp::new(mode, amount), position, cycles, 23_999, 4800);
                     assert!(x.iter().all(|s| s.abs() < 4.0), "{mode:?} {amount}");
                 }
             }
