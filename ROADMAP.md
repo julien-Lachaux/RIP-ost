@@ -92,6 +92,7 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 - [x] Fuzzing des lecteurs de WAV et de presets avec `cargo-fuzz`
 - [x] Modes de déformation : sync, bend, FM entre oscillateurs
 - [x] Navigateur de presets : lecture, enregistrement, passage au suivant
+- [x] Navigateur complet : recherche, filtres par origine et catégorie, sous-menus dans l'en-tête
 - [x] Banque de presets d'origine : 36 sons, joués par un test
 - [x] Écoute de la banque d'origine
 - [x] Deuxième série : 36 sons de techno, hard tech, frenchcore, acidcore, tribe et mentalcore, joués par un test

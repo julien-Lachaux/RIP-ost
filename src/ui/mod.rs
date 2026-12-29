@@ -28,7 +28,7 @@ use crate::modulation::Source;
 use crate::params::SynthParams;
 use crate::{presets, theme};
 use controls::{control, tab};
-pub use controls::{focus_ring, menu_item};
+pub use controls::{focus_ring, menu_item, menu_row};
 use footer::Look;
 
 const WIDTH: f32 = 1280.0;
@@ -185,7 +185,9 @@ fn draw(ui: &mut Ui, params: &SynthParams, context: &GuiContext, state: &mut Sta
     // Tout se dessine pour cette taille : le coin de la fenêtre change le zoom.
     let window = Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, HEIGHT));
     ui.painter().rect_filled(ui.max_rect(), 0.0, theme.bg);
-    if cx.state.armed.is_some() && ui.input(|i| i.key_pressed(Key::Escape)) {
+    // Échap ferme d'abord le navigateur de presets.
+    let released = cx.state.armed.is_some() && !cx.state.browser.open;
+    if released && ui.input(|i| i.key_pressed(Key::Escape)) {
         cx.state.armed = None;
         cx.state.message.clear();
     }
@@ -414,10 +416,10 @@ mod tests {
 
     #[test]
     fn les_vues_se_choisissent_au_clavier() {
-        // Quatre éléments dans la barre de presets, puis les vues, le curseur et la saisie du gain, et Réglages.
+        // Cinq éléments dans la barre de presets, puis les vues, le curseur et la saisie du gain, et Réglages.
         for (i, (view, _)) in VIEWS.into_iter().enumerate() {
             let gain = if view == View::Reglages { 2 } else { 0 };
-            assert_eq!(choose(4 + i + gain + 1).view, view);
+            assert_eq!(choose(5 + i + gain + 1).view, view);
         }
     }
 

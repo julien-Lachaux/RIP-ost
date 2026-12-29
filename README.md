@@ -88,7 +88,9 @@ Seize connexions relient chacune une source à un réglage, avec une quantité d
 
 ## Presets
 
-La barre du haut choisit un preset, passe au précédent ou au suivant, et enregistre le son actuel (bouton « Enregistrer… »). Remplacer un preset demande une confirmation.
+La barre du haut choisit un preset, avec un sous-menu par catégorie, passe au précédent ou au suivant, et enregistre le son actuel (bouton « Enregistrer… »). Remplacer un preset demande une confirmation.
+
+« Parcourir… » ouvre le navigateur : une recherche par nom ou catégorie, sans tenir compte des accents, et un filtre par origine ou par catégorie. Il reste ouvert quand tu charges un preset. Au clavier : flèches pour se déplacer, Entrée pour charger, Échap pour fermer.
 
 La banque d'origine contient 72 sons : 36 rangés en basses, leads, nappes, plucks, percussions et effets, et 36 rangés par style (techno, hard tech, frenchcore, acidcore, tribe et mentalcore). Les kicks se jouent dans le grave, vers le do 1 ou le do 2. Les lignes acides glissent d'une note à l'autre. La macro 1 change le timbre de chacun, et la molette, la vélocité ou la pression agissent sur certains.
 
