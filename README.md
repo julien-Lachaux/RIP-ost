@@ -75,6 +75,16 @@ Seize connexions relient chacune une source à un réglage, avec une quantité d
 - Destinations : position de chaque oscillateur ; niveau, hauteur, coupure et résonance de chaque source. À 100 %, la hauteur bouge de 24 demi-tons et la coupure de 96.
 - Un LFO repart à chaque note, ou suit la position du morceau si « Relance par note » est désactivé. La forme « Dessin » reste un triangle tant que l'interface ne permet pas de la dessiner.
 
+## Presets
+
+La barre du haut choisit un preset, passe au précédent ou au suivant, et enregistre le son actuel sous le nom saisi. Remplacer un preset demande une confirmation.
+
+Tes presets sont des fichiers `.ripost` dans `~/.local/share/rip-ost/presets` (ou `$XDG_DATA_HOME/rip-ost/presets`). Pour en ajouter un, copie-le dans ce dossier puis rouvre la liste. Pour en supprimer un, efface son fichier.
+
+Un preset retient le nom de ses wavetables, pas leur contenu : pour partager un preset qui utilise tes propres fichiers WAV, joins-les.
+
+Un preset téléchargé n'est pas digne de confiance : taille limitée à 8 Mio, valeurs non finies refusées, valeurs hors limites ramenées dans les limites, liens symboliques ignorés.
+
 ## Tester
 
 ```sh
@@ -90,11 +100,12 @@ Coût processeur du moteur à 16 voix, sans l'hôte ni l'interface :
 cargo test --release cout -- --ignored --nocapture
 ```
 
-Fuzzing du lecteur WAV pendant une minute, avec [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz). `RUSTC_BOOTSTRAP=1` évite d'installer Rust nightly :
+Fuzzing des lecteurs de fichiers, une minute chacun, avec [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz). `RUSTC_BOOTSTRAP=1` évite d'installer Rust nightly :
 
 ```sh
-mkdir -p fuzz/corpus/wav
+mkdir -p fuzz/corpus/wav fuzz/corpus/preset
 RUSTC_BOOTSTRAP=1 cargo fuzz run --target x86_64-unknown-linux-gnu wav fuzz/corpus/wav fuzz/seeds/wav -- -max_total_time=60 -max_len=16384
+RUSTC_BOOTSTRAP=1 cargo fuzz run --target x86_64-unknown-linux-gnu preset fuzz/corpus/preset presets -- -max_total_time=60
 ```
 
 ## Préparer une archive
@@ -124,12 +135,16 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/effects.rs` | Chaîne d'effets, sans dépendance au framework |
 | `src/effects_params.rs` | Paramètres des effets |
 | `src/editor.rs` | Fenêtre de réglages (egui) |
+| `src/browser.rs` | Barre de presets dans la fenêtre |
+| `src/presets.rs` | Lecture, contrôle et enregistrement des presets |
+| `presets/` | Presets d'origine, compilés dans le plugin |
 | `src/lib.rs` | Lien entre l'hôte et le moteur, export CLAP et VST3 |
 | `xtask/` | Commande `cargo xtask bundle` |
 | `fuzz/` | Fuzzing des lecteurs de fichiers |
 
-Trois règles à garder :
+Quatre règles à garder :
 
 - Dans `process`, ni allocation, ni verrou, ni accès disque.
 - Les `id` des paramètres, `CLAP_ID` et `VST3_CLASS_ID` sont enregistrés dans les projets : ils ne changent plus après la première version publiée.
+- Un champ `#[persist]` vient d'un projet ou d'un preset : le code qui le lit doit borner et valider ce qu'il reçoit.
 - Le dépôt est sous licence MIT. Vital, Surge XT et Lemon Studio sont sous GPLv3 : on s'en inspire sans copier leur code.
