@@ -222,6 +222,15 @@ impl Default for EffectsParams {
     }
 }
 
+/// Chaîne d'un effet ou d'une source, à partir de 1.
+pub fn chain(name: &str) -> IntParam {
+    let range = IntRange::Linear {
+        min: 1,
+        max: CHAINS as i32,
+    };
+    IntParam::new(format!("{name} Chaîne"), 1, range)
+}
+
 /// Construit les exemplaires d'un type, nommés « Delay 1 », « Delay 2 »…
 fn copies<T>(kind: &str, build: impl Fn(&str, IntParam, IntParam, BoolParam) -> T) -> [T; COPIES] {
     from_fn(|n| {
@@ -243,15 +252,7 @@ fn copies<T>(kind: &str, build: impl Fn(&str, IntParam, IntParam, BoolParam) -> 
             text => text.parse().ok(),
         }))
         .non_automatable();
-        let chain = IntParam::new(
-            format!("{name} Chaîne"),
-            1,
-            IntRange::Linear {
-                min: 1,
-                max: CHAINS as i32,
-            },
-        )
-        .non_automatable();
+        let chain = chain(&name).non_automatable();
         let on = BoolParam::new(format!("{name} Actif"), true);
         build(&name, position, chain, on)
     })

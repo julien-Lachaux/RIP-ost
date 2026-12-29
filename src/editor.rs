@@ -200,16 +200,12 @@ fn sub_and_noises(
 }
 
 fn filters(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter) {
-    ui.heading("Filtre de chaque source");
+    ui.heading("Filtre et chaîne d'effets de chaque source");
     ui.columns(3, |columns| {
         for (s, source) in params.sources().iter().enumerate() {
-            filter_menu(
-                &mut columns[s % 3],
-                setter,
-                SOURCE_NAMES[s],
-                params,
-                source.filter,
-            );
+            let ui = &mut columns[s % 3];
+            filter_menu(ui, setter, SOURCE_NAMES[s], params, source.filter);
+            control(ui, setter, "Chaîne d'effets", source.chain);
         }
     });
     ui.separator();
@@ -588,6 +584,7 @@ mod tests {
             clavier(source.on);
             clavier(source.level);
             clavier(source.pan);
+            clavier(source.chain);
         }
         for f in &p.filters {
             clavier(&f.kind);
