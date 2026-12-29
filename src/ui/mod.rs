@@ -549,6 +549,31 @@ mod tests {
         }
     }
 
+    #[test]
+    fn la_vraie_fenetre_rouverte_a_120_pour_cent_ne_grandit_pas() {
+        const SCALE: f32 = 1.2;
+        let context = GuiContext::new(Arc::new(Host::default()));
+        let p = SynthParams::default();
+        // nice-plug garde le zoom de l'ouverture précédente, qui remplit ici 1280 × 820 pixels.
+        let zoom = 1.0 / SCALE;
+        let ctx = egui::Context::default();
+        ctx.set_zoom_factor(zoom);
+        dress(&ctx);
+        let mut state = State::new(Browser::new(None));
+        for time in 0..10 {
+            let mut input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, HEIGHT))),
+                time: Some(0.1 * f64::from(time)),
+                ..Default::default()
+            };
+            let viewport = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            viewport.native_pixels_per_point = Some(SCALE);
+            let mut output = ctx.run_ui(input, |ui| draw(ui, &p, &context, &mut state));
+            output.textures_delta.clear();
+            assert!((ctx.zoom_factor() - zoom).abs() < 0.002, "image {time}");
+        }
+    }
+
     /// Ouvre la fenêtre, puis rend le zoom et ce que le projet doit garder. `host` décide des pixels réels selon ceux
     /// demandés.
     fn open(
