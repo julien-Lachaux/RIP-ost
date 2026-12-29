@@ -173,7 +173,9 @@ mod tests {
             plugin.handle(note(key, velocity, true));
         }
         plugin.prepare();
-        plugin.effects.prepare(&plugin.params.effects.settings());
+        plugin
+            .effects
+            .prepare(&plugin.params.effects.settings(120.0));
         let (hold, second) = ((hold * SAMPLE_RATE) as usize, SAMPLE_RATE as usize);
         let (mut peak, mut loudest, mut energy) = (0.0f32, 0.0f32, 0.0f32);
         for i in 0.. {
@@ -187,9 +189,7 @@ mod tests {
                 break;
             }
             assert!(i < hold + 15 * second, "une voix ne s'éteint pas");
-            let chains = plugin.engine.tick(&plugin.next_mix());
-            let gain = plugin.params.gain.smoothed.next();
-            for x in plugin.effects.tick(chains).map(|x| x * gain) {
+            for x in plugin.tick() {
                 assert!(x.is_finite());
                 peak = peak.max(x.abs());
                 energy += x * x / 2.0;
