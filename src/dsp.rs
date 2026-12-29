@@ -8,6 +8,7 @@ use crate::envelope::{Adsr, Envelope, Rates};
 use crate::filter::{Filter, FilterType};
 use crate::modulation::{Modulator, VoiceMod};
 use crate::noise::{Generator, NoiseKind, NoisePatch, NoiseVoice, Sample};
+use crate::warp::Warp;
 
 pub const MAX_VOICES: usize = 16;
 pub const OSCS: usize = 3;
@@ -84,13 +85,13 @@ impl Wavetable {
     }
 
     /// Niveau le plus riche dont aucune harmonique ne dépasse Nyquist, `inc` en cycles par échantillon.
-    fn mip_level(inc: f32) -> usize {
+    pub fn mip_level(inc: f32) -> usize {
         let max_harmonics = (0.5 / inc.max(f32::MIN_POSITIVE)).clamp(1.0, 1024.0);
         max_harmonics.log2() as usize
     }
 
     /// `position` de 0 à 1 parcourt les trames, `phase` est dans [0, 1[.
-    fn sample(&self, position: f32, level: usize, phase: f32) -> f32 {
+    pub fn sample(&self, position: f32, level: usize, phase: f32) -> f32 {
         let x = phase * TABLE_LEN as f32;
         let i = (x as usize).min(TABLE_LEN - 1);
         let read = |frame: usize| {
@@ -204,6 +205,7 @@ pub struct OscMix {
     pub position: f32,
     /// Largeur stéréo de l'unisson, de 0 à 1.
     pub width: f32,
+    pub warp: Warp,
 }
 
 #[derive(Clone, Copy)]
@@ -290,6 +292,8 @@ struct Voice {
     phase: [[f32; MAX_UNISON]; OSCS],
     inc: [f32; OSCS],
     mip: [usize; OSCS],
+    /// Deux dernières valeurs de chaque oscillateur, avant son niveau, la plus récente d'abord. Sert à la FM.
+    last: [[f32; 2]; OSCS],
     sub_phase: f32,
     sub_inc: f32,
     sub_mip: usize,
@@ -348,7 +352,7 @@ impl Voice {
     ) {
         let pitch = self.pitch as f32;
         let inc = |semis: f32| 440.0 * ((pitch - 69.0 + semis) / 12.0).exp2() / sample_rate;
-        for (o, unison) in unison.iter().enumerate().filter(|(o, _)| p.on[*o]) {
+        for (o, unison) in unison.iter().enumerate() {
             self.inc[o] = inc(p.osc[o].semis + self.modulation.semis(o));
             // La voix la plus aiguë de l'unisson fixe la limite de bande.
             self.mip[o] = Wavetable::mip_level(self.inc[o] * unison.ratio[unison.voices - 1]);
@@ -641,6 +645,7 @@ impl Engine {
             phase,
             inc: [0.0; OSCS],
             mip: [0; OSCS],
+            last: [[0.0; 2]; OSCS],
             sub_phase: self.patch.sub.phase.fract(),
             sub_inc: 0.0,
             sub_mip: 0,
@@ -810,26 +815,42 @@ impl Engine {
             let mut sum = [0.0; 2];
             for (s, m) in mix.source.iter().enumerate() {
                 let volume = &v.volume[volume_of(s)];
-                if self.gate[s] == 0.0 {
+                // L'oscillateur suivant module celui-ci, le dernier est modulé par le premier : `s` module donc le précédent.
+                let modulates = s < OSCS && mix.osc[(s + OSCS - 1) % OSCS].warp.is_fm();
+                if self.gate[s] == 0.0 && !modulates {
                     continue;
                 }
-                alive |= !volume.done;
+                alive |= self.gate[s] > 0.0 && !volume.done;
                 if !sounding[volume_of(s)] {
                     continue;
                 }
                 let mut x = [0.0; 2];
                 if s < OSCS {
                     let unison = &self.unison[s];
-                    let position = mix.osc[s].position + v.modulation.position(s);
+                    let osc = &mix.osc[s];
+                    let position = osc.position + v.modulation.position(s);
+                    let modulator = v.last[(s + 1) % OSCS];
+                    let mut sum = 0.0;
                     for u in 0..unison.voices {
                         let inc = v.inc[s] * unison.ratio[u];
                         // Au-dessus de Nyquist même la fondamentale se replierait.
                         if inc < 0.5 {
-                            let y = self.tables[s].sample(position, v.mip[s], v.phase[s][u]);
+                            let phase = v.phase[s][u];
+                            let table = &self.tables[s];
+                            let y = osc
+                                .warp
+                                .read(table, position, v.mip[s], inc, phase, modulator);
+                            sum += y;
                             x[0] += y * osc_gains[s][u][0];
                             x[1] += y * osc_gains[s][u][1];
-                            v.phase[s][u] = (v.phase[s][u] + inc).fract();
+                            let next = phase + inc;
+                            v.phase[s][u] = if next >= 1.0 { next - 1.0 } else { next };
                         }
+                    }
+                    // Même puissance quel que soit l'unisson, comme dans `Unison::gains`.
+                    v.last[s] = [sum / (unison.voices as f32).sqrt(), v.last[s][0]];
+                    if self.gate[s] == 0.0 {
+                        continue;
                     }
                 } else {
                     if s >= NOISE {
@@ -885,6 +906,7 @@ mod tests {
     use super::*;
     use crate::modulation::params::ModParams;
     use crate::modulation::{Dest, HostTarget, Route, Source};
+    use crate::warp::WarpMode;
 
     const SR: f32 = 48_000.0;
     const FULL: SourceMix = SourceMix {
@@ -900,6 +922,7 @@ mod tests {
         osc: [OscMix {
             position: 0.0,
             width: 0.0,
+            warp: Warp::OFF,
         }; OSCS],
         source: [FULL, MUTE, MUTE, MUTE, MUTE, MUTE],
     };
@@ -907,6 +930,7 @@ mod tests {
         osc: [OscMix {
             position: 2.0 / 3.0,
             width: 0.0,
+            warp: Warp::OFF,
         }; OSCS],
         ..SINE
     };
@@ -976,6 +1000,26 @@ mod tests {
         let x: Vec<f32> = x.iter().map(|x| x[0]).collect();
         assert!((magnitude(&x, 440.0) - 1.0).abs() < 0.01);
         assert!(magnitude(&x, 880.0) < 0.01);
+    }
+
+    #[test]
+    fn un_oscillateur_muet_ou_desactive_module_le_precedent() {
+        for carrier in 0..OSCS {
+            for on in [true, false] {
+                let modulator = (carrier + 1) % OSCS;
+                let mut p = patch();
+                p.osc[modulator].semis = 12.0;
+                p.on[modulator] = on;
+                p.on[carrier] = true;
+                let mut e = engine();
+                e.prepare(&p);
+                e.note_on(69, 0, None, 1.0);
+                let mut mix = only(&[carrier]);
+                mix.osc[carrier].warp = Warp::new(WarpMode::Fm, 0.2);
+                let x = render(&mut e, &p, &mix, SR as usize);
+                assert!(magnitude(&x, 1320.0) > 0.1, "porteuse {carrier}, {on}");
+            }
+        }
     }
 
     #[test]
@@ -1522,6 +1566,7 @@ mod tests {
                 osc: [OscMix {
                     position: 1.0,
                     width: 1.0,
+                    warp: Warp::OFF,
                 }; OSCS],
                 source: [SourceMix {
                     level: 1.0,
@@ -1548,23 +1593,17 @@ mod tests {
     #[ignore]
     fn cout_processeur() {
         let all: Vec<usize> = (0..SOURCES).collect();
-        for (name, sources, unison, filter) in [
-            ("2 oscillateurs, sans filtre", &all[..2], 1, FilterType::Off),
-            ("2 oscillateurs, filtres", &all[..2], 1, FilterType::Low),
-            (
-                "2 oscillateurs, unisson 8, filtres",
-                &all[..2],
-                8,
-                FilterType::Low,
-            ),
-            ("6 sources, filtres", &all[..], 1, FilterType::Low),
-            (
-                "6 sources, unisson 8, filtres",
-                &all[..],
-                8,
-                FilterType::Low,
-            ),
+        for (count, unison, filter, mode) in [
+            (2, 1, FilterType::Off, WarpMode::Off),
+            (2, 1, FilterType::Low, WarpMode::Off),
+            (2, MAX_UNISON, FilterType::Low, WarpMode::Off),
+            (6, 1, FilterType::Low, WarpMode::Off),
+            (6, MAX_UNISON, FilterType::Low, WarpMode::Off),
+            (6, MAX_UNISON, FilterType::Low, WarpMode::Sync),
+            (6, MAX_UNISON, FilterType::Low, WarpMode::BendPlus),
+            (6, MAX_UNISON, FilterType::Low, WarpMode::Fm),
         ] {
+            let sources = &all[..count];
             let mut p = patch();
             p.on = std::array::from_fn(|s| sources.contains(&s));
             p.osc = [OscPatch {
@@ -1574,7 +1613,10 @@ mod tests {
             }; OSCS];
             p.filter = [filter; SOURCES];
             let mix = Mix {
-                osc: SAW.osc,
+                osc: [OscMix {
+                    warp: Warp::new(mode, 0.4),
+                    ..SAW.osc[0]
+                }; OSCS],
                 source: [FULL; SOURCES],
             };
             let mut e = engine();
@@ -1586,7 +1628,10 @@ mod tests {
             let start = std::time::Instant::now();
             let x = render(&mut e, &p, &mix, 5 * SR as usize);
             let load = start.elapsed().as_secs_f32() * 100.0 / 5.0;
-            println!("16 voix, {name} : {load:.1} % d'un coeur ({})", rms(&x));
+            println!(
+                "{count} sources, unisson {unison}, filtre {filter:?}, {mode:?} : {load:.1} % d'un coeur ({})",
+                rms(&x)
+            );
         }
     }
 

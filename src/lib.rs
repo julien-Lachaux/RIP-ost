@@ -10,7 +10,10 @@ mod filter;
 mod modulation;
 mod noise;
 mod params;
+mod warp;
 mod wav;
+mod wave_edit;
+mod wave_view;
 mod wavetables;
 
 use std::sync::Arc;
@@ -27,6 +30,7 @@ use modulation::params::mono_offset;
 use modulation::{HostTarget, ModPatch};
 use noise::{NoisePatch, Sample};
 use params::SynthParams;
+use warp::Warp;
 
 const BEND_RANGE_SEMIS: f32 = 2.0;
 
@@ -142,6 +146,7 @@ impl RipOst {
             osc: p.osc.each_ref().map(|osc| OscMix {
                 position: osc.position.smoothed.next(),
                 width: osc.width.smoothed.next(),
+                warp: Warp::new(osc.warp.value(), osc.warp_amount.smoothed.next()),
             }),
             source: p.sources().map(|s| SourceMix {
                 level: s.level.smoothed.next(),
@@ -356,7 +361,7 @@ impl Plugin for RipOst {
             self.report_ended(i as u32, context);
             let gain = self.params.gain.smoothed.next();
             for (sample, out) in frame.into_iter().zip(out) {
-                *sample = out * gain;
+                *sample = effects::flush(out * gain);
             }
         }
         if self.engine.active_voices() > 0 || self.effects.is_ringing() {

@@ -48,7 +48,7 @@ pub struct Settings {
 }
 
 /// Sans cela, les queues descendent jusqu'aux nombres dénormaux, très lents à calculer.
-fn flush(x: f32) -> f32 {
+pub fn flush(x: f32) -> f32 {
     if x.abs() < 1e-15 { 0.0 } else { x }
 }
 

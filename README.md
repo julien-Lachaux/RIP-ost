@@ -2,7 +2,7 @@
 
 Synthétiseur wavetable polyphonique pour Linux, en VST3 et CLAP. Il vise [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
-État actuel : 16 voix, trois oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), 54 tables d'ondes sous CC0 en deux banques, l'import de wavetables WAV, unisson jusqu'à 8 voix, un sub à cinq formes, deux bruits (blanc, rose, brun ou sample WAV), un filtre par source (passe-bas, passe-bande, passe-haut) avec une enveloppe commune, une enveloppe de volume pour les oscillateurs et une, avec délai, pour le sub et chaque bruit, le pitch bend, la pédale de maintien, un mode mono, le glissando, une matrice de modulation, six effets (distorsion, chorus, delay, réverbération, égaliseur, compresseur) et une fenêtre de réglages simple. Les effets sont coupés par défaut et ne sont pas encore dans la fenêtre : ils se règlent depuis l'hôte, dans Lemon Studio par le menu « Browse parameters » du canal. La suite est dans [ROADMAP.md](ROADMAP.md).
+État actuel : 16 voix, trois oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), une déformation par oscillateur (sync, bend, FM par l'oscillateur suivant), 54 tables d'ondes sous CC0 en deux banques, l'import de wavetables WAV, unisson jusqu'à 8 voix, un sub à cinq formes, deux bruits (blanc, rose, brun ou sample WAV), un filtre par source (passe-bas, passe-bande, passe-haut) avec une enveloppe commune, une enveloppe de volume pour les oscillateurs et une, avec délai, pour le sub et chaque bruit, le pitch bend, la pédale de maintien, un mode mono, le glissando, une matrice de modulation, six effets (distorsion, chorus, delay, réverbération, égaliseur, compresseur) et une fenêtre de réglages simple. Les effets sont coupés par défaut et ne sont pas encore dans la fenêtre : ils se règlent depuis l'hôte, dans Lemon Studio par le menu « Browse parameters » du canal. La suite est dans [ROADMAP.md](ROADMAP.md).
 
 ## Compiler et installer
 
@@ -29,6 +29,16 @@ Pour ajouter les tiennes, dépose tes fichiers WAV dans `~/.local/share/rip-ost/
 
 Le projet enregistre le nom du fichier, pas son contenu : pour ouvrir le projet ailleurs, copie aussi la wavetable. Changer de wavetable ne signale pas à l'hôte que le projet est modifié (limite de nice-plug) : pense à enregistrer.
 
+### Éditeur
+
+Le bouton « Éditer la wavetable », sous l'onde de chaque oscillateur, ouvre l'éditeur sur une copie de la table :
+
+- dessin à la souris, ou au clavier : flèches gauche et droite pour choisir une colonne, haut et bas pour la déplacer ;
+- trames à dupliquer, supprimer, reculer, avancer, lisser ou normaliser, avec 20 annulations ;
+- « Enregistrer » écrit un WAV flottant 32 bits dans le dossier ci-dessus et le choisit pour l'oscillateur. Un fichier existant n'est remplacé qu'après confirmation.
+
+Les changements ne s'entendent qu'après l'enregistrement. Le moteur retire la composante continue et l'harmonique 1024 : l'onde affichée ensuite peut différer un peu du dessin. L'onde affichée ne tient pas compte des modulations ni de la déformation.
+
 ## Samples
 
 Chaque bruit peut jouer un fichier WAV : dépose-le dans `~/.local/share/rip-ost/samples`, règle le type du bruit sur « Sample », puis choisis le fichier.
@@ -41,6 +51,7 @@ Chaque bruit peut jouer un fichier WAV : dépose-le dans `~/.local/share/rip-ost
 
 - Mono : la dernière touche enfoncée sonne. En jeu lié, la hauteur change sans relancer les enveloppes ; au relâchement, la touche encore enfoncée la plus récente reprend.
 - Glissando : il part de la note précédente, en mono comme en poly. À 0, il est coupé.
+- FM : chaque oscillateur est modulé par le suivant, et le troisième par le premier, même si le modulateur est désactivé ou muet.
 - Les oscillateurs 1 et 2 sont actifs par défaut ; l'oscillateur 3, le sub, les bruits et tous les filtres sont désactivés.
 - Le délai du sub et des bruits part de la note. Une touche relâchée avant la fin du délai ne les fait pas sonner.
 
@@ -83,10 +94,13 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/noise.rs` | Bruits et lecture des samples |
 | `src/envelope.rs` | Enveloppe ADSR |
 | `src/filter.rs` | Filtre d'état variable stéréo |
+| `src/wav.rs` | Lecture, contrôle et écriture des fichiers WAV, sans dépendance |
 | `src/modulation/` | Sources, LFO, matrice et leurs paramètres |
-| `src/wav.rs` | Lecture et contrôle des fichiers WAV, sans dépendance |
 | `src/banks.rs` | Banques de tables livrées avec le plugin, lues dans `wavetables/` |
 | `src/wavetables.rs` | Dossiers de l'utilisateur, préparation des tables et des samples, passage au thread audio |
+| `src/wave_edit.rs` | Modèle de l'éditeur de wavetables, sans interface |
+| `src/wave_view.rs` | Dessin de l'onde et écran d'édition (egui) |
+| `src/warp.rs` | Déformation des oscillateurs : sync, bend, FM |
 | `src/params.rs` | Paramètres vus par l'hôte |
 | `src/effects.rs` | Chaîne d'effets, sans dépendance au framework |
 | `src/effects_params.rs` | Paramètres des effets |

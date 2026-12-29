@@ -17,10 +17,11 @@ use crate::dsp::Wavetable;
 use crate::modulation::params::EnvParams;
 use crate::noise::Sample;
 use crate::params::SynthParams;
+use crate::wave_view::{WaveEditor, waveform};
 use crate::wavetables::{self, FileSlot, UserFile};
 
 const WIDTH: f32 = 960.0;
-const HEIGHT: f32 = 580.0;
+const HEIGHT: f32 = 700.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
@@ -52,6 +53,8 @@ struct View {
     /// Fichiers proposés, relus à chaque ouverture d'un menu.
     wavetables: Vec<String>,
     samples: Vec<String>,
+    /// Écran d'édition d'une wavetable, à la place des réglages quand il est ouvert.
+    wave_editor: Option<WaveEditor>,
 }
 
 impl View {
@@ -60,6 +63,7 @@ impl View {
             page: Page::Oscillators,
             wavetables: Vec::new(),
             samples: Vec::new(),
+            wave_editor: None,
         }
     }
 }
@@ -105,6 +109,15 @@ impl NiceEguiApp for Gui {
 }
 
 fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, view: &mut View) {
+    if let Some(editor) = &mut view.wave_editor {
+        let slot = &params.osc[editor.osc].wavetable;
+        let closed = egui::CentralPanel::default().show(ui, |ui| editor.show(ui, slot));
+        if closed.inner {
+            view.wave_editor = None;
+            view.wavetables = wavetables::list::<Wavetable>();
+        }
+        return;
+    }
     egui::CentralPanel::default().show(ui, |ui| {
         ui.spacing_mut().slider_width = 140.0;
         ui.horizontal(|ui| {
@@ -114,7 +127,7 @@ fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, view: &mut View
         });
         ui.separator();
         match view.page {
-            Page::Oscillators => oscillators(ui, params, setter, &mut view.wavetables),
+            Page::Oscillators => oscillators(ui, params, setter, view),
             Page::SubNoise => sub_and_noises(ui, params, setter, &mut view.samples),
             Page::Filters => filters(ui, params, setter),
             Page::Envelopes => envelopes(ui, params, setter),
@@ -122,13 +135,18 @@ fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, view: &mut View
     });
 }
 
-fn oscillators(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, files: &mut Vec<String>) {
+fn oscillators(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, view: &mut View) {
     ui.columns(params.osc.len(), |columns| {
         for (o, (ui, osc)) in columns.iter_mut().zip(&params.osc).enumerate() {
             ui.heading(SOURCE_NAMES[o]);
             control(ui, setter, "Actif", &osc.on);
-            if file_menu(ui, "Wavetable", "Intégrée", &osc.wavetable, files, &BANKS) {
-                *files = wavetables::list::<Wavetable>();
+            let slot = &osc.wavetable;
+            if file_menu(ui, "Wavetable", "Intégrée", slot, &view.wavetables, &BANKS) {
+                view.wavetables = wavetables::list::<Wavetable>();
+            }
+            waveform(ui, &slot.shown(), osc.position.value());
+            if ui.button("Éditer la wavetable").clicked() {
+                view.wave_editor = Some(WaveEditor::new(o, slot));
             }
             control(ui, setter, "Position", &osc.position);
             control(ui, setter, "Niveau", &osc.level);
@@ -139,6 +157,8 @@ fn oscillators(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, files: &
             control(ui, setter, "Largeur", &osc.width);
             control(ui, setter, "Panoramique", &osc.pan);
             control(ui, setter, "Phase de départ", &osc.phase);
+            control(ui, setter, "Déformation", &osc.warp);
+            control(ui, setter, "Quantité de déformation", &osc.warp_amount);
         }
     });
 }
@@ -443,12 +463,14 @@ mod tests {
         for osc in &p.osc {
             clavier(&osc.semis);
             clavier(&osc.unison);
+            clavier(&osc.warp);
             for param in [
                 &osc.position,
                 &osc.fine,
                 &osc.detune,
                 &osc.width,
                 &osc.phase,
+                &osc.warp_amount,
             ] {
                 clavier(param);
             }
@@ -601,10 +623,14 @@ mod tests {
         }
         // Écran plus haut que la fenêtre, car egui ne dessine pas ce qui en dépasse.
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(WIDTH, 4.0 * HEIGHT));
-        for (page, name) in PAGES {
+        let editor = (Page::Oscillators, "Éditeur");
+        for (page, name) in PAGES.into_iter().chain([editor]) {
             let ctx = egui::Context::default();
             let mut view = View::new();
             view.page = page;
+            if name == editor.1 {
+                view.wave_editor = Some(WaveEditor::new(0, &FileSlot::default()));
+            }
             let mut bottom = 0.0f32;
             for _ in 0..3 {
                 let input = RawInput {

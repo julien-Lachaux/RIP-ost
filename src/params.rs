@@ -10,6 +10,7 @@ use crate::filter::FilterType;
 use crate::modulation::HostTarget;
 use crate::modulation::params::{EnvParams, ModParams};
 use crate::noise::NoiseKind;
+use crate::warp::WarpMode;
 use crate::wavetables::{SampleSlot, WavetableSlot};
 
 #[derive(Params)]
@@ -131,6 +132,10 @@ pub struct OscParams {
     pub pan: FloatParam,
     #[id = "phase"]
     pub phase: FloatParam,
+    #[id = "warp"]
+    pub warp: EnumParam<WarpMode>,
+    #[id = "warp_amount"]
+    pub warp_amount: FloatParam,
     #[nested(id_prefix = "filter")]
     pub filter: FilterParams,
 }
@@ -269,6 +274,8 @@ impl OscParams {
             width: percent(format!("Osc {n} Largeur"), 0.5),
             pan: percent_from(-1.0, format!("Osc {n} Panoramique"), 0.0),
             phase: percent(format!("Osc {n} Phase"), 0.0),
+            warp: EnumParam::new(format!("Osc {n} Déformation"), WarpMode::Off),
+            warp_amount: percent(format!("Osc {n} Quantité de déformation"), 0.0),
             filter: FilterParams::new(&format!("Osc {n}")),
         }
     }

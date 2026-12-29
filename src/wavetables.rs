@@ -5,8 +5,8 @@ use std::f32::consts::TAU;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, RwLock};
 
 use crossbeam_utils::atomic::AtomicCell;
 use nice_plug::params::persist::PersistentField;
@@ -22,7 +22,7 @@ const MAX_LISTED: usize = 2000;
 const MAX_DEPTH: usize = 4;
 
 /// Contenu d'un fichier WAV de l'utilisateur. La valeur par défaut est jouée quand aucun fichier n'est choisi.
-pub trait UserFile: Default + Send {
+pub trait UserFile: Default + Send + Sync {
     /// Sous-dossier de `rip-ost`.
     const FOLDER: &str;
     const MAX_LEN: u64;
@@ -32,6 +32,11 @@ pub trait UserFile: Default + Send {
 
     /// Contenu livré avec le plugin sous cet identifiant.
     fn built_in(_id: &str) -> Option<Self> {
+        None
+    }
+
+    /// Copie à montrer dans l'interface.
+    fn preview(&self) -> Option<Self> {
         None
     }
 }
@@ -48,6 +53,10 @@ impl UserFile for Wavetable {
     fn built_in(id: &str) -> Option<Self> {
         let (table, frame_len) = banks::find(id)?;
         Some(analyse(&table.samples(), frame_len))
+    }
+
+    fn preview(&self) -> Option<Self> {
+        Some(richest(self))
     }
 }
 
@@ -73,8 +82,20 @@ pub struct FileSlot<T> {
     name: RwLock<Option<String>>,
     /// Raison du dernier échec, à montrer à l'utilisateur.
     error: RwLock<Option<String>>,
+    /// Version de l'interface du dernier fichier préparé, `None` avant le premier chargement ou s'il n'y a rien à dessiner.
+    shown: RwLock<Option<Arc<T>>>,
     requested: AtomicBool,
     ready: AtomicCell<Option<Box<T>>>,
+}
+
+impl FileSlot<Wavetable> {
+    /// Table à dessiner : un seul niveau par trame, le plus riche. Peut attendre : jamais sur le thread audio.
+    pub fn shown(&self) -> Arc<Wavetable> {
+        let mut shown = self.shown.write().unwrap();
+        shown
+            .get_or_insert_with(|| Arc::new(richest(&Wavetable::new())))
+            .clone()
+    }
 }
 
 impl<T: UserFile> FileSlot<T> {
@@ -118,6 +139,7 @@ impl<T: UserFile> FileSlot<T> {
             Some(Err(e)) => (T::default(), Some(e)),
         };
         *self.error.write().unwrap() = error;
+        *self.shown.write().unwrap() = content.preview().map(Arc::new);
         self.ready.store(Some(Box::new(content)));
     }
 }
@@ -204,6 +226,56 @@ pub(crate) fn load_from<T: UserFile>(dir: &Path, name: &str) -> Result<T, String
         return Err(T::TOO_BIG.into());
     }
     Ok(T::read(&bytes)?)
+}
+
+fn richest(table: &Wavetable) -> Wavetable {
+    let frames = table.frames.iter();
+    Wavetable {
+        frames: frames
+            .map(|levels| levels[levels.len() - 1..].to_vec())
+            .collect(),
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum SaveError {
+    /// Le nom est pris, et `replace` était faux.
+    Exists,
+    Failed(String),
+}
+
+/// Écrit des trames bout à bout dans le dossier de l'utilisateur, et rend le nom du fichier à choisir.
+pub fn save(name: &str, samples: &[f32], replace: bool) -> Result<String, SaveError> {
+    let dir = user_dir::<Wavetable>()
+        .ok_or_else(|| SaveError::Failed("dossier personnel introuvable".into()))?;
+    save_in(&dir, name, samples, replace)
+}
+
+fn save_in(dir: &Path, name: &str, samples: &[f32], replace: bool) -> Result<String, SaveError> {
+    let name = name.trim();
+    let name = name.strip_suffix(".wav").unwrap_or(name);
+    let forbidden = |c: char| c == '/' || c == '\\' || c.is_control();
+    // 255 octets au plus pour un nom de fichier sous Linux, extensions comprises.
+    if name.is_empty() || name.starts_with('.') || name.len() > 240 || name.contains(forbidden) {
+        return Err(SaveError::Failed(
+            "nom vide, trop long, commençant par un point ou contenant / ou \\".into(),
+        ));
+    }
+    let file = format!("{name}.wav");
+    let path = dir.join(&file);
+    if !replace && path.symlink_metadata().is_ok() {
+        return Err(SaveError::Exists);
+    }
+    // Écrit à côté puis renommé : un disque plein n'abîme pas le fichier déjà là.
+    let partial = dir.join(format!(".{file}.tmp"));
+    std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::write(&partial, wav::encode(samples)))
+        .and_then(|()| std::fs::rename(&partial, &path))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&partial);
+            SaveError::Failed(e.to_string())
+        })?;
+    Ok(file)
 }
 
 /// Décline chaque trame de `frame_len` échantillons, `TABLE_LEN` au plus, en versions limitées en bande. La composante
@@ -409,6 +481,53 @@ mod tests {
             std::os::unix::fs::symlink(&outside, tmp.tables().join("lien.wav")).unwrap();
             assert!(load_from::<Wavetable>(&tmp.tables(), "lien.wav").is_err());
         }
+    }
+
+    #[test]
+    fn enregistre_puis_relit_sans_ecraser_par_surprise() {
+        let tmp = TempDir::new("enregistrer");
+        let dir = tmp.tables();
+        let sine: Vec<f32> = harmonic(1).collect();
+        assert_eq!(save_in(&dir, " été ", &sine, false).unwrap(), "été.wav");
+        let peak = |name: &str| {
+            let table = richest(&load_from(&dir, name).unwrap());
+            assert_eq!((table.frames.len(), table.frames[0].len()), (1, 1));
+            table.sample(0.0, 0, 0.25)
+        };
+        assert!((peak("été.wav") - 1.0).abs() < 1e-3);
+
+        let half: Vec<f32> = sine.iter().map(|s| s / 2.0).collect();
+        let again = save_in(&dir, "été.wav", &half, false);
+        assert_eq!(again, Err(SaveError::Exists));
+        assert!((peak("été.wav") - 1.0).abs() < 1e-3);
+        save_in(&dir, "été", &half, true).unwrap();
+        assert!((peak("été.wav") - 0.5).abs() < 1e-3);
+
+        for name in [
+            "",
+            " ",
+            ".wav",
+            "..",
+            "../x",
+            "pack/x",
+            "a\\b",
+            "a\0",
+            &"x".repeat(241),
+        ] {
+            let refused = save_in(&dir, name, &sine, true);
+            assert!(matches!(refused, Err(SaveError::Failed(_))), "{name:?}");
+        }
+        assert_eq!(list_in(&dir), ["été.wav"]);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2, "aucun reste");
+    }
+
+    #[test]
+    fn l_interface_voit_la_table_chargee() {
+        let slot = WavetableSlot::default();
+        assert_eq!(slot.shown().frames.len(), 4);
+        assert!((slot.shown().sample(0.0, 0, 0.25) - 1.0).abs() < 1e-3);
+        slot.load();
+        assert_eq!(slot.shown().frames[2].len(), 1);
     }
 
     #[test]
