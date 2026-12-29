@@ -15,7 +15,7 @@ Chaque jalon donne un plugin jouable dans Lemon Studio. Vital sert de référenc
 - [x] Filtre par voix (passe-bas, passe-bande, passe-haut) avec résonance et sa propre enveloppe
 - [x] Unisson par oscillateur : nombre de voix, désaccord, largeur stéréo
 - [x] Panoramique, phase de départ, sub et bruit
-- [x] Troisième oscillateur, sub séparé, deux bruits avec samples, un filtre par source, délai et enveloppe du sub et des bruits
+- [x] Troisième oscillateur, sub séparé, deux bruits avec samples, délai et enveloppe propres au sub et à chaque bruit
 - [x] De un à six filtres partagés, au choix pour chaque source
 - [x] Fondu court quand une voix est volée, pour supprimer le clic
 - [x] Pédale de maintien, mode mono et glissando
@@ -23,46 +23,94 @@ Chaque jalon donne un plugin jouable dans Lemon Studio. Vital sert de référenc
 
 Terminé quand une basse, un lead et une nappe se jouent sans clic ni repliement audible.
 
-## Jalon 2 : interface
+## Jalon 2 : interface de la V1
+
+La maquette validée par Julien le 29 décembre 2026 sert de modèle. Le moteur couvre déjà ses réglages. Restent l'existence d'une chaîne d'effets vide, à enregistrer, et quelques outils de l'éditeur de tables (jalon 4).
+
+Première fenêtre, à remplacer :
 
 - [x] Choisir la bibliothèque graphique : egui
-- [x] Première fenêtre : réglages des deux oscillateurs, de l'enveloppe et du gain
-- [x] Affichage de l'onde des oscillateurs
-- [ ] Affichage de la courbe d'enveloppe et du filtre
-- [ ] Fenêtre redimensionnable, testée sous KDE Wayland (via XWayland) et X11
+- [x] Réglages des sources, des filtres, des enveloppes et du jeu, onde des oscillateurs, tout au clavier
+
+Base commune :
+
+- [ ] Fenêtre de 1280 × 820, redimensionnable, testée sous KDE Wayland (via XWayland) et X11
+- [ ] Boutons rotatifs : souris, clavier, saisie de la valeur, retour au défaut, part de la modulation visible
+- [ ] Couleurs prises dans un thème, jamais écrites en dur
+- [ ] En-tête : presets, choix de la vue, gain
+- [ ] Barre du bas : sources de modulation, quatre macros, réglage en cours
+
+Vue Voix :
+
+- [ ] Trois oscillateurs : table, déformation, trames en perspective, réglages
+- [ ] Sub et deux bruits : forme ou sample, réglages, délai et enveloppe de volume
+- [ ] Filtres : ajout, suppression, courbe, filtre de chaque source
+
+Vue Effets :
+
+- [ ] Chaînes : ajout, suppression, volume, chaîne de chaque source
+- [ ] Effets d'une chaîne : ajout, suppression, ordre, marche ou arrêt
+- [ ] Réglages et courbe de chaque effet
+
+Vue Modulation :
+
+- [ ] Matrice des 16 connexions
+- [ ] Courbes des enveloppes, dessin des LFO, mode de jeu et glissando
+- [ ] Glisser une source sur un bouton, ou choisir la source puis tourner le bouton
+
+Vue Tables :
+
+- [ ] Navigateur des banques, avec les tables de l'utilisateur, aperçus et licences
+- [ ] Éditeur : dessin, miniatures des trames, harmoniques, outils ; une table de banque retouchée devient une copie
+
+Vue Réglages :
+
+- [ ] 12 thèmes, contraste vérifié pour chacun
+- [ ] Thème gardé d'une session à l'autre, hors du projet et des presets
+
+Vérification finale :
+
+- [ ] Comparaison de chaque vue à la maquette
+- [ ] Parcours complet au clavier, contraste, lecteurs d'écran
+- [ ] Coût processeur de la fenêtre ouverte
+- [ ] Essai dans Lemon Studio
 
 Accessibilité, dès le premier écran : tous les réglages au clavier avec un focus visible, valeur saisissable au clavier, contraste d'au moins 4,5:1 pour le texte, aucune information portée par la couleur seule, noms exposés aux lecteurs d'écran si la bibliothèque le permet (AccessKit).
 
 ## Jalon 3 : modulation
 
 - [x] Moteur : trois enveloppes, quatre LFO dessinables et synchronisables au tempo
-- [x] Moteur : matrice de 16 connexions vers la position, le niveau et la hauteur, la coupure et la résonance de chaque source
+- [x] Moteur : matrice de 16 connexions vers la position, le niveau et la hauteur des sources, la coupure et la résonance des filtres
 - [x] Vélocité, aftertouch, molette et quatre macros comme sources
 - [x] Modulation par note en CLAP : position, niveau, accord et macros
 - [ ] Essai de la modulation par note dans un hôte CLAP qui la gère
-- [ ] Interface : dessin des LFO, matrice, glisser-déposer d'une source sur un réglage comme dans Vital
 
 ## Jalon 4 : wavetables et presets
 
 - [x] Import de wavetables WAV, dont le découpage en trames de 2048 échantillons utilisé par Serum
 - [x] Banques de tables existantes, sous CC0 : AKWF-FREE et WaveEdit Online
-- [x] Fuzzing du lecteur WAV avec `cargo-fuzz`
-- [x] Modes de déformation (sync, bend, FM entre oscillateurs)
+- [x] Fuzzing des lecteurs de WAV et de presets avec `cargo-fuzz`
+- [x] Modes de déformation : sync, bend, FM entre oscillateurs
 - [x] Navigateur de presets : lecture, enregistrement, passage au suivant
-- [ ] Banque d'origine, une fois le routage des effets fusionné
-- [x] Éditeur de wavetables : dessin, trames, annulation, enregistrement en WAV
-- [ ] Éditeur de wavetables : harmoniques, écoute avant enregistrement
+- [ ] Banque de presets d'origine, au-delà de « Init »
+- [x] Éditeur de wavetables : dessin, trames, normaliser, lisser, annulation, enregistrement en WAV
+- [ ] Outils de l'éditeur : 16 harmoniques réglables, Fondre de la première à la dernière trame, nouvelle table, annulation sur 50 étapes (20 aujourd'hui), écoute avant enregistrement
 
 Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taille et nombre de trames bornés avant toute allocation, valeurs non finies refusées, chemins limités au dossier de l'utilisateur, fuzzing des lecteurs avec `cargo-fuzz`. Lecture hors du thread audio.
 
 ## Jalon 5 : effets et version 1.0
 
 - [x] Distorsion, chorus, delay, réverbération, égaliseur, compresseur
-- [ ] Réglages des effets dans la fenêtre du plugin
+- [x] Huit chaînes d'effets parallèles avec leur volume, huit exemplaires de chaque effet, ordre libre
+- [x] Chaîne d'effets au choix pour chaque source
 - [ ] Delay synchronisé au tempo
 - [ ] Mesure du coût processeur à 16 voix avec unisson, SIMD si la mesure le justifie
 - [x] `cargo audit` en CI, archive Linux préparée avec ses sommes de contrôle
 - [ ] Archive Linux publiée
+
+## Après la V1
+
+- [ ] Envoi d'une chaîne d'effets dans une autre
 
 ## Décisions prises
 
