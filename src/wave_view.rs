@@ -70,14 +70,12 @@ type Action = fn(&mut WaveEdit);
 pub struct WaveEditor {
     pub osc: usize,
     edit: WaveEdit,
-    name: String,
     /// Colonne choisie au clavier.
     column: usize,
     /// Dernier point du tracé en cours à la souris.
     last: Option<(f32, f32)>,
     /// Une suite de flèches haut et bas dans la même colonne s'annule d'un coup.
     raising: bool,
-    unsaved: bool,
     /// Le nom est déjà pris : le prochain enregistrement remplace le fichier.
     replace: bool,
     /// Fermeture demandée avec des changements non enregistrés.
@@ -87,21 +85,22 @@ pub struct WaveEditor {
 
 impl WaveEditor {
     pub fn new(osc: usize, slot: &WavetableSlot) -> Self {
-        let name = slot.name().and_then(|name| {
-            if let Some((table, _)) = banks::find(&name) {
-                return Some(table.name.into());
+        let file = slot.name();
+        let bank = file.as_deref().and_then(banks::find);
+        let (name, own) = match (&file, bank) {
+            (None, _) => ("Intégrée", false),
+            (_, Some((table, _))) => (table.name, false),
+            (Some(file), None) => {
+                let file = file.rsplit('/').next().unwrap_or(file);
+                (file.rsplit_once('.').map_or(file, |(stem, _)| stem), true)
             }
-            let stem = std::path::Path::new(&name).file_stem()?;
-            Some(stem.to_string_lossy().into_owned())
-        });
+        };
         Self {
             osc,
-            edit: WaveEdit::new(&slot.shown()),
-            name: name.unwrap_or_else(|| "Ma wavetable".into()),
+            edit: WaveEdit::new(&slot.shown(), name, own),
             column: 0,
             last: None,
             raising: false,
-            unsaved: false,
             replace: false,
             closing: false,
             message: String::new(),
@@ -122,7 +121,6 @@ impl WaveEditor {
     }
 
     fn changed(&mut self) {
-        self.unsaved = true;
         self.closing = false;
         self.message.clear();
     }
@@ -233,8 +231,11 @@ impl WaveEditor {
     fn file_bar(&mut self, ui: &mut Ui, slot: &WavetableSlot) -> bool {
         ui.horizontal(|ui| {
             let label = ui.label("Nom");
-            let field = TextEdit::singleline(&mut self.name).char_limit(60);
-            if ui.add(field).labelled_by(label.id).changed() {
+            let mut name = self.edit.name().to_owned();
+            let field = TextEdit::singleline(&mut name).char_limit(60);
+            let field = ui.add_enabled(self.edit.is_own(), field);
+            if field.labelled_by(label.id).changed() {
+                self.edit.rename(name);
                 self.replace = false;
                 self.message.clear();
             }
@@ -243,7 +244,8 @@ impl WaveEditor {
             } else {
                 "Enregistrer"
             };
-            if ui.button(save).clicked() {
+            let can_save = self.edit.is_own() && !self.edit.is_saved();
+            if ui.add_enabled(can_save, Button::new(save)).clicked() {
                 self.save(slot);
             }
             let close = if self.closing {
@@ -254,7 +256,7 @@ impl WaveEditor {
             if !ui.button(close).clicked() {
                 return false;
             }
-            if self.unsaved && !self.closing {
+            if !self.edit.is_saved() && !self.closing {
                 self.closing = true;
                 self.message = "Des changements ne sont pas enregistrés.".into();
                 return false;
@@ -265,11 +267,11 @@ impl WaveEditor {
     }
 
     fn save(&mut self, slot: &WavetableSlot) {
-        match wavetables::save(&self.name, self.edit.samples(), self.replace) {
+        match wavetables::save(self.edit.name(), self.edit.samples(), self.replace) {
             Ok(file) => {
                 self.message = format!("Enregistré : {file}");
                 slot.select(Some(file));
-                self.unsaved = false;
+                self.edit.mark_saved();
                 self.closing = false;
                 self.replace = false;
             }
@@ -319,7 +321,7 @@ mod tests {
         slot.select(Some("akwf:flute".into()));
         slot.load();
         let e = WaveEditor::new(0, &slot);
-        assert_eq!((e.name.as_str(), e.edit.len()), ("Flûte", 17));
+        assert_eq!((e.edit.name(), e.edit.len()), ("Flûte", 17));
     }
 
     #[test]
@@ -334,7 +336,7 @@ mod tests {
         assert_eq!(e.column, 2);
         assert!((e.edit.frame()[64] - before[64] - 0.1).abs() < 1e-5);
         assert_eq!(e.edit.frame()[..64], before[..64]);
-        assert!(e.unsaved);
+        assert!(!e.edit.is_saved());
         e.edit.undo();
         assert_eq!(*e.edit.frame(), before);
         assert!(!e.edit.can_undo());

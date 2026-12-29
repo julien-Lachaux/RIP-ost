@@ -1,5 +1,7 @@
 //! Modèle de l'éditeur de wavetables : des trames et les opérations d'édition, sans interface.
 
+use std::f32::consts::TAU;
+
 use crate::dsp::{TABLE_LEN, Wavetable};
 use crate::wav::MAX_FRAMES;
 
@@ -9,17 +11,25 @@ type Frame = [f32; TABLE_LEN];
 pub const COLUMNS: usize = 64;
 /// Une copie complète pèse jusqu'à 2 Mio.
 const MAX_UNDO: usize = 20;
+/// Harmoniques réglables, à partir de la fondamentale.
+pub const HARMONICS: usize = 16;
 
 pub struct WaveEdit {
     /// Au moins une trame, au plus `MAX_FRAMES`.
     frames: Vec<Frame>,
     selected: usize,
     undo: Vec<(Vec<Frame>, usize)>,
+    /// Trame et harmonique du geste en cours : un glissement s'annule d'un coup.
+    harmonic: Option<(usize, usize)>,
+    name: String,
+    /// Faux pour une table livrée avec le plugin, jusqu'à la première retouche.
+    own: bool,
+    saved: bool,
 }
 
 impl WaveEdit {
-    /// Part de la version la plus riche de chaque trame.
-    pub fn new(table: &Wavetable) -> Self {
+    /// Part de la version la plus riche de chaque trame. `own` dit si la table est un fichier de l'utilisateur.
+    pub fn new(table: &Wavetable, name: &str, own: bool) -> Self {
         let frames = table
             .frames
             .iter()
@@ -29,7 +39,36 @@ impl WaveEdit {
             frames,
             selected: 0,
             undo: Vec::new(),
+            harmonic: None,
+            name: name.into(),
+            own,
+            saved: true,
         }
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Sans effet sur une table livrée avec le plugin.
+    pub fn rename(&mut self, name: String) {
+        if self.own {
+            self.name = name;
+            self.saved = false;
+        }
+    }
+
+    pub fn is_own(&self) -> bool {
+        self.own
+    }
+
+    pub fn is_saved(&self) -> bool {
+        self.saved
+    }
+
+    pub fn mark_saved(&mut self) {
+        self.saved = true;
+        self.harmonic = None;
     }
 
     pub fn len(&self) -> usize {
@@ -61,8 +100,15 @@ impl WaveEdit {
         self.frames.as_flattened()
     }
 
-    /// Marque le point où `undo` reviendra. À appeler avant `draw` et `raise`, une fois par geste.
+    /// Marque le point où `undo` reviendra. À appeler avant `draw` et `raise`, une fois par geste. La première retouche
+    /// d'une table livrée avec le plugin en fait une copie à l'utilisateur.
     pub fn begin(&mut self) {
+        if !self.own {
+            self.own = true;
+            self.name += " (copie)";
+        }
+        self.saved = false;
+        self.harmonic = None;
         if self.undo.len() == MAX_UNDO {
             self.undo.remove(0);
         }
@@ -73,6 +119,8 @@ impl WaveEdit {
         if let Some((frames, selected)) = self.undo.pop() {
             self.frames = frames;
             self.selected = selected;
+            self.saved = false;
+            self.harmonic = None;
         }
     }
 
@@ -116,7 +164,7 @@ impl WaveEdit {
         if self.len() > 1 {
             self.begin();
             self.frames.remove(self.selected);
-            self.select(self.selected);
+            self.selected = self.selected.saturating_sub(1);
         }
     }
 
@@ -129,9 +177,63 @@ impl WaveEdit {
         }
     }
 
-    /// Moyenne glissante sur 1/64 de cycle, sans couture entre la fin et le début.
+    /// Remplace chaque trame par un fondu régulier de la première à la dernière.
+    pub fn morph(&mut self) {
+        if self.len() > 2 {
+            self.begin();
+            let last = self.len() - 1;
+            let (a, b) = (self.frames[0], self.frames[last]);
+            for (j, frame) in self.frames.iter_mut().enumerate() {
+                let t = j as f32 / last as f32;
+                *frame = std::array::from_fn(|i| a[i] * (1.0 - t) + b[i] * t);
+            }
+        }
+    }
+
+    /// Parties sinus et cosinus de l'harmonique `h` de la trame, 1 étant la fondamentale.
+    fn partial(&self, h: usize) -> (f32, f32) {
+        let sum = self
+            .frame()
+            .iter()
+            .enumerate()
+            .fold((0.0, 0.0), |sum, (i, y)| {
+                let (sin, cos) = angle(h, i).sin_cos();
+                (sum.0 + y * sin, sum.1 + y * cos)
+            });
+        let scale = 2.0 / TABLE_LEN as f32;
+        (sum.0 * scale, sum.1 * scale)
+    }
+
+    pub fn harmonic(&self, h: usize) -> f32 {
+        let (sin, cos) = self.partial(h);
+        sin.hypot(cos)
+    }
+
+    /// Change l'amplitude d'une harmonique sans toucher à sa phase ni aux autres.
+    pub fn set_harmonic(&mut self, h: usize, amplitude: f32) {
+        let gesture = Some((self.selected, h));
+        if self.harmonic != gesture {
+            self.begin();
+            self.harmonic = gesture;
+        }
+        let (sin, cos) = self.partial(h);
+        let current = sin.hypot(cos);
+        // Une harmonique absente n'a pas de phase : elle démarre en sinus.
+        let (sin, cos) = if current > 1e-6 {
+            (sin / current, cos / current)
+        } else {
+            (1.0, 0.0)
+        };
+        for (i, y) in self.frames[self.selected].iter_mut().enumerate() {
+            let (s, c) = angle(h, i).sin_cos();
+            *y += (amplitude - current) * (sin * s + cos * c);
+        }
+    }
+
+    /// Moyenne glissante sur environ 1/50 de cycle, sans couture entre la fin et le début. Elle atténue l'harmonique 16
+    /// de 15 %, comme dans la maquette.
     pub fn smooth(&mut self) {
-        const HALF: usize = TABLE_LEN / 128;
+        const HALF: usize = 19;
         self.begin();
         let old = *self.frame();
         self.frames[self.selected] = std::array::from_fn(|i| {
@@ -156,13 +258,18 @@ impl WaveEdit {
     }
 }
 
+/// Angle de l'harmonique `h` à l'échantillon `i`.
+fn angle(h: usize, i: usize) -> f32 {
+    TAU * (h * i % TABLE_LEN) as f32 / TABLE_LEN as f32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// Table intégrée : sinus, triangle, dent de scie, carré.
     fn edit() -> WaveEdit {
-        WaveEdit::new(&Wavetable::new())
+        WaveEdit::new(&Wavetable::new(), "Test", true)
     }
 
     #[test]
@@ -233,6 +340,67 @@ mod tests {
             e.begin();
         }
         assert_eq!(e.undo.len(), MAX_UNDO);
+    }
+
+    #[test]
+    fn une_harmonique_se_regle_sans_toucher_aux_autres() {
+        let mut e = edit();
+        e.select(2);
+        let before: Vec<f32> = (1..=HARMONICS).map(|h| e.harmonic(h)).collect();
+        assert!((before[2] - before[0] / 3.0).abs() < 1e-3, "dent de scie");
+        for a in [0.1, 0.8, 0.5] {
+            e.set_harmonic(3, a);
+        }
+        for h in 1..=HARMONICS {
+            let expected = if h == 3 { 0.5 } else { before[h - 1] };
+            assert!((e.harmonic(h) - expected).abs() < 1e-3, "{h}");
+        }
+        // Éteinte puis rallumée : pas de division par zéro.
+        e.set_harmonic(3, 0.0);
+        e.set_harmonic(3, 0.3);
+        assert!((e.harmonic(3) - 0.3).abs() < 1e-3);
+        e.set_harmonic(4, 0.2);
+        e.undo();
+        e.undo();
+        assert!(!e.can_undo(), "un geste par harmonique");
+        assert!((e.harmonic(3) - before[2]).abs() < 1e-6);
+    }
+
+    #[test]
+    fn fondre_relie_la_premiere_trame_a_la_derniere() {
+        let mut e = edit();
+        let (first, last) = (e.frames[0], e.frames[3]);
+        e.morph();
+        assert!((e.frames[0], e.frames[3]) == (first, last));
+        for i in [100, 700, 1500] {
+            let expected = first[i] + (last[i] - first[i]) / 3.0;
+            assert!((e.frames[1][i] - expected).abs() < 1e-6);
+        }
+        e.remove();
+        e.remove();
+        let undos = e.undo.len();
+        e.morph();
+        assert_eq!(e.undo.len(), undos, "rien à fondre entre deux trames");
+    }
+
+    #[test]
+    fn retoucher_une_table_livree_en_fait_une_copie() {
+        let mut e = WaveEdit::new(&Wavetable::new(), "Flûte", false);
+        e.rename("Autre".into());
+        assert_eq!((e.name(), e.is_own(), e.is_saved()), ("Flûte", false, true));
+        e.normalize();
+        e.smooth();
+        assert_eq!(
+            (e.name(), e.is_own(), e.is_saved()),
+            ("Flûte (copie)", true, false)
+        );
+        e.mark_saved();
+        assert!(e.is_saved());
+        e.undo();
+        assert!(!e.is_saved());
+        e.mark_saved();
+        e.rename("Ma flûte".into());
+        assert_eq!((e.name(), e.is_saved()), ("Ma flûte", false));
     }
 
     #[test]
