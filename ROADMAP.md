@@ -22,8 +22,9 @@ Terminé quand une basse, un lead et une nappe se jouent sans clic ni repliement
 
 ## Jalon 2 : interface
 
-- [ ] Choisir la bibliothèque graphique avec un prototype d'une journée : egui ou Vizia
-- [ ] Oscillateurs avec affichage de l'onde, enveloppes, filtre
+- [x] Choisir la bibliothèque graphique : egui
+- [x] Première fenêtre : réglages des deux oscillateurs, de l'enveloppe et du gain
+- [ ] Affichage de l'onde et de la courbe d'enveloppe, filtre
 - [ ] Fenêtre redimensionnable, testée sous KDE Wayland (via XWayland) et X11
 
 Accessibilité, dès le premier écran : tous les réglages au clavier avec un focus visible, valeur saisissable au clavier, contraste d'au moins 4,5:1 pour le texte, aucune information portée par la couleur seule, noms exposés aux lecteurs d'écran si la bibliothèque le permet (AccessKit).
@@ -56,7 +57,7 @@ Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taill
 |---|---|---|
 | Framework | nice-plug 0.4 | nih-plug, utilisé par Lemon Trio, n'est plus qu'en maintenance. nice-plug en est la suite et garde une API proche, mais se dit encore expérimental |
 | Structure | `lib.rs`, `params.rs`, `dsp.rs` comme Lemon Trio | Même découpage, code réécrit : Lemon Trio est sous GPLv3, ce dépôt sous MIT |
-| Interface | Repoussée au jalon 2 | Le son d'abord ; l'hôte affiche les paramètres en attendant |
+| Interface | egui, par nice-plug-egui | Adaptateur officiel de nice-plug, curseurs utilisables au clavier. Une première fenêtre simple passe avant le jalon 1, à la demande de Julien |
 
 ## À trancher
 
