@@ -1,123 +1,173 @@
 //! Paramètres des effets. Les `id` et les préfixes sont enregistrés dans les projets : ne jamais les renommer.
 
+use std::array::from_fn;
+use std::sync::Arc;
+
 use nice_plug::prelude::*;
 
-use crate::effects::{MAX_DELAY, Settings};
-use crate::params::{percent, seconds};
+use crate::effects::{
+    CHAINS, COPIES, ChorusSettings, CompSettings, DelaySettings, DistortionSettings, EqSettings,
+    Kind, MAX_DELAY, ReverbSettings, SLOTS, Settings,
+};
+use crate::params::{percent, seconds, volume};
 
-/// Tous les effets sont coupés par défaut.
+/// `COPIES` exemplaires de chaque effet, tous absents au départ.
+///
+/// Les chaînes se partagent ces exemplaires : `chain` donne celle de l'effet, `position` sa place dedans : 0 pour un effet absent, sinon l'ordre croissant, trous permis. Ajouter un
+/// effet revient à donner à un exemplaire libre une place après les autres, le retirer à la remettre à 0. Comme ses
+/// réglages ne changent pas de paramètre, son automation le suit quand on le déplace.
 #[derive(Params)]
 pub struct EffectsParams {
-    #[nested(id_prefix = "dist", group = "Distorsion")]
-    pub distortion: DistortionParams,
-    #[nested(id_prefix = "chorus", group = "Chorus")]
-    pub chorus: ChorusParams,
-    #[nested(id_prefix = "delay", group = "Delay")]
-    pub delay: DelayParams,
-    #[nested(id_prefix = "reverb", group = "Réverbération")]
-    pub reverb: ReverbParams,
-    #[nested(id_prefix = "eq", group = "Égaliseur")]
-    pub eq: EqParams,
-    #[nested(id_prefix = "comp", group = "Compresseur")]
-    pub comp: CompParams,
+    #[nested(array, group = "Chaîne")]
+    pub chains: [ChainParams; CHAINS],
+    #[nested(array, group = "Distorsion")]
+    pub distortion: [DistortionParams; COPIES],
+    #[nested(array, group = "Chorus")]
+    pub chorus: [ChorusParams; COPIES],
+    #[nested(array, group = "Delay")]
+    pub delay: [DelayParams; COPIES],
+    #[nested(array, group = "Réverbération")]
+    pub reverb: [ReverbParams; COPIES],
+    #[nested(array, group = "Égaliseur")]
+    pub eq: [EqParams; COPIES],
+    #[nested(array, group = "Compresseur")]
+    pub comp: [CompParams; COPIES],
+}
+
+#[derive(Params)]
+pub struct ChainParams {
+    #[id = "chain_volume"]
+    pub volume: FloatParam,
 }
 
 #[derive(Params)]
 pub struct DistortionParams {
-    #[id = "on"]
+    #[id = "dist_position"]
+    pub position: IntParam,
+    #[id = "dist_chain"]
+    pub chain: IntParam,
+    #[id = "dist_on"]
     pub on: BoolParam,
-    #[id = "drive"]
+    #[id = "dist_drive"]
     pub drive: FloatParam,
-    #[id = "mix"]
+    #[id = "dist_mix"]
     pub mix: FloatParam,
 }
 
 #[derive(Params)]
 pub struct ChorusParams {
-    #[id = "on"]
+    #[id = "chorus_position"]
+    pub position: IntParam,
+    #[id = "chorus_chain"]
+    pub chain: IntParam,
+    #[id = "chorus_on"]
     pub on: BoolParam,
-    #[id = "rate"]
+    #[id = "chorus_rate"]
     pub rate: FloatParam,
-    #[id = "depth"]
+    #[id = "chorus_depth"]
     pub depth: FloatParam,
-    #[id = "mix"]
+    #[id = "chorus_mix"]
     pub mix: FloatParam,
 }
 
 #[derive(Params)]
 pub struct DelayParams {
-    #[id = "on"]
+    #[id = "delay_position"]
+    pub position: IntParam,
+    #[id = "delay_chain"]
+    pub chain: IntParam,
+    #[id = "delay_on"]
     pub on: BoolParam,
-    #[id = "time"]
+    #[id = "delay_time"]
     pub time: FloatParam,
-    #[id = "feedback"]
+    #[id = "delay_feedback"]
     pub feedback: FloatParam,
-    #[id = "mix"]
+    #[id = "delay_mix"]
     pub mix: FloatParam,
 }
 
 #[derive(Params)]
 pub struct ReverbParams {
-    #[id = "on"]
+    #[id = "reverb_position"]
+    pub position: IntParam,
+    #[id = "reverb_chain"]
+    pub chain: IntParam,
+    #[id = "reverb_on"]
     pub on: BoolParam,
-    #[id = "decay"]
+    #[id = "reverb_decay"]
     pub decay: FloatParam,
-    #[id = "damping"]
+    #[id = "reverb_damping"]
     pub damping: FloatParam,
-    #[id = "mix"]
+    #[id = "reverb_mix"]
     pub mix: FloatParam,
 }
 
 #[derive(Params)]
 pub struct EqParams {
-    #[id = "on"]
+    #[id = "eq_position"]
+    pub position: IntParam,
+    #[id = "eq_chain"]
+    pub chain: IntParam,
+    #[id = "eq_on"]
     pub on: BoolParam,
-    #[id = "low"]
+    #[id = "eq_low"]
     pub low: FloatParam,
-    #[id = "freq"]
+    #[id = "eq_freq"]
     pub freq: FloatParam,
-    #[id = "mid"]
+    #[id = "eq_mid"]
     pub mid: FloatParam,
-    #[id = "high"]
+    #[id = "eq_high"]
     pub high: FloatParam,
 }
 
 #[derive(Params)]
 pub struct CompParams {
-    #[id = "on"]
+    #[id = "comp_position"]
+    pub position: IntParam,
+    #[id = "comp_chain"]
+    pub chain: IntParam,
+    #[id = "comp_on"]
     pub on: BoolParam,
-    #[id = "threshold"]
+    #[id = "comp_threshold"]
     pub threshold: FloatParam,
-    #[id = "ratio"]
+    #[id = "comp_ratio"]
     pub ratio: FloatParam,
-    #[id = "attack"]
+    #[id = "comp_attack"]
     pub attack: FloatParam,
-    #[id = "release"]
+    #[id = "comp_release"]
     pub release: FloatParam,
-    #[id = "makeup"]
+    #[id = "comp_makeup"]
     pub makeup: FloatParam,
 }
 
 impl Default for EffectsParams {
     fn default() -> Self {
-        let on = |name: &str| BoolParam::new(name, false);
         Self {
-            distortion: DistortionParams {
-                on: on("Distorsion"),
-                drive: decibels("Distorsion Gain", 12.0, 0.0, 36.0),
-                mix: percent("Distorsion Dosage", 1.0),
-            },
-            chorus: ChorusParams {
-                on: on("Chorus"),
-                rate: hertz("Chorus Vitesse", 0.5, 0.05, 5.0),
-                depth: percent("Chorus Profondeur", 0.5),
-                mix: percent("Chorus Dosage", 0.5),
-            },
-            delay: DelayParams {
-                on: on("Delay"),
-                time: seconds("Delay Durée", 0.375, 0.001, MAX_DELAY),
+            chains: from_fn(|n| ChainParams {
+                volume: volume(format!("Chaîne {} Volume", n + 1), 1.0),
+            }),
+            distortion: copies("Distorsion", |name, position, chain, on| DistortionParams {
+                position,
+                chain,
+                on,
+                drive: decibels(format!("{name} Gain"), 12.0, 0.0, 36.0),
+                mix: percent(format!("{name} Dosage"), 1.0),
+            }),
+            chorus: copies("Chorus", |name, position, chain, on| ChorusParams {
+                position,
+                chain,
+                on,
+                rate: hertz(format!("{name} Vitesse"), 0.5, 0.05, 5.0),
+                depth: percent(format!("{name} Profondeur"), 0.5),
+                mix: percent(format!("{name} Dosage"), 0.5),
+            }),
+            delay: copies("Delay", |name, position, chain, on| DelayParams {
+                position,
+                chain,
+                on,
+                time: seconds(&format!("{name} Durée"), 0.375, 0.001, MAX_DELAY),
                 feedback: FloatParam::new(
-                    "Delay Réinjection",
+                    format!("{name} Réinjection"),
                     0.4,
                     FloatRange::Linear {
                         min: 0.0,
@@ -127,26 +177,34 @@ impl Default for EffectsParams {
                 .with_unit(" %")
                 .with_value_to_string(formatters::v2s_f32_percentage(0))
                 .with_string_to_value(formatters::s2v_f32_percentage()),
-                mix: percent("Delay Dosage", 0.3),
-            },
-            reverb: ReverbParams {
-                on: on("Réverbération"),
-                decay: seconds("Réverbération Durée", 2.0, 0.2, 20.0),
-                damping: percent("Réverbération Amortissement", 0.5),
-                mix: percent("Réverbération Dosage", 0.25),
-            },
-            eq: EqParams {
-                on: on("Égaliseur"),
-                low: decibels("Égaliseur Grave (200 Hz)", 0.0, -18.0, 18.0),
-                freq: hertz("Égaliseur Fréquence médium", 1000.0, 20.0, 18_000.0),
-                mid: decibels("Égaliseur Médium", 0.0, -18.0, 18.0),
-                high: decibels("Égaliseur Aigu (5 kHz)", 0.0, -18.0, 18.0),
-            },
-            comp: CompParams {
-                on: on("Compresseur"),
-                threshold: decibels("Compresseur Seuil", -18.0, -60.0, 0.0),
+                mix: percent(format!("{name} Dosage"), 0.3),
+            }),
+            reverb: copies("Réverbération", |name, position, chain, on| {
+                ReverbParams {
+                    position,
+                    chain,
+                    on,
+                    decay: seconds(&format!("{name} Durée"), 2.0, 0.2, 20.0),
+                    damping: percent(format!("{name} Amortissement"), 0.5),
+                    mix: percent(format!("{name} Dosage"), 0.25),
+                }
+            }),
+            eq: copies("Égaliseur", |name, position, chain, on| EqParams {
+                position,
+                chain,
+                on,
+                low: decibels(format!("{name} Grave (200 Hz)"), 0.0, -18.0, 18.0),
+                freq: hertz(format!("{name} Fréquence médium"), 1000.0, 20.0, 18_000.0),
+                mid: decibels(format!("{name} Médium"), 0.0, -18.0, 18.0),
+                high: decibels(format!("{name} Aigu (5 kHz)"), 0.0, -18.0, 18.0),
+            }),
+            comp: copies("Compresseur", |name, position, chain, on| CompParams {
+                position,
+                chain,
+                on,
+                threshold: decibels(format!("{name} Seuil"), -18.0, -60.0, 0.0),
                 ratio: FloatParam::new(
-                    "Compresseur Rapport",
+                    format!("{name} Rapport"),
                     4.0,
                     FloatRange::Skewed {
                         min: 1.0,
@@ -156,60 +214,126 @@ impl Default for EffectsParams {
                 )
                 .with_value_to_string(formatters::v2s_compression_ratio(1))
                 .with_string_to_value(formatters::s2v_compression_ratio()),
-                attack: seconds("Compresseur Attaque", 0.01, 0.001, 0.2),
-                release: seconds("Compresseur Relâchement", 0.15, 0.01, 2.0),
-                makeup: decibels("Compresseur Gain de sortie", 0.0, 0.0, 24.0),
-            },
+                attack: seconds(&format!("{name} Attaque"), 0.01, 0.001, 0.2),
+                release: seconds(&format!("{name} Relâchement"), 0.15, 0.01, 2.0),
+                makeup: decibels(format!("{name} Gain de sortie"), 0.0, 0.0, 24.0),
+            }),
         }
     }
+}
+
+/// Construit les exemplaires d'un type, nommés « Delay 1 », « Delay 2 »…
+fn copies<T>(kind: &str, build: impl Fn(&str, IntParam, IntParam, BoolParam) -> T) -> [T; COPIES] {
+    from_fn(|n| {
+        let name = format!("{kind} {}", n + 1);
+        let position = IntParam::new(
+            format!("{name} Position"),
+            0,
+            IntRange::Linear {
+                min: 0,
+                max: SLOTS as i32,
+            },
+        )
+        .with_value_to_string(Arc::new(|p| match p {
+            0 => "Absent".into(),
+            p => p.to_string(),
+        }))
+        .with_string_to_value(Arc::new(|text| match text.trim() {
+            text if text.eq_ignore_ascii_case("absent") => Some(0),
+            text => text.parse().ok(),
+        }))
+        .non_automatable();
+        let chain = IntParam::new(
+            format!("{name} Chaîne"),
+            1,
+            IntRange::Linear {
+                min: 1,
+                max: CHAINS as i32,
+            },
+        )
+        .non_automatable();
+        let on = BoolParam::new(format!("{name} Actif"), true);
+        build(&name, position, chain, on)
+    })
 }
 
 impl EffectsParams {
     /// Le lissage est fait par les effets.
     pub fn settings(&self) -> Settings {
-        let Self {
-            distortion,
-            chorus,
-            delay,
-            reverb,
-            eq,
-            comp,
-        } = self;
-        let amount = |on: &BoolParam, mix: f32| if on.value() { mix } else { 0.0 };
+        let mut chains = [0; SLOTS];
+        let mut position = [0; SLOTS];
+        let mut mix = [0.0; SLOTS];
+        let mut place =
+            |kind: Kind, n: usize, p: &IntParam, chain: &IntParam, on: &BoolParam, amount: f32| {
+                position[kind.slot(n)] = p.value() as u8;
+                chains[kind.slot(n)] = chain.value() as u8 - 1;
+                mix[kind.slot(n)] = if on.value() { amount } else { 0.0 };
+            };
+        for n in 0..COPIES {
+            let p = &self.distortion[n];
+            place(
+                Kind::Distortion,
+                n,
+                &p.position,
+                &p.chain,
+                &p.on,
+                p.mix.value(),
+            );
+            let p = &self.chorus[n];
+            place(Kind::Chorus, n, &p.position, &p.chain, &p.on, p.mix.value());
+            let p = &self.delay[n];
+            place(Kind::Delay, n, &p.position, &p.chain, &p.on, p.mix.value());
+            let p = &self.reverb[n];
+            place(Kind::Reverb, n, &p.position, &p.chain, &p.on, p.mix.value());
+            let p = &self.eq[n];
+            place(Kind::Equalizer, n, &p.position, &p.chain, &p.on, 1.0);
+            let p = &self.comp[n];
+            place(Kind::Compressor, n, &p.position, &p.chain, &p.on, 1.0);
+        }
         Settings {
-            distortion_mix: amount(&distortion.on, distortion.mix.value()),
-            drive_db: distortion.drive.value(),
-            chorus_mix: amount(&chorus.on, chorus.mix.value()),
-            chorus_hz: chorus.rate.value(),
-            chorus_depth: chorus.depth.value(),
-            delay_mix: amount(&delay.on, delay.mix.value()),
-            delay_seconds: delay.time.value(),
-            delay_feedback: delay.feedback.value(),
-            reverb_mix: amount(&reverb.on, reverb.mix.value()),
-            reverb_decay: reverb.decay.value(),
-            reverb_damping: reverb.damping.value(),
-            eq_mix: amount(&eq.on, 1.0),
-            eq_low_db: eq.low.value(),
-            eq_mid_hz: eq.freq.value(),
-            eq_mid_db: eq.mid.value(),
-            eq_high_db: eq.high.value(),
-            comp_mix: amount(&comp.on, 1.0),
-            comp_threshold_db: comp.threshold.value(),
-            comp_ratio: comp.ratio.value(),
-            comp_attack: comp.attack.value(),
-            comp_release: comp.release.value(),
-            comp_makeup_db: comp.makeup.value(),
+            chain: chains,
+            volume: from_fn(|n| self.chains[n].volume.value()),
+            position,
+            mix,
+            distortion: from_fn(|n| DistortionSettings {
+                drive_db: self.distortion[n].drive.value(),
+            }),
+            chorus: from_fn(|n| ChorusSettings {
+                hz: self.chorus[n].rate.value(),
+                depth: self.chorus[n].depth.value(),
+            }),
+            delay: from_fn(|n| DelaySettings {
+                seconds: self.delay[n].time.value(),
+                feedback: self.delay[n].feedback.value(),
+            }),
+            reverb: from_fn(|n| ReverbSettings {
+                decay: self.reverb[n].decay.value(),
+                damping: self.reverb[n].damping.value(),
+            }),
+            eq: from_fn(|n| EqSettings {
+                low_db: self.eq[n].low.value(),
+                mid_hz: self.eq[n].freq.value(),
+                mid_db: self.eq[n].mid.value(),
+                high_db: self.eq[n].high.value(),
+            }),
+            comp: from_fn(|n| CompSettings {
+                threshold_db: self.comp[n].threshold.value(),
+                ratio: self.comp[n].ratio.value(),
+                attack: self.comp[n].attack.value(),
+                release: self.comp[n].release.value(),
+                makeup_db: self.comp[n].makeup.value(),
+            }),
         }
     }
 }
 
-fn decibels(name: &str, default: f32, min: f32, max: f32) -> FloatParam {
+fn decibels(name: String, default: f32, min: f32, max: f32) -> FloatParam {
     FloatParam::new(name, default, FloatRange::Linear { min, max })
         .with_unit(" dB")
         .with_step_size(0.1)
 }
 
-fn hertz(name: &str, default: f32, min: f32, max: f32) -> FloatParam {
+fn hertz(name: String, default: f32, min: f32, max: f32) -> FloatParam {
     let factor = FloatRange::skew_factor(-2.0);
     FloatParam::new(name, default, FloatRange::Skewed { min, max, factor })
         .with_unit(" Hz")
@@ -220,8 +344,9 @@ fn hertz(name: &str, default: f32, min: f32, max: f32) -> FloatParam {
 mod tests {
     use std::collections::HashSet;
 
-    use nice_plug::prelude::Params;
+    use nice_plug::prelude::{Param, ParamFlags, Params};
 
+    use crate::effects::{CHAINS, COPIES, Kind, SLOTS};
     use crate::params::SynthParams;
 
     #[test]
@@ -229,23 +354,41 @@ mod tests {
         let map = SynthParams::default().param_map();
         let ids: HashSet<_> = map.iter().map(|(id, ..)| id).collect();
         assert_eq!(ids.len(), map.len());
-        // Ceux d'avant les effets n'ont pas bougé.
-        for id in ["attack", "release", "gain", "position_1", "comp_attack"] {
+        let last = format!("comp_attack_{COPIES}");
+        for id in [
+            "attack",
+            "release",
+            "gain",
+            "position_1",
+            "dist_position_1",
+            &last,
+        ] {
             assert!(ids.contains(&id.to_string()), "{id} absent de {ids:?}");
         }
     }
 
     #[test]
-    fn les_effets_sont_coupes_par_defaut() {
-        let s = SynthParams::default().effects.settings();
-        let mixes = [
-            s.distortion_mix,
-            s.chorus_mix,
-            s.delay_mix,
-            s.reverb_mix,
-            s.eq_mix,
-            s.comp_mix,
-        ];
-        assert_eq!(mixes, [0.0; 6]);
+    fn la_chaine_est_vide_par_defaut() {
+        let params = SynthParams::default().effects;
+        assert_eq!(params.settings().position, [0; SLOTS]);
+        assert_eq!(params.settings().chain, [0; SLOTS]);
+        assert_eq!(params.settings().volume, [1.0; CHAINS]);
+        let position = &params.delay[1].position;
+        assert!(position.flags().contains(ParamFlags::NON_AUTOMATABLE));
+        assert_eq!(position.to_string(), "Absent");
+        assert_eq!(params.delay[1].time.name(), "Delay 2 Durée");
+    }
+
+    #[test]
+    fn chaque_reglage_arrive_a_son_exemplaire() {
+        let params = SynthParams::default().effects;
+        let s = params.settings();
+        // Les dosages par défaut diffèrent d'un type à l'autre.
+        let mixes = [1.0, 0.5, 0.3, 0.25, 1.0, 1.0];
+        for (kind, expected) in Kind::ALL.into_iter().zip(mixes) {
+            for n in 0..COPIES {
+                assert_eq!(s.mix[kind.slot(n)], expected, "{kind:?} {n}");
+            }
+        }
     }
 }

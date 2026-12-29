@@ -341,19 +341,7 @@ impl Default for SynthParams {
             env: EnvParams::new("Env 1", 0.7),
             filters: std::array::from_fn(|f| FilterParams::new(f + 1)),
             filter_env: EnvParams::new("Filtres", 0.5),
-            gain: FloatParam::new(
-                "Gain",
-                util::db_to_gain(-12.0),
-                FloatRange::Skewed {
-                    min: 0.0,
-                    max: 1.0,
-                    factor: 0.4,
-                },
-            )
-            .with_smoother(SmoothingStyle::Linear(10.0))
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_gain_to_db(1))
-            .with_string_to_value(formatters::s2v_f32_gain_to_db()),
+            gain: volume("Gain", util::db_to_gain(-12.0)),
             effects: EffectsParams::default(),
             mono: BoolParam::new("Mode", false)
                 .with_value_to_string(Arc::new(|mono| if mono { "Mono" } else { "Poly" }.into()))
@@ -417,6 +405,23 @@ impl FilterParams {
             .with_step_size(0.1),
         }
     }
+}
+
+/// Volume de -∞ à 0 dB.
+pub(crate) fn volume(name: impl Into<String>, default: f32) -> FloatParam {
+    FloatParam::new(
+        name,
+        default,
+        FloatRange::Skewed {
+            min: 0.0,
+            max: 1.0,
+            factor: 0.4,
+        },
+    )
+    .with_smoother(SmoothingStyle::Linear(10.0))
+    .with_unit(" dB")
+    .with_value_to_string(formatters::v2s_f32_gain_to_db(1))
+    .with_string_to_value(formatters::s2v_f32_gain_to_db())
 }
 
 fn filter_choice(source: &str) -> EnumParam<FilterChoice> {

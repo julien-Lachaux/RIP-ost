@@ -28,7 +28,7 @@ use dsp::{
     Engine, FilterMix, MAX_VOICES, Mix, OscMix, OscPatch, Patch, SourceMix, SubPatch, Volume,
     Wavetable,
 };
-use effects::Effects;
+use effects::{CHAINS, Effects};
 use modulation::params::mono_offset;
 use modulation::{HostTarget, ModPatch};
 use noise::{NoisePatch, Sample};
@@ -362,7 +362,10 @@ impl Plugin for RipOst {
             if changed {
                 self.prepare();
             }
-            let out = self.effects.tick(self.engine.tick(&self.next_mix()));
+            // Toutes les sources vont dans la première chaîne, tant que le moteur ne les sépare pas.
+            let mut chains = [[0.0; 2]; CHAINS];
+            chains[0] = self.engine.tick(&self.next_mix());
+            let out = self.effects.tick(chains);
             self.report_ended(i as u32, context);
             let gain = self.params.gain.smoothed.next();
             for (sample, out) in frame.into_iter().zip(out) {
