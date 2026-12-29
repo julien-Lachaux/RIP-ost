@@ -20,6 +20,8 @@ nice-plug = { version = "0.4.2", default-features = false, features = ["editor",
 nice-plug-egui = "0.6.0"
 # Seulement pour activer les polices intégrées ; même version que nice-plug-egui.
 egui = { version = "0.37", default-features = false, features = ["default_fonts"] }
+# Déjà utilisé par nice-plug pour son format d'état, repris tel quel pour les presets.
+serde_json = "1"
 
 # Le DSP est trop lent pour du temps réel sans optimisation.
 [profile.dev]

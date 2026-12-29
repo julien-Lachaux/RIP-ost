@@ -1,4 +1,4 @@
-//! Fenêtre du plugin : réglages des sources, de leurs filtres, des enveloppes et du jeu, répartis en pages.
+//! Fenêtre du plugin : presets, réglages des sources, de leurs filtres, des enveloppes et du jeu, répartis en pages.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,16 +13,18 @@ use nice_plug_egui::{
 };
 
 use crate::banks::{self, BANKS, Bank};
+use crate::browser::Browser;
 use crate::dsp::{FILTERS, Wavetable};
 use crate::filter::FilterType;
 use crate::modulation::params::EnvParams;
 use crate::noise::Sample;
 use crate::params::{FilterChoice, SynthParams};
+use crate::presets;
 use crate::wave_view::{WaveEditor, waveform};
 use crate::wavetables::{self, FileSlot, UserFile};
 
 const WIDTH: f32 = 960.0;
-const HEIGHT: f32 = 700.0;
+const HEIGHT: f32 = 760.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
@@ -50,6 +52,7 @@ const SOURCE_NAMES: [&str; crate::dsp::SOURCES] = [
 
 /// Ce que la fenêtre retient entre deux images.
 struct View {
+    browser: Browser,
     page: Page,
     /// Fichiers proposés, relus à chaque ouverture d'un menu.
     wavetables: Vec<String>,
@@ -59,8 +62,9 @@ struct View {
 }
 
 impl View {
-    fn new() -> Self {
+    fn new(browser: Browser) -> Self {
         Self {
+            browser,
             page: Page::Oscillators,
             wavetables: Vec::new(),
             samples: Vec::new(),
@@ -83,7 +87,7 @@ pub fn create(params: Arc<SynthParams>) -> Option<EguiEditor<Gui>> {
         Gui {
             params,
             context: None,
-            view: View::new(),
+            view: View::new(Browser::new(presets::user_dir())),
         },
     )
 }
@@ -99,17 +103,19 @@ impl NiceEguiApp for Gui {
         self.context = Some(context);
         self.view.wavetables = wavetables::list::<Wavetable>();
         self.view.samples = wavetables::list::<Sample>();
+        self.view.browser.refresh();
         Ok(())
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
         if let Some(context) = &self.context {
-            draw(ui, &self.params, &context.param_setter(), &mut self.view);
+            draw(ui, &self.params, context, &mut self.view);
         }
     }
 }
 
-fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, view: &mut View) {
+fn draw(ui: &mut Ui, params: &SynthParams, context: &GuiContext, view: &mut View) {
+    let setter = &context.param_setter();
     if let Some(editor) = &mut view.wave_editor {
         let slot = &params.osc[editor.osc].wavetable;
         let closed = egui::CentralPanel::default().show(ui, |ui| editor.show(ui, slot));
@@ -120,6 +126,8 @@ fn draw(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter, view: &mut View
         return;
     }
     egui::CentralPanel::default().show(ui, |ui| {
+        view.browser.ui(ui, context);
+        ui.separator();
         ui.spacing_mut().slider_width = 140.0;
         ui.horizontal(|ui| {
             for (page, name) in PAGES {
@@ -346,7 +354,7 @@ fn envelopes(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter) {
 }
 
 /// Ligne d'un menu déroulant, vraie quand elle est choisie. egui ne fait pas défiler la liste jusqu'au focus clavier.
-fn menu_item(ui: &mut Ui, selected: bool, text: &str) -> bool {
+pub(crate) fn menu_item(ui: &mut Ui, selected: bool, text: &str) -> bool {
     let response = ui.selectable_label(selected, text);
     if response.gained_focus() {
         response.scroll_to_me(None);
@@ -523,15 +531,18 @@ mod tests {
 
     #[test]
     fn les_pages_se_choisissent_au_clavier() {
-        let (ctx, host) = (egui::Context::default(), Host::default());
-        let (p, mut view) = (SynthParams::default(), View::new());
-        for events in [vec![], key(Key::Tab), key(Key::Tab), key(Key::Enter)] {
+        let (ctx, host) = (egui::Context::default(), Arc::new(Host::default()));
+        let context = GuiContext::new(host.clone());
+        let (p, mut view) = (SynthParams::default(), View::new(Browser::new(None)));
+        // Cinq éléments dans la barre de presets, puis la deuxième page.
+        let tabs = std::iter::repeat_n(key(Key::Tab), 5 + 2);
+        for events in [vec![]].into_iter().chain(tabs).chain([key(Key::Enter)]) {
             let input = RawInput {
                 events,
                 ..Default::default()
             };
             let mut output = ctx.run_ui(input, |ui| {
-                draw(ui, &p, &ParamSetter::new(&host), &mut view);
+                draw(ui, &p, &context, &mut view);
             });
             output.textures_delta.clear();
         }
@@ -716,10 +727,10 @@ mod tests {
 
     #[test]
     fn tout_tient_dans_la_fenetre() {
-        let host = Host::default();
+        let context = GuiContext::new(Arc::new(Host::default()));
         let p = SynthParams::default();
         for f in 1..FILTERS {
-            add_filter(&p, &ParamSetter::new(&host), f);
+            add_filter(&p, &context.param_setter(), f);
         }
         // Refusés sans accès disque : le message d'erreur s'affiche.
         let refused = || Some(format!("../{}.wav", "long".repeat(40)));
@@ -736,7 +747,7 @@ mod tests {
         let editor = (Page::Oscillators, "Éditeur");
         for (page, name) in PAGES.into_iter().chain([editor]) {
             let ctx = egui::Context::default();
-            let mut view = View::new();
+            let mut view = View::new(Browser::new(None));
             view.page = page;
             if name == editor.1 {
                 view.wave_editor = Some(WaveEditor::new(0, &FileSlot::default()));
@@ -748,13 +759,17 @@ mod tests {
                     ..Default::default()
                 };
                 let mut output = ctx.run_ui(input, |ui| {
-                    draw(ui, &p, &ParamSetter::new(&host), &mut view);
+                    draw(ui, &p, &context, &mut view);
                 });
                 output.textures_delta.clear();
                 for shape in output.shapes {
                     if let egui::Shape::Text(text) = shape.shape {
                         // egui signale ainsi deux menus qui s'ouvriraient ensemble.
                         assert!(!text.galley.text().contains("use of widget ID"));
+                        // Un champ vide n'a pas de rectangle.
+                        if text.galley.text().is_empty() {
+                            continue;
+                        }
                         let rect = text.visual_bounding_rect();
                         bottom = bottom.max(rect.bottom());
                         assert!(rect.right() <= WIDTH, "{} {rect}", text.galley.text());

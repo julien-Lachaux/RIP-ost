@@ -48,7 +48,8 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 - [x] Banques de tables existantes, sous CC0 : AKWF-FREE et WaveEdit Online
 - [x] Fuzzing du lecteur WAV avec `cargo-fuzz`
 - [x] Modes de déformation (sync, bend, FM entre oscillateurs)
-- [ ] Navigateur de presets et banque d'origine
+- [x] Navigateur de presets : lecture, enregistrement, passage au suivant
+- [ ] Banque d'origine, une fois le routage des effets fusionné
 - [x] Éditeur de wavetables : dessin, trames, annulation, enregistrement en WAV
 - [ ] Éditeur de wavetables : harmoniques, écoute avant enregistrement
 
