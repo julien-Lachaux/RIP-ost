@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use egui::{ComboBox, TextEdit, Ui};
 use nice_plug::context::gui::GuiContext;
 
-use crate::editor::menu_item;
 use crate::factory::FACTORY;
 use crate::presets;
+use crate::ui::menu_item;
 
 #[derive(Clone, PartialEq)]
 struct Entry {

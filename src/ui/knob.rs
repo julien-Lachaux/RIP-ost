@@ -1,0 +1,561 @@
+//! Bouton rotatif commun : souris, clavier, saisie, arc de modulation et dépôt d'une source.
+
+use std::f32::consts::TAU;
+
+use egui::text::{CCursor, CCursorRange};
+use egui::text_edit::TextEditState;
+use egui::{
+    Align2, Color32, CursorIcon, EventFilter, FontId, Frame, Id, Key, Margin, Painter, Pos2, Rect,
+    Response, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, WidgetInfo, pos2, vec2,
+};
+use nice_plug::prelude::*;
+
+use super::Cx;
+use super::controls::{parse, send};
+use crate::modulation::{Dest, Source, links};
+use crate::theme::{self, Theme};
+
+const LABEL: f32 = 16.0;
+const DIAL: f32 = 40.0;
+const VALUE: f32 = 17.0;
+/// Course de la souris pour toute la plage, en points, puis avec Maj.
+const TRAVEL: f32 = 180.0;
+const FINE_TRAVEL: f32 = 1600.0;
+/// Quantité d'une liaison créée en déposant une source.
+const DROPPED: f32 = 0.25;
+
+pub const FULL: &str = "Les 16 liaisons sont prises : retires-en une dans la matrice.";
+
+/// Au clavier : flèches, Page préc. et suiv., Début, Fin, Maj pour affiner, Suppr pour la valeur par défaut, Entrée
+/// pour saisir.
+pub struct Knob<'a, P: Param> {
+    label: &'a str,
+    param: &'a P,
+    width: f32,
+    color: Color32,
+    dest: Option<Dest>,
+}
+
+/// Saisie en cours. Le champ prend le focus à sa première image.
+#[derive(Clone)]
+struct Edit {
+    text: String,
+    opened: bool,
+}
+
+impl<'a, P: Param> Knob<'a, P> {
+    pub fn new(label: &'a str, param: &'a P) -> Self {
+        Self {
+            label,
+            param,
+            width: 74.0,
+            color: theme::current().ink,
+            dest: None,
+        }
+    }
+
+    pub fn color(mut self, color: Color32) -> Self {
+        self.color = color;
+        self
+    }
+
+    /// Largeur minimale, 74 par défaut : un libellé plus long élargit le bouton.
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// Le réglage se module : il accepte une `Source` glissée et montre l'arc de ses liaisons. Pour une hauteur, à
+    /// mettre sur les demi-tons ou l'octave, pas sur l'accord fin.
+    pub fn dest(mut self, dest: Dest) -> Self {
+        self.dest = Some(dest);
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui, cx: &mut Cx) -> Response {
+        let (param, theme) = (self.param, theme::current());
+        let font = FontId::proportional(13.0);
+        let label = ui
+            .painter()
+            .layout_no_wrap(self.label.into(), font, theme.mut_);
+        let size = vec2(self.width.max(label.size().x + 4.0), LABEL + DIAL + VALUE);
+        let (_, rect) = ui.allocate_space(size);
+        let id = ui.scope_id().with(param.name());
+        let response = ui.interact(rect, id, Sense::click_and_drag());
+        let value_rect = rect.with_min_y(rect.bottom() - VALUE);
+        let edit_id = id.with("saisie");
+        let edit = ui.data(|d| d.get_temp::<Edit>(edit_id));
+
+        let current = param.unmodulated_normalized_value();
+        let mut value = self.turned(ui, &response, current);
+        if response.clicked() || response.drag_started() {
+            response.request_focus();
+        }
+        // Entrée et Espace comptent comme un clic, sans position.
+        let on_value = response
+            .interact_pointer_pos()
+            .is_none_or(|p| value_rect.contains(p));
+        if response.double_clicked() && !on_value {
+            value = Some(param.default_normalized_value());
+        } else if response.clicked() && on_value && edit.is_none() {
+            let text = param.normalized_value_to_string(current, true);
+            let opened = false;
+            ui.data_mut(|d| d.insert_temp(edit_id, Edit { text, opened }));
+            ui.ctx().request_repaint();
+        }
+        if let Some(source) = response.dnd_release_payload::<Source>() {
+            self.link(cx, *source);
+        }
+
+        if ui.is_rect_visible(rect) {
+            let receives = self.dest.is_some() && response.dnd_hover_payload::<Source>().is_some();
+            let painter = ui.painter();
+            if response.hovered() || receives {
+                painter.rect_filled(rect, 6.0, theme.ctl);
+            }
+            if response.has_focus() || receives {
+                let stroke = Stroke::new(2.0, theme.ink);
+                painter.rect_stroke(rect, 6.0, stroke, StrokeKind::Outside);
+            }
+            let x = rect.center().x - label.size().x / 2.0;
+            painter.galley(pos2(x, rect.top()), label, theme.mut_);
+            let center = pos2(rect.center().x, rect.top() + LABEL + 22.0);
+            self.dial(painter, center, theme, value.unwrap_or(current), cx);
+        }
+        match edit {
+            Some(edit) => {
+                if let Some(typed) = self.field(ui, &response, value_rect, edit_id, edit) {
+                    value = Some(typed);
+                }
+            }
+            None => {
+                let text = param.normalized_value_to_string(value.unwrap_or(current), true);
+                let font = FontId::proportional(14.0);
+                let at = value_rect.center();
+                ui.painter()
+                    .text(at, Align2::CENTER_CENTER, text, font, theme.ink);
+            }
+        }
+        send(cx.setter, param, &response, value);
+
+        let shown = value.unwrap_or(current);
+        response.widget_info(|| {
+            let mut info = WidgetInfo::slider(ui.is_enabled(), f64::from(shown), param.name());
+            info.current_text_value = Some(param.normalized_value_to_string(shown, true));
+            info
+        });
+        response.on_hover_cursor(CursorIcon::ResizeVertical)
+    }
+
+    /// Valeur demandée par la souris ou le clavier.
+    fn turned(&self, ui: &Ui, response: &Response, current: f32) -> Option<f32> {
+        let fine = ui.input(|i| i.modifiers.shift);
+        if response.dragged() || response.drag_stopped() {
+            // Position sans arrondi, gardée à part : un réglage à crans ne bougerait jamais d'un petit geste.
+            let start = if response.drag_started() {
+                None
+            } else {
+                ui.data(|d| d.get_temp::<f32>(response.id))
+            };
+            let travel = if fine { FINE_TRAVEL } else { TRAVEL };
+            let moved = start.unwrap_or(current) - response.drag_delta().y / travel;
+            let moved = moved.clamp(0.0, 1.0);
+            ui.data_mut(|d| d.insert_temp(response.id, moved));
+            return Some(moved);
+        }
+        if !response.has_focus() {
+            return None;
+        }
+        let arrows = EventFilter {
+            horizontal_arrows: true,
+            vertical_arrows: true,
+            ..Default::default()
+        };
+        ui.memory_mut(|m| m.set_focus_lock_filter(response.id, arrows));
+        let presses = |key| ui.input(|i| i.num_presses(key)) as f32;
+        if presses(Key::Delete) + presses(Key::Backspace) > 0.0 {
+            return Some(self.param.default_normalized_value());
+        }
+        if presses(Key::Home) > 0.0 {
+            return Some(0.0);
+        }
+        if presses(Key::End) > 0.0 {
+            return Some(1.0);
+        }
+        let step = match self.param.step_count() {
+            Some(steps) => 1.0 / steps as f32,
+            None if fine => 0.001,
+            None => 0.01,
+        };
+        let count = presses(Key::ArrowUp) + presses(Key::ArrowRight)
+            - presses(Key::ArrowDown)
+            - presses(Key::ArrowLeft)
+            + 10.0 * (presses(Key::PageUp) - presses(Key::PageDown));
+        (count != 0.0).then(|| (current + count * step).clamp(0.0, 1.0))
+    }
+
+    fn link(&self, cx: &mut Cx, source: Source) {
+        let Some(dest) = self.dest else {
+            cx.state.message = "Ce réglage ne se module pas.".into();
+            return;
+        };
+        let routes = &cx.params.modulation.routes;
+        let linked = links::connect(routes, cx.setter, source, dest, DROPPED);
+        cx.state.message = if linked.is_some() {
+            String::new()
+        } else {
+            FULL.into()
+        };
+    }
+
+    /// Champ de saisie, et valeur validée par Entrée ou en quittant le champ. Échap annule.
+    fn field(
+        &self,
+        ui: &mut Ui,
+        knob: &Response,
+        rect: Rect,
+        id: Id,
+        mut edit: Edit,
+    ) -> Option<f32> {
+        if !edit.opened {
+            let mut state = TextEditState::default();
+            let all = CCursorRange::two(CCursor::new(0), CCursor::new(edit.text.chars().count()));
+            state.cursor.set_char_range(Some(all));
+            state.store(ui.ctx(), id);
+            ui.memory_mut(|m| m.request_focus(id));
+        }
+        let field = TextEdit::singleline(&mut edit.text)
+            .id(id)
+            .font(FontId::proportional(14.0))
+            .align(Align2::CENTER_CENTER)
+            .margin(Margin::ZERO)
+            .frame(Frame::NONE.fill(theme::current().bg));
+        let field = ui.put(rect, field);
+        let name = format!("{}, saisir une valeur", self.param.name());
+        field.widget_info(|| WidgetInfo::text_edit(true, "", &edit.text, &name));
+        if field.has_focus() {
+            edit.opened = true;
+            ui.data_mut(|d| d.insert_temp(id, edit));
+            return None;
+        }
+        ui.data_mut(|d| d.remove::<Edit>(id));
+        let pressed = |key| ui.input(|i| i.key_pressed(key));
+        let cancelled = pressed(Key::Escape);
+        if cancelled || pressed(Key::Enter) {
+            knob.request_focus();
+        }
+        // Sans `lost_focus`, la vue a été quittée pendant la saisie.
+        (field.lost_focus() && !cancelled)
+            .then(|| parse(self.param, &edit.text))
+            .flatten()
+    }
+
+    fn dial(&self, painter: &Painter, center: Pos2, theme: &Theme, value: f32, cx: &Cx) {
+        arc(painter, center, 15.0, 0.0..=1.0, 3.5, theme.trk);
+        arc(
+            painter,
+            center,
+            15.0,
+            origin(self.param)..=value,
+            3.5,
+            self.color,
+        );
+        if let Some(dest) = self.dest {
+            let routes = &cx.params.modulation.routes;
+            let amount = links::onto(routes, dest)
+                .map(|(_, r)| r.amount.value())
+                .sum();
+            let end = modulated(self.param, dest, value, amount);
+            arc(painter, center, 19.0, value..=end, 2.5, theme.modulation);
+        }
+        painter.circle_filled(center, 10.5, theme.cap);
+        let tick = [polar(center, 3.5, value), polar(center, 9.0, value)];
+        painter.line_segment(tick, Stroke::new(2.5, theme.ink));
+    }
+}
+
+/// Départ de l'arc de valeur : le zéro d'un réglage qui va du négatif au positif, sinon le minimum.
+fn origin<P: Param>(param: &P) -> f32 {
+    let ptr = param.as_ptr();
+    // SAFETY: `ptr` vient de `param`, emprunté pendant tout l'appel.
+    unsafe {
+        if ptr.preview_plain(0.0) < 0.0 && ptr.preview_plain(1.0) > 0.0 {
+            ptr.preview_normalized(0.0)
+        } else {
+            0.0
+        }
+    }
+}
+
+/// Position normalisée d'un réglage placé en `value`, une fois modulé.
+fn modulated<P: Param>(param: &P, dest: Dest, value: f32, amount: f32) -> f32 {
+    let ptr = param.as_ptr();
+    // SAFETY: `ptr` vient de `param`, emprunté pendant tout l'appel.
+    let plain = unsafe { ptr.preview_plain(value) };
+    let shifted = dest.shifted(plain, amount);
+    let end = match param.step_count() {
+        // Le moteur module aussi entre les crans.
+        Some(steps) => value + (shifted - plain) / steps as f32,
+        // SAFETY: comme plus haut.
+        None => unsafe { ptr.preview_normalized(shifted) },
+    };
+    end.clamp(0.0, 1.0)
+}
+
+/// Point du cadran : 270 degrés, ouverts vers le bas.
+fn polar(center: Pos2, radius: f32, value: f32) -> Pos2 {
+    let angle = (value * 0.75 - 0.625) * TAU;
+    center + radius * vec2(angle.cos(), angle.sin())
+}
+
+fn arc(
+    painter: &Painter,
+    center: Pos2,
+    radius: f32,
+    span: std::ops::RangeInclusive<f32>,
+    width: f32,
+    color: Color32,
+) {
+    let (from, to) = span.into_inner();
+    if (to - from).abs() < 0.004 {
+        return;
+    }
+    let points = (0..=32).map(|i| polar(center, radius, from + (to - from) * i as f32 / 32.0));
+    painter.add(Shape::line(points.collect(), Stroke::new(width, color)));
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Event, Modifiers, PointerButton, RawInput};
+
+    use super::*;
+    use crate::browser::Browser;
+    use crate::modulation::ROUTES;
+    use crate::params::SynthParams;
+    use crate::ui::State;
+    use crate::ui::testing::{Host, key};
+
+    struct Bench {
+        ctx: egui::Context,
+        host: Host,
+        params: SynthParams,
+        state: State,
+        time: f64,
+    }
+
+    impl Bench {
+        fn new() -> Self {
+            Self {
+                ctx: egui::Context::default(),
+                host: Host::default(),
+                params: SynthParams::default(),
+                state: State::new(Browser::new(None)),
+                time: 0.0,
+            }
+        }
+
+        fn frame<P: Param>(
+            &mut self,
+            param: fn(&SynthParams) -> &P,
+            dest: Option<Dest>,
+            events: Vec<Event>,
+        ) -> Response {
+            self.time += 0.02;
+            let input = RawInput {
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            };
+            let mut response = None;
+            let mut output = self.ctx.run_ui(input, |ui| {
+                let cx = &mut Cx {
+                    params: &self.params,
+                    setter: &ParamSetter::new(&self.host),
+                    state: &mut self.state,
+                };
+                let mut knob = Knob::new("Test", param(&self.params));
+                knob.dest = dest;
+                response = Some(knob.show(ui, cx));
+            });
+            output.textures_delta.clear();
+            response.unwrap()
+        }
+
+        /// Une image par événement, puis une image au repos.
+        fn play<P: Param>(&mut self, param: fn(&SynthParams) -> &P, events: Vec<Vec<Event>>) {
+            for events in events {
+                self.frame(param, None, events);
+            }
+            self.frame(param, None, vec![]);
+        }
+    }
+
+    fn button(pos: Pos2, pressed: bool) -> Vec<Event> {
+        let (button, modifiers) = (PointerButton::Primary, Modifiers::NONE);
+        vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers,
+            },
+        ]
+    }
+
+    fn click(pos: Pos2) -> Vec<Vec<Event>> {
+        vec![button(pos, true), button(pos, false)]
+    }
+
+    #[test]
+    fn un_glissement_lent_tourne_un_reglage_a_crans_en_un_seul_geste() {
+        let mut b = Bench::new();
+        let semis: fn(&SynthParams) -> &IntParam = |p| &p.osc[0].semis;
+        let center = b.frame(semis, None, vec![]).rect.center();
+        let mut events = vec![button(center, true)];
+        // 90 points vers le haut, un par un : la moitié de la plage de 48 demi-tons.
+        events.extend((1..=90).map(|y| vec![Event::PointerMoved(center - vec2(0.0, y as f32))]));
+        events.push(button(center - vec2(0.0, 90.0), false));
+        b.play(semis, events);
+        // egui attend quelques points avant de reconnaître un glissement.
+        let value = b.params.osc[0].semis.value();
+        assert!((21..=24).contains(&value), "{value}");
+        let calls = b.host.take();
+        let ends = |name| calls.iter().filter(|c| **c == name).count();
+        assert_eq!((calls[0], ends("begin"), ends("end")), ("begin", 1, 1));
+        assert_eq!(calls.last(), Some(&"end"));
+    }
+
+    #[test]
+    fn le_clavier_regle_borne_et_remet_la_valeur_par_defaut() {
+        let mut b = Bench::new();
+        let fine: fn(&SynthParams) -> &FloatParam = |p| &p.osc[0].fine;
+        b.play(fine, vec![vec![], key(Key::Tab)]);
+        for (k, expected) in [
+            (Key::ArrowUp, 2.0),
+            (Key::ArrowRight, 4.0),
+            (Key::ArrowDown, 2.0),
+            (Key::PageUp, 22.0),
+            (Key::End, 100.0),
+            (Key::PageUp, 100.0),
+            (Key::Home, -100.0),
+            (Key::Delete, 0.0),
+        ] {
+            b.play(fine, vec![key(k)]);
+            let value = b.params.osc[0].fine.value();
+            assert!((value - expected).abs() < 0.06, "{k:?} : {value}");
+        }
+        // Rien n'est envoyé à la borne : sept gestes pour huit touches.
+        assert_eq!(b.host.take(), ["begin", "set", "end"].repeat(7));
+    }
+
+    #[test]
+    fn le_double_clic_remet_la_valeur_par_defaut() {
+        let mut b = Bench::new();
+        let level: fn(&SynthParams) -> &FloatParam = |p| &p.osc[1].level;
+        let rect = b.frame(level, None, vec![]).rect;
+        b.play(level, vec![key(Key::Tab), key(Key::End)]);
+        assert_eq!(b.params.osc[1].level.value(), 1.0);
+        let twice = [click(rect.center()), click(rect.center())].concat();
+        b.play(level, twice);
+        assert_eq!(b.params.osc[1].level.value(), 0.5);
+    }
+
+    #[test]
+    fn la_valeur_se_saisit_au_clavier_et_a_la_souris() {
+        let mut b = Bench::new();
+        let position: fn(&SynthParams) -> &FloatParam = |p| &p.osc[0].position;
+        let rect = b.frame(position, None, vec![]).rect;
+        let typed = |text: &str| vec![Event::Text(text.into())];
+
+        // Ouvrir puis valider sans rien changer garde 2/3, affiché « 67 % ».
+        b.play(position, vec![key(Key::Tab), key(Key::Enter), vec![]]);
+        b.play(position, vec![key(Key::Enter)]);
+        assert!(b.host.take().is_empty());
+
+        // Échap annule, et le bouton reprend le focus.
+        b.play(position, vec![key(Key::Enter), vec![], typed("12")]);
+        b.play(position, vec![key(Key::Escape)]);
+        assert!(b.host.take().is_empty());
+        assert!(b.frame(position, None, vec![]).has_focus());
+
+        b.play(position, vec![key(Key::Enter), vec![], typed("35")]);
+        b.play(position, vec![key(Key::Enter)]);
+        assert_eq!(b.host.take(), ["begin", "set", "end"]);
+        assert!((b.params.osc[0].position.value() - 0.35).abs() < 1e-4);
+
+        // À la souris, sur la valeur ; cliquer ailleurs valide.
+        b.play(position, click(rect.center_bottom() - vec2(0.0, 5.0)));
+        b.play(position, vec![typed("abc"), typed("40")]);
+        b.play(position, click(rect.right_bottom() + vec2(200.0, 200.0)));
+        assert!(b.host.take().is_empty(), "« abc40 » n'est pas une valeur");
+        b.play(position, click(rect.center_bottom() - vec2(0.0, 5.0)));
+        b.play(position, vec![typed("40")]);
+        b.play(position, click(rect.right_bottom() + vec2(200.0, 200.0)));
+        assert!((b.params.osc[0].position.value() - 0.4).abs() < 1e-4);
+    }
+
+    #[test]
+    fn deposer_une_source_cree_une_liaison() {
+        let mut b = Bench::new();
+        let level: fn(&SynthParams) -> &FloatParam = |p| &p.osc[1].level;
+        let dest = Some(Dest::Osc2Level);
+        let center = b.frame(level, dest, vec![]).rect.center();
+        let drop = |b: &mut Bench, source, dest| {
+            b.frame(level, dest, button(pos2(500.0, 500.0), true));
+            egui::DragAndDrop::set_payload(&b.ctx, source);
+            b.frame(level, dest, vec![Event::PointerMoved(center)]);
+            b.frame(level, dest, button(center, false));
+            b.frame(level, dest, vec![]);
+        };
+        drop(&mut b, Source::Lfo1, dest);
+        let linked = |b: &Bench| links::used(&b.params.modulation.routes).count();
+        let route = &b.params.modulation.routes[0];
+        assert!(route.source.value() == Source::Lfo1 && route.dest.value() == Dest::Osc2Level);
+        assert_eq!(route.amount.value(), DROPPED);
+        assert_eq!(
+            b.params.osc[1].level.value(),
+            0.5,
+            "le bouton ne tourne pas"
+        );
+
+        drop(&mut b, Source::Lfo1, dest);
+        assert_eq!(linked(&b), 1);
+        assert!(b.state.message.is_empty());
+
+        drop(&mut b, Source::Lfo2, None);
+        assert_eq!(linked(&b), 1);
+        assert!(!b.state.message.is_empty());
+
+        for i in 0..ROUTES {
+            let (routes, setter) = (&b.params.modulation.routes, ParamSetter::new(&b.host));
+            links::connect(routes, &setter, Source::Env2, Dest::from_index(i), 0.1);
+        }
+        assert_eq!(linked(&b), ROUTES);
+        drop(&mut b, Source::Lfo3, dest);
+        assert_eq!(b.state.message, FULL);
+    }
+
+    #[test]
+    fn l_arc_suit_les_unites_du_moteur() {
+        let p = SynthParams::default();
+        let at = |param: &FloatParam, plain| param.preview_normalized(plain);
+        let cutoff = &p.filters[0].cutoff;
+        // Un huitième de 96 demi-tons : une octave.
+        let end = modulated(cutoff, Dest::Filter1Cutoff, at(cutoff, 500.0), 0.125);
+        assert!((cutoff.preview_plain(end) - 1000.0).abs() < 1.0);
+        let end = modulated(cutoff, Dest::Filter1Cutoff, at(cutoff, 15_000.0), 1.0);
+        assert_eq!(end, 1.0);
+        // 24 demi-tons à 100 % : la moitié de la plage, dans les trois unités.
+        for (from, to) in [
+            (0.5, modulated(&p.osc[0].semis, Dest::Osc1Pitch, 0.5, 0.5)),
+            (0.0, modulated(&p.sub.octave, Dest::SubPitch, 0.0, 0.5)),
+        ] {
+            assert!((to - from - 0.25).abs() < 1e-5, "{from} {to}");
+        }
+        let end = modulated(&p.noise[0].semis, Dest::Noise1Pitch, 0.5, 1.0);
+        assert!((end - 0.75).abs() < 1e-5);
+        assert_eq!(origin(&p.osc[0].pan), 0.5);
+        assert_eq!(origin(&p.osc[0].level), 0.0);
+    }
+}

@@ -2,8 +2,6 @@
 //! interpolées. Aucune allocation ni verrou après `Modulator::default`.
 
 pub mod lfo;
-// À retirer avec la vue Modulation, qui appelle ces fonctions.
-#[cfg_attr(not(test), expect(dead_code))]
 pub mod links;
 pub mod params;
 
@@ -170,6 +168,25 @@ impl Dest {
     pub fn targets_filter(self, f: usize) -> bool {
         let i = self as usize;
         i == Self::Filter1Cutoff as usize + f || i == Self::Filter1Resonance as usize + f
+    }
+
+    /// La même destination pour la source ou le filtre `i`, à partir de la première.
+    pub fn nth(self, i: usize) -> Self {
+        Self::from_index(self as usize + i)
+    }
+
+    /// Valeur du réglage sous cette modulation, dans son unité, comme le moteur l'applique.
+    pub fn shifted(self, plain: f32, amount: f32) -> f32 {
+        let offset = amount * self.range();
+        let i = self as usize;
+        if self == Self::SubPitch {
+            // Le sub se règle en octaves.
+            plain + offset / 12.0
+        } else if (Self::Filter1Cutoff as usize..=Self::Filter6Cutoff as usize).contains(&i) {
+            plain * (offset / 12.0).exp2()
+        } else {
+            plain + offset
+        }
     }
 
     fn range(self) -> f32 {

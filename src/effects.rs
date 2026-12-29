@@ -24,7 +24,7 @@ pub const CHAINS: usize = 8;
 /// Tous les exemplaires de tous les types, partagés entre les chaînes.
 pub const SLOTS: usize = 6 * COPIES;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Distortion,
     Chorus,
@@ -49,7 +49,7 @@ impl Kind {
         self as usize * COPIES + n
     }
 
-    fn of(slot: usize) -> (Self, usize) {
+    pub fn of(slot: usize) -> (Self, usize) {
         (Self::ALL[slot / COPIES], slot % COPIES)
     }
 }
@@ -375,9 +375,73 @@ impl Effect for Reverb {
     }
 }
 
+/// Coefficients d'un filtre du second ordre : b0, b1, b2, a1, a2.
+type Coefs = [f64; 5];
+
+fn normalize(b: [f64; 3], a: [f64; 3]) -> Coefs {
+    [b[0], b[1], b[2], a[1], a[2]].map(|c| c / a[0])
+}
+
+fn peak(w: f64, db: f64) -> Coefs {
+    let gain = 10f64.powf(db / 40.0);
+    let (alpha, cos) = (w.sin() * std::f64::consts::FRAC_1_SQRT_2, w.cos());
+    normalize(
+        [1.0 + alpha * gain, -2.0 * cos, 1.0 - alpha * gain],
+        [1.0 + alpha / gain, -2.0 * cos, 1.0 - alpha / gain],
+    )
+}
+
+/// `side` vaut 1 pour le grave, -1 pour l'aigu.
+fn shelf(w: f64, db: f64, side: f64) -> Coefs {
+    let g = 10f64.powf(db / 40.0);
+    let cos = w.cos() * side;
+    let slope = 2.0 * g.sqrt() * w.sin() * std::f64::consts::FRAC_1_SQRT_2;
+    let (sum, diff) = (g + 1.0, g - 1.0);
+    normalize(
+        [
+            g * (sum - diff * cos + slope),
+            side * 2.0 * g * (diff - sum * cos),
+            g * (sum - diff * cos - slope),
+        ],
+        [
+            sum + diff * cos + slope,
+            side * -2.0 * (diff + sum * cos),
+            sum + diff * cos - slope,
+        ],
+    )
+}
+
+impl EqSettings {
+    /// Plateau grave, cloche, plateau aigu.
+    fn bands(&self, sample_rate: f64) -> [Coefs; 3] {
+        let w = |hz: f64| TAU * (hz / sample_rate).min(0.45);
+        [
+            shelf(w(LOW_SHELF_HZ), self.low_db.into(), 1.0),
+            peak(w(self.mid_hz.into()), self.mid_db.into()),
+            shelf(w(HIGH_SHELF_HZ), self.high_db.into(), -1.0),
+        ]
+    }
+
+    /// Gain en dB à la fréquence `hz`, pour l'affichage.
+    pub fn response_db(&self, hz: f32, sample_rate: f32) -> f32 {
+        let w = TAU * f64::from(hz) / f64::from(sample_rate);
+        // Module au carré de c0 + c1·z⁻¹ + c2·z⁻² sur le cercle unité.
+        let power = |c: [f64; 3]| {
+            let re = c[0] + c[1] * w.cos() + c[2] * (2.0 * w).cos();
+            let im = c[1] * w.sin() + c[2] * (2.0 * w).sin();
+            re * re + im * im
+        };
+        let gain: f64 = self
+            .bands(sample_rate.into())
+            .iter()
+            .map(|c| power([c[0], c[1], c[2]]) / power([1.0, c[3], c[4]]))
+            .product();
+        (10.0 * gain.log10()) as f32
+    }
+}
+
 /// Filtre du second ordre. Lisser les coefficients est sûr : tout mélange de deux filtres stables l'est aussi.
 struct Biquad {
-    /// b0, b1, b2, a1, a2.
     coefs: [Smooth; 5],
     state: [[f64; 2]; 2],
 }
@@ -390,40 +454,10 @@ impl Biquad {
         }
     }
 
-    fn set(&mut self, b: [f64; 3], a: [f64; 3]) {
-        let coefs = [b[0], b[1], b[2], a[1], a[2]].map(|c| c / a[0]);
+    fn set(&mut self, coefs: Coefs) {
         for (smooth, c) in self.coefs.iter_mut().zip(coefs) {
             smooth.set(c);
         }
-    }
-
-    fn peak(&mut self, w: f64, db: f64) {
-        let gain = 10f64.powf(db / 40.0);
-        let (alpha, cos) = (w.sin() * std::f64::consts::FRAC_1_SQRT_2, w.cos());
-        self.set(
-            [1.0 + alpha * gain, -2.0 * cos, 1.0 - alpha * gain],
-            [1.0 + alpha / gain, -2.0 * cos, 1.0 - alpha / gain],
-        );
-    }
-
-    /// `side` vaut 1 pour le grave, -1 pour l'aigu.
-    fn shelf(&mut self, w: f64, db: f64, side: f64) {
-        let g = 10f64.powf(db / 40.0);
-        let cos = w.cos() * side;
-        let slope = 2.0 * g.sqrt() * w.sin() * std::f64::consts::FRAC_1_SQRT_2;
-        let (sum, diff) = (g + 1.0, g - 1.0);
-        self.set(
-            [
-                g * (sum - diff * cos + slope),
-                side * 2.0 * g * (diff - sum * cos),
-                g * (sum - diff * cos - slope),
-            ],
-            [
-                sum + diff * cos + slope,
-                side * -2.0 * (diff + sum * cos),
-                sum + diff * cos - slope,
-            ],
-        );
     }
 
     fn tick(&mut self, x: [f64; 2]) -> [f64; 2] {
@@ -443,20 +477,8 @@ impl Biquad {
     }
 }
 
-/// Plateau grave, cloche, plateau aigu.
 struct Equalizer {
     bands: [Biquad; 3],
-    sample_rate: f64,
-}
-
-impl Equalizer {
-    fn set(&mut self, low_db: f64, mid_hz: f64, mid_db: f64, high_db: f64) {
-        let w = |hz: f64| TAU * (hz / self.sample_rate).min(0.45);
-        let (low, mid, high) = (w(LOW_SHELF_HZ), w(mid_hz), w(HIGH_SHELF_HZ));
-        self.bands[0].shelf(low, low_db, 1.0);
-        self.bands[1].peak(mid, mid_db);
-        self.bands[2].shelf(high, high_db, -1.0);
-    }
 }
 
 impl Effect for Equalizer {
@@ -597,7 +619,6 @@ impl Effects {
             }),
             eq: from_fn(|_| Equalizer {
                 bands: from_fn(|_| Biquad::new(sr)),
-                sample_rate: sr,
             }),
             comp: from_fn(|_| Compressor {
                 threshold_db: fast,
@@ -722,13 +743,10 @@ impl Effects {
                 self.reverb[n].set(r.decay.into(), r.damping.into());
             }
             Kind::Equalizer => {
-                let e = s.eq[n];
-                self.eq[n].set(
-                    e.low_db.into(),
-                    e.mid_hz.into(),
-                    e.mid_db.into(),
-                    e.high_db.into(),
-                );
+                let bands = &mut self.eq[n].bands;
+                for (band, coefs) in bands.iter_mut().zip(s.eq[n].bands(sr)) {
+                    band.set(coefs);
+                }
             }
             Kind::Compressor => {
                 let (comp, c) = (&mut self.comp[n], s.comp[n]);
@@ -1130,6 +1148,8 @@ mod tests {
             let mut fx = effects(&one(Kind::Equalizer, 1.0));
             let y = settled(&run(&mut fx, &sine(hz, SR as usize)));
             let got = db(magnitude(&y, hz));
+            let drawn = chain(&[]).eq[0].response_db(hz, SR);
+            assert!((got - drawn).abs() < 0.1, "{hz} Hz : courbe à {drawn} dB");
             assert!((got - expected).abs() < 1.0, "{hz} Hz : {got} dB");
         }
     }
