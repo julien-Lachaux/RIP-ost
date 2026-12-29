@@ -4,7 +4,7 @@ use std::f32::consts::TAU;
 
 use nice_plug::prelude::Enum;
 
-use crate::effects::CHAINS;
+use crate::effects::{CHAINS, COPIES};
 use crate::envelope::{Adsr, Envelope, Rates};
 use crate::filter::{Coeffs, Filter, FilterType};
 use crate::modulation::{Modulator, VoiceMod};
@@ -467,6 +467,9 @@ pub struct Engine {
     /// Notes terminées, à signaler à l'hôte. Vidée après chaque événement et chaque échantillon.
     ended: Vec<Note>,
     pub modulation: Modulator,
+    /// Modulation des filtres des chaînes d'effets, en demi-tons : celle de la dernière note, gardée après sa fin. Ces
+    /// filtres traitent le mélange des voix et ne peuvent en suivre qu'une.
+    pub effect_cutoffs: [f32; COPIES],
 }
 
 impl Engine {
@@ -528,6 +531,7 @@ impl Engine {
             noise: Generator::new(44_100.0),
             ended: Vec::with_capacity(MAX_ENDED),
             modulation: Modulator::default(),
+            effect_cutoffs: [0.0; COPIES],
         };
         engine.prepare(&engine.patch.clone());
         engine
@@ -831,6 +835,7 @@ impl Engine {
         }
         let mut out = [[0.0; 2]; CHAINS];
         let update = self.modulation.tick();
+        let mut newest = None;
         for slot in &mut self.voices {
             let Some(v) = slot else { continue };
             let update = update || !v.modulation.started();
@@ -839,6 +844,10 @@ impl Engine {
                     .update(&mut v.modulation, v.volume[0].env.level, v.velocity);
             }
             v.modulation.advance();
+            if newest < Some(v.age) {
+                newest = Some(v.age);
+                self.effect_cutoffs = v.modulation.effect_cutoffs();
+            }
             if v.slide != 0.0 {
                 v.advance_glide();
             }
@@ -1808,6 +1817,29 @@ mod tests {
         // Un quart de 96 demi-tons : la coupure descend de deux octaves, soit 24 dB de moins.
         close(level(Dest::Filter1Cutoff, -0.25), 0.0625);
         close(level(Dest::Filter1Resonance, 1.0), 16.0);
+    }
+
+    #[test]
+    fn les_filtres_des_effets_suivent_la_derniere_note() {
+        let mut e = engine();
+        let mut routes = ModParams::default().patch();
+        routes.routes[0] = ModRoute {
+            source: Source::Velocity,
+            dest: Dest::EffectFilter2Cutoff,
+            amount: 1.0,
+        };
+        e.modulation.prepare(&routes);
+        let mut after = |key, velocity| {
+            e.note_on(key, 0, None, velocity);
+            render(&mut e, &patch(), &SINE, 10);
+            e.effect_cutoffs
+        };
+        assert_eq!(after(60, 1.0)[..3], [0.0, 96.0, 0.0]);
+        assert_eq!(after(64, 0.5)[1], 48.0);
+        e.choke(None, None, None);
+        render(&mut e, &patch(), &SINE, SR as usize);
+        assert_eq!(e.active_voices(), 0);
+        assert_eq!(e.effect_cutoffs[1], 48.0);
     }
 
     fn ended(e: &mut Engine) -> Vec<i32> {

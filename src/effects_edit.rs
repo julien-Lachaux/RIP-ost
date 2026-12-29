@@ -5,8 +5,11 @@
 
 use nice_plug::prelude::*;
 
+use crate::curves;
 use crate::effects::{CHAINS, COPIES, Kind, SLOTS};
 use crate::effects_params::{Division, EffectsParams};
+use crate::filter::FilterType;
+use crate::modulation::{Dest, links};
 use crate::params::SynthParams;
 
 /// Un type et le numéro de l'exemplaire, à partir de zéro.
@@ -20,6 +23,7 @@ pub fn name(kind: Kind) -> &'static str {
         Kind::Reverb => "Réverbération",
         Kind::Equalizer => "Égaliseur",
         Kind::Compressor => "Compresseur",
+        Kind::Filter => "Filtre",
     }
 }
 
@@ -72,6 +76,9 @@ pub fn add(effects: &EffectsParams, setter: &ParamSetter, chain: i32, kind: Kind
     if kind == Kind::Delay {
         set(setter, &effects.delay[n].sync, Division::Free);
     }
+    if kind == Kind::Filter {
+        set(setter, &effects.filter[n].kind, FilterType::Low);
+    }
     set(setter, p.on, true);
     set(setter, p.chain, chain);
     // En dernier : l'effet ne sonne qu'une fois réglé.
@@ -79,8 +86,15 @@ pub fn add(effects: &EffectsParams, setter: &ParamSetter, chain: i32, kind: Kind
     Some((kind, n))
 }
 
-pub fn remove(effects: &EffectsParams, setter: &ParamSetter, (kind, n): Copy) {
-    set(setter, effects.get(kind, n).position, 0);
+/// Retire un effet et ses liaisons de modulation, qui agiraient sinon sur le prochain effet du même type.
+pub fn remove(params: &SynthParams, setter: &ParamSetter, (kind, n): Copy) {
+    set(setter, params.effects.get(kind, n).position, 0);
+    if kind == Kind::Filter {
+        let routes = &params.modulation.routes;
+        for (i, _) in links::onto(routes, Dest::EffectFilter1Cutoff.nth(n)) {
+            links::remove(routes, setter, i);
+        }
+    }
 }
 
 /// Amène un effet au rang `to` de sa chaîne, à partir de zéro.
@@ -143,7 +157,7 @@ pub fn remove_chain(params: &SynthParams, setter: &ParamSetter, chain: i32) -> O
         }
     }
     for copy in list {
-        remove(&params.effects, setter, copy);
+        remove(params, setter, copy);
     }
     let p = &params.effects.chains[chain as usize - 1];
     set(setter, &p.volume, p.volume.default_plain_value());
@@ -225,6 +239,13 @@ pub fn curve(effects: &EffectsParams, (kind, n): Copy) -> Vec<Vec<[f32; 2]>> {
                 0.5 - HALF * db / 18.0
             })]
         }
+        Kind::Filter => {
+            let p = &effects.filter[n];
+            let (kind, cutoff, resonance) = (p.kind.value(), p.cutoff.value(), p.resonance.value());
+            vec![line(96, &|x| {
+                curves::filter_y(kind, cutoff, resonance, curves::x_to_hz(x))
+            })]
+        }
         // Niveau de sortie selon l'entrée, de -60 à 0 dB.
         Kind::Compressor => {
             let p = &effects.comp[n];
@@ -282,7 +303,7 @@ mod tests {
         assert_eq!(in_chain(fx, 2), [(DIST, 1)]);
 
         // Un exemplaire repris ne garde rien de l'effet supprimé.
-        remove(fx, &s, (DIST, 0));
+        remove(&p, &s, (DIST, 0));
         assert_eq!(in_chain(fx, 1), [(DELAY, 0)]);
         add(fx, &s, 1, DIST);
         assert_eq!(in_chain(fx, 1), [(DELAY, 0), (DIST, 0)]);
@@ -300,7 +321,7 @@ mod tests {
         assert_eq!(free(fx, DELAY), None);
         assert_eq!(add(fx, &s, 1, DELAY), None);
         assert!(add(fx, &s, 1, DIST).is_some(), "les autres types restent");
-        remove(fx, &s, (DELAY, 4));
+        remove(&p, &s, (DELAY, 4));
         assert_eq!(free(fx, DELAY), Some(4));
     }
 
@@ -332,7 +353,7 @@ mod tests {
         for _ in 0..3 * SLOTS {
             let next = add(fx, &s, 1, DELAY).unwrap();
             assert_eq!(in_chain(fx, 1), [a, last, next]);
-            remove(fx, &s, last);
+            remove(&p, &s, last);
             last = next;
         }
     }

@@ -18,7 +18,7 @@ use egui::{
 };
 use nice_plug::context::gui::GuiContext;
 use nice_plug::prelude::*;
-use nice_plug_egui::baseview::{HandlerError, dpi::LogicalSize};
+use nice_plug_egui::baseview::{HandlerError, dpi::PhysicalSize};
 use nice_plug_egui::{
     EguiEditor, EguiEditorState, EguiNiceSettings, NiceEguiApp, RepaintNotifier, create_egui_editor,
 };
@@ -35,7 +35,7 @@ const WIDTH: f32 = 1280.0;
 const HEIGHT: f32 = 820.0;
 const HEADER: f32 = 56.0;
 const FOOTER: f32 = 154.0;
-/// Tailles extrêmes de la fenêtre.
+/// Tailles extrêmes de la fenêtre, par rapport à 1280 × 820 pixels réels.
 const ZOOM: (f32, f32) = (0.6, 2.0);
 /// Temps laissé à l'hôte pour appliquer une taille demandée, en secondes.
 const RESIZE_DELAY: f64 = 0.5;
@@ -114,7 +114,9 @@ pub struct Gui {
 
 pub fn create(params: Arc<SynthParams>) -> Option<EguiEditor<Gui>> {
     create_egui_editor(
-        EguiEditorState::from_size(LogicalSize::new(WIDTH, HEIGHT), 1.0),
+        // En pixels réels : l'hôte demande la taille avant que la fenêtre connaisse l'échelle de l'écran.
+        // shortcut: sur un écran à 200 %, la fenêtre s'ouvre petite, à agrandir par le coin ; lire l'échelle avant l'ouverture si cela gêne.
+        EguiEditorState::from_size(window_size(1.0), 1.0),
         RepaintNotifier::new(),
         EguiNiceSettings::new()
             .with_tile("RIP-ost")
@@ -127,15 +129,21 @@ pub fn create(params: Arc<SynthParams>) -> Option<EguiEditor<Gui>> {
     )
 }
 
+fn window_size(zoom: f32) -> PhysicalSize<u32> {
+    PhysicalSize::new(
+        (WIDTH * zoom).round() as u32,
+        (HEIGHT * zoom).round() as u32,
+    )
+}
+
 fn resize_hint() -> ResizeHint {
-    let size = |zoom| Some(LogicalSize::new(WIDTH * zoom, HEIGHT * zoom));
     ResizeHint {
         preserve_aspect_ratio: true,
         aspect_ratio_width: WIDTH as u32,
         aspect_ratio_height: HEIGHT as u32,
         ..ResizeHint::RESIZABLE
     }
-    .with_min_max_logical_size(size(ZOOM.0), size(ZOOM.1))
+    .with_min_max_physical_size(Some(window_size(ZOOM.0)), Some(window_size(ZOOM.1)))
 }
 
 impl NiceEguiApp for Gui {
@@ -287,6 +295,9 @@ fn resize_corner(ui: &mut Ui, last: &mut Resize) {
     }
     if wanted != zoom {
         last.asked = Some(now);
+    } else if last.zoom.is_none() {
+        // À la première image, egui remplace la taille de la fenêtre par 10 000 points si un zoom était gardé.
+        ui.ctx().request_repaint();
     } else if !response.dragged() && last.asked.is_none_or(|t| now - t >= RESIZE_DELAY) {
         // L'hôte a choisi une autre taille, ou refusé celle demandée : le contenu suit la fenêtre.
         let window = ui.ctx().content_rect();
@@ -295,7 +306,9 @@ fn resize_corner(ui: &mut Ui, last: &mut Resize) {
         ui.ctx()
             .request_repaint_after(Duration::from_secs_f64(RESIZE_DELAY));
     }
-    let wanted = wanted.clamp(ZOOM.0, ZOOM.1);
+    // Le zoom d'egui s'ajoute à l'échelle de l'écran.
+    let scale = ui.ctx().native_pixels_per_point().unwrap_or(1.0);
+    let wanted = wanted.clamp(ZOOM.0 / scale, ZOOM.1 / scale);
     if (wanted - zoom).abs() > 0.001 {
         // Appliqué à l'image suivante.
         ui.ctx().set_zoom_factor(wanted);
@@ -434,6 +447,54 @@ mod tests {
         frame(5.6, vec2(WIDTH, HEIGHT), &mut last);
         let zoom = frame(5.7, vec2(WIDTH, HEIGHT), &mut last);
         assert!((zoom - 1.0).abs() < 0.002, "{zoom}");
+    }
+
+    #[test]
+    fn tout_tient_quelle_que_soit_l_echelle_de_l_ecran() {
+        for scale in [1.0, 115.0 / 96.0, 1.5, 2.0, 3.0] {
+            let ctx = egui::Context::default();
+            let mut last = Resize::default();
+            let mut content = Rect::NOTHING;
+            for time in 0..4 {
+                let mut input = RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        Pos2::ZERO,
+                        vec2(WIDTH, HEIGHT) / (scale * ctx.zoom_factor()),
+                    )),
+                    time: Some(f64::from(time)),
+                    ..Default::default()
+                };
+                let viewport = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+                viewport.native_pixels_per_point = Some(scale);
+                let mut output = ctx.run_ui(input, |ui| {
+                    resize_corner(ui, &mut last);
+                    content = ui.ctx().content_rect();
+                });
+                output.textures_delta.clear();
+            }
+            assert!((content.width() - WIDTH).abs() < 2.0, "{scale} : {content}");
+            assert!(
+                (content.height() - HEIGHT).abs() < 2.0,
+                "{scale} : {content}"
+            );
+        }
+    }
+
+    #[test]
+    fn rouvrir_la_fenetre_garde_sa_taille() {
+        let ctx = egui::Context::default();
+        ctx.set_zoom_factor(0.8);
+        let mut last = Resize::default();
+        for time in 0..3 {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, HEIGHT))),
+                time: Some(f64::from(time)),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| resize_corner(ui, &mut last));
+            output.textures_delta.clear();
+            assert_eq!(ctx.zoom_factor(), 0.8, "image {time}");
+        }
     }
 
     #[test]
