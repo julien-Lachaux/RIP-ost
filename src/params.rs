@@ -352,7 +352,7 @@ impl Default for SynthParams {
             env: EnvParams::new("Env 1", 0.7),
             filters: std::array::from_fn(|f| FilterParams::new(f + 1)),
             filter_env: EnvParams::new("Filtres", 0.5),
-            gain: volume("Gain", util::db_to_gain(-12.0)),
+            gain: volume("Gain", util::db_to_gain(-14.0)),
             effects: EffectsParams::default(),
             mono: BoolParam::new("Mode", false)
                 .with_value_to_string(Arc::new(|mono| if mono { "Mono" } else { "Poly" }.into()))

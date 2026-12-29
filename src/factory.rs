@@ -185,12 +185,7 @@ mod tests {
                 assert!(level > 0.01, "{} trop faible : {level}", preset.name);
                 assert!(peak < 1.0, "{} sature : {peak}", preset.name);
             }
-            // Le son de départ du plugin dépasse un peu 0 dB avec quatre notes à fond.
-            assert!(
-                full < 1.0 || category == "Départ",
-                "{} sature à fond : {full}",
-                preset.name
-            );
+            assert!(full < 1.0, "{} sature à fond : {full}", preset.name);
         }
         assert!(count > 0);
     }
