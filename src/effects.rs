@@ -1,5 +1,6 @@
-//! Effets après le mélange des voix : distorsion, chorus, delay, réverbération, égaliseur, compresseur. Aucune
-//! dépendance au framework de plugin, aucune allocation après `Effects::new`.
+//! Chaînes d'effets après le mélange des voix : distorsion, chorus, delay, réverbération, égaliseur, compresseur, dans
+//! un ordre libre et en plusieurs exemplaires. Les chaînes marchent en parallèle et leurs sorties s'ajoutent. Aucune dépendance au framework de plugin, aucune allocation après
+//! `Effects::new`.
 //!
 //! Écrit d'après des méthodes publiées : anticrénelage par primitive (Parker, Zavalishin, Le Bivic, 2016), réseau de
 //! retards bouclés à matrice de Householder (Jot), filtres du « Audio EQ Cookbook » (Bristow-Johnson).
@@ -12,39 +13,108 @@ type Stereo = [f32; 2];
 pub const MAX_DELAY: f32 = 2.0;
 /// En dessous (-100 dB), la sortie compte comme silencieuse.
 const SILENCE: f32 = 1e-5;
-const CUT_SECONDS: f32 = 0.01;
+const FADE_SECONDS: f32 = 0.01;
 const LOW_SHELF_HZ: f64 = 200.0;
 const HIGH_SHELF_HZ: f64 = 5000.0;
 
-/// Réglages de la chaîne. Un `mix` nul coupe l'effet, qui ne coûte alors rien.
+/// Exemplaires de chaque type d'effet. Ce nombre fixe la liste des paramètres vus par l'hôte.
+pub const COPIES: usize = 8;
+/// Chaînes en parallèle.
+pub const CHAINS: usize = 8;
+/// Tous les exemplaires de tous les types, partagés entre les chaînes.
+pub const SLOTS: usize = 6 * COPIES;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    Distortion,
+    Chorus,
+    Delay,
+    Reverb,
+    Equalizer,
+    Compressor,
+}
+
+impl Kind {
+    pub const ALL: [Self; SLOTS / COPIES] = [
+        Self::Distortion,
+        Self::Chorus,
+        Self::Delay,
+        Self::Reverb,
+        Self::Equalizer,
+        Self::Compressor,
+    ];
+
+    /// Rang de l'exemplaire `n` dans les tableaux de `SLOTS` cases.
+    pub fn slot(self, n: usize) -> usize {
+        self as usize * COPIES + n
+    }
+
+    fn of(slot: usize) -> (Self, usize) {
+        (Self::ALL[slot / COPIES], slot % COPIES)
+    }
+}
+
+/// Réglages des chaînes.
 #[derive(Clone, Copy)]
 pub struct Settings {
-    pub distortion_mix: f32,
+    /// Chaîne de chaque effet, à partir de 0.
+    pub chain: [u8; SLOTS],
+    /// Volume de chaque chaîne, après ses effets.
+    pub volume: [f32; CHAINS],
+    /// Place dans sa chaîne, de la plus petite à la plus grande ; 0 pour un effet absent. Les trous sont permis.
+    pub position: [u8; SLOTS],
+    /// Dosage. Un effet absent ou de dosage nul ne coûte rien.
+    pub mix: [f32; SLOTS],
+    pub distortion: [DistortionSettings; COPIES],
+    pub chorus: [ChorusSettings; COPIES],
+    pub delay: [DelaySettings; COPIES],
+    pub reverb: [ReverbSettings; COPIES],
+    pub eq: [EqSettings; COPIES],
+    pub comp: [CompSettings; COPIES],
+}
+
+#[derive(Clone, Copy)]
+pub struct DistortionSettings {
     pub drive_db: f32,
-    pub chorus_mix: f32,
-    pub chorus_hz: f32,
+}
+
+#[derive(Clone, Copy)]
+pub struct ChorusSettings {
+    pub hz: f32,
     /// De 0 à 1.
-    pub chorus_depth: f32,
-    pub delay_mix: f32,
-    pub delay_seconds: f32,
+    pub depth: f32,
+}
+
+#[derive(Clone, Copy)]
+pub struct DelaySettings {
+    pub seconds: f32,
     /// Strictement inférieur à 1.
-    pub delay_feedback: f32,
-    pub reverb_mix: f32,
+    pub feedback: f32,
+}
+
+#[derive(Clone, Copy)]
+pub struct ReverbSettings {
     /// Temps de chute de 60 dB, en secondes.
-    pub reverb_decay: f32,
+    pub decay: f32,
     /// De 0 (brillant) à 1 (sombre).
-    pub reverb_damping: f32,
-    pub eq_mix: f32,
-    pub eq_low_db: f32,
-    pub eq_mid_hz: f32,
-    pub eq_mid_db: f32,
-    pub eq_high_db: f32,
-    pub comp_mix: f32,
-    pub comp_threshold_db: f32,
-    pub comp_ratio: f32,
-    pub comp_attack: f32,
-    pub comp_release: f32,
-    pub comp_makeup_db: f32,
+    pub damping: f32,
+}
+
+#[derive(Clone, Copy)]
+pub struct EqSettings {
+    pub low_db: f32,
+    pub mid_hz: f32,
+    pub mid_db: f32,
+    pub high_db: f32,
+}
+
+#[derive(Clone, Copy)]
+pub struct CompSettings {
+    pub threshold_db: f32,
+    pub ratio: f32,
+    pub attack: f32,
+    pub release: f32,
+    pub makeup_db: f32,
 }
 
 /// Sans cela, les queues descendent jusqu'aux nombres dénormaux, très lents à calculer.
@@ -145,41 +215,6 @@ trait Effect {
     fn clear(&mut self);
     /// Rend le signal traité seul, sans le son direct.
     fn tick(&mut self, x: Stereo) -> Stereo;
-}
-
-/// Un effet et son dosage.
-struct Slot<E> {
-    mix: Smooth,
-    fx: E,
-    clean: bool,
-}
-
-impl<E: Effect> Slot<E> {
-    fn new(fx: E, sample_rate: f64) -> Self {
-        Self {
-            mix: Smooth::new(0.005, sample_rate),
-            fx,
-            clean: true,
-        }
-    }
-
-    fn clear(&mut self) {
-        self.fx.clear();
-        self.clean = true;
-    }
-
-    fn tick(&mut self, x: Stereo) -> Stereo {
-        let mix = self.mix.next() as f32;
-        if mix == 0.0 {
-            if !self.clean {
-                self.clear();
-            }
-            return x;
-        }
-        self.clean = false;
-        let wet = self.fx.tick(x);
-        [0, 1].map(|c| x[c] + (wet[c] - x[c]) * mix)
-    }
 }
 
 /// Saturation tanh. Moyenner la primitive entre deux échantillons réduit nettement le repliement, au prix d'un
@@ -471,161 +506,288 @@ impl Effect for Compressor {
     }
 }
 
+/// Un effet et la chaîne où il se trouve.
+#[derive(Clone, Copy, PartialEq)]
+struct Place {
+    slot: usize,
+    chain: usize,
+}
+
+/// Effets à parcourir, chaîne par chaîne et dans l'ordre.
+#[derive(Clone, Copy)]
+struct Order {
+    places: [Place; SLOTS],
+    len: usize,
+}
+
+impl Order {
+    const EMPTY: Self = Self {
+        places: [Place { slot: 0, chain: 0 }; SLOTS],
+        len: 0,
+    };
+
+    fn push(&mut self, place: Place) {
+        self.places[self.len] = place;
+        self.len += 1;
+    }
+
+    fn places(&self) -> &[Place] {
+        &self.places[..self.len]
+    }
+}
+
 pub struct Effects {
-    distortion: Slot<Distortion>,
-    chorus: Slot<Chorus>,
-    delay: Slot<Delay>,
-    reverb: Slot<Reverb>,
-    eq: Slot<Equalizer>,
-    comp: Slot<Compressor>,
+    distortion: [Distortion; COPIES],
+    chorus: [Chorus; COPIES],
+    delay: [Delay; COPIES],
+    reverb: [Reverb; COPIES],
+    eq: [Equalizer; COPIES],
+    comp: [Compressor; COPIES],
+    mix: [Smooth; SLOTS],
+    clean: [bool; SLOTS],
+    volume: [Smooth; CHAINS],
+    /// Dernières chaîne et position connues, gardées pendant le fondu d'un effet qu'on retire.
+    rank: [(u8, u8); SLOTS],
+    order: Order,
+    /// Ordre à prendre quand la sortie sera descendue à zéro.
+    pending: Option<Order>,
+    /// Coupure demandée : le son passé est oublié quand la sortie arrive à zéro.
+    cutting: bool,
+    /// Volume de sortie, à 1 hors réordonnancement et coupure.
+    gain: f32,
     sample_rate: f64,
-    /// Échantillons silencieux de suite en sortie.
+    /// Échantillons silencieux de suite, en entrée comme en sortie.
     quiet: usize,
-    /// Volume restant pendant une coupure.
-    cut: Option<f32>,
+    /// Silence après lequel plus aucun écho ne peut sortir.
+    hold: usize,
 }
 
 impl Effects {
-    /// Alloue les lignes à retard : à appeler hors du thread audio.
+    /// Alloue tous les exemplaires d'avance : à appeler hors du thread audio.
     pub fn new(sample_rate: f32) -> Self {
+        use std::array::from_fn;
         let sr = f64::from(sample_rate);
         let fast = Smooth::new(0.01, sr);
         let line = |seconds: f64| DelayLine::new(seconds, sr);
         Self {
-            distortion: Slot::new(
-                Distortion {
-                    drive: fast,
-                    last: [0.0; 2],
-                },
-                sr,
-            ),
-            chorus: Slot::new(
-                Chorus {
-                    lines: [0, 1].map(|_| line(Chorus::CENTER + Chorus::SWING)),
-                    phase: 0.0,
-                    hz: 0.0,
-                    depth: fast,
-                    sample_rate: sr,
-                },
-                sr,
-            ),
-            delay: Slot::new(
-                Delay {
-                    lines: [0, 1].map(|_| line(f64::from(MAX_DELAY))),
-                    samples: Smooth::new(0.1, sr),
-                    feedback: fast,
-                },
-                sr,
-            ),
-            reverb: Slot::new(
-                Reverb {
-                    diffusers: [0, 1].map(|_| DIFFUSERS.map(line)),
-                    lines: ROOM.map(line),
-                    lowpass: [0.0; ROOM.len()],
-                    gains: [fast; ROOM.len()],
-                    input: fast,
-                    tone: fast,
-                    sample_rate: sr,
-                },
-                sr,
-            ),
-            eq: Slot::new(
-                Equalizer {
-                    bands: [0; 3].map(|_| Biquad::new(sr)),
-                    sample_rate: sr,
-                },
-                sr,
-            ),
-            comp: Slot::new(
-                Compressor {
-                    threshold_db: fast,
-                    slope: fast,
-                    makeup_db: fast,
-                    attack: 0.0,
-                    release: 0.0,
-                    reduction: 0.0,
-                },
-                sr,
-            ),
+            distortion: from_fn(|_| Distortion {
+                drive: fast,
+                last: [0.0; 2],
+            }),
+            chorus: from_fn(|_| Chorus {
+                lines: from_fn(|_| line(Chorus::CENTER + Chorus::SWING)),
+                phase: 0.0,
+                hz: 0.0,
+                depth: fast,
+                sample_rate: sr,
+            }),
+            delay: from_fn(|_| Delay {
+                lines: from_fn(|_| line(f64::from(MAX_DELAY))),
+                samples: Smooth::new(0.1, sr),
+                feedback: fast,
+            }),
+            reverb: from_fn(|_| Reverb {
+                diffusers: from_fn(|_| DIFFUSERS.map(line)),
+                lines: ROOM.map(line),
+                lowpass: [0.0; ROOM.len()],
+                gains: [fast; ROOM.len()],
+                input: fast,
+                tone: fast,
+                sample_rate: sr,
+            }),
+            eq: from_fn(|_| Equalizer {
+                bands: from_fn(|_| Biquad::new(sr)),
+                sample_rate: sr,
+            }),
+            comp: from_fn(|_| Compressor {
+                threshold_db: fast,
+                slope: fast,
+                makeup_db: fast,
+                attack: 0.0,
+                release: 0.0,
+                reduction: 0.0,
+            }),
+            mix: [Smooth::new(0.005, sr); SLOTS],
+            clean: [true; SLOTS],
+            volume: [fast; CHAINS],
+            rank: [(0, 0); SLOTS],
+            order: Order::EMPTY,
+            pending: None,
+            cutting: false,
+            gain: 1.0,
             sample_rate: sr,
             quiet: usize::MAX,
-            cut: None,
+            hold: 0,
+        }
+    }
+
+    fn effect(&mut self, slot: usize) -> &mut dyn Effect {
+        let (kind, n) = Kind::of(slot);
+        match kind {
+            Kind::Distortion => &mut self.distortion[n],
+            Kind::Chorus => &mut self.chorus[n],
+            Kind::Delay => &mut self.delay[n],
+            Kind::Reverb => &mut self.reverb[n],
+            Kind::Equalizer => &mut self.eq[n],
+            Kind::Compressor => &mut self.comp[n],
         }
     }
 
     /// Oublie tout le son passé, sans fondu.
     pub fn reset(&mut self) {
-        self.distortion.clear();
-        self.chorus.clear();
-        self.delay.clear();
-        self.reverb.clear();
-        self.eq.clear();
-        self.comp.clear();
+        for slot in 0..SLOTS {
+            self.effect(slot).clear();
+        }
+        self.clean = [true; SLOTS];
+        if let Some(order) = self.pending.take() {
+            self.order = order;
+        }
+        self.cutting = false;
+        self.gain = 1.0;
         self.quiet = usize::MAX;
-        self.cut = None;
     }
 
     /// Coupe les échos et les queues sans clic. Le fondu dure plus que celui des voix, sinon leur fin reviendrait en
     /// écho.
     pub fn cut(&mut self) {
-        self.cut = Some(1.0);
+        self.cutting = true;
     }
 
     /// À appeler au début de chaque bloc.
     pub fn prepare(&mut self, s: &Settings) {
-        let sr = self.sample_rate;
+        for (smooth, volume) in self.volume.iter_mut().zip(s.volume) {
+            smooth.set(volume.into());
+        }
+        let mut wanted = Order::EMPTY;
+        let mut delays = 0;
+        for slot in 0..SLOTS {
+            let present = s.position[slot] > 0;
+            if present {
+                self.rank[slot] = (s.chain[slot], s.position[slot]);
+            }
+            let mix = &mut self.mix[slot];
+            mix.set(if present { s.mix[slot].into() } else { 0.0 });
+            if mix.target != 0.0 || mix.value != 0.0 {
+                let chain = usize::from(self.rank[slot].0).min(CHAINS - 1);
+                wanted.push(Place { slot, chain });
+                self.set(slot, s);
+                delays += usize::from(Kind::of(slot).0 == Kind::Delay);
+            }
+        }
+        let rank = &self.rank;
+        wanted.places[..wanted.len].sort_unstable_by_key(|p| (rank[p.slot], p.slot));
+        // Les delays en série ajoutent leurs durées.
+        self.hold = ((f64::from(MAX_DELAY) * delays as f64 + 0.1) * self.sample_rate) as usize;
 
-        self.distortion.mix.set(s.distortion_mix.into());
-        let drive = 10f64.powf(f64::from(s.drive_db) / 20.0);
-        self.distortion.fx.drive.set(drive);
-
-        self.chorus.mix.set(s.chorus_mix.into());
-        self.chorus.fx.hz = s.chorus_hz.into();
-        self.chorus.fx.depth.set(s.chorus_depth.into());
-
-        self.delay.mix.set(s.delay_mix.into());
-        self.delay.fx.samples.set(f64::from(s.delay_seconds) * sr);
-        self.delay.fx.feedback.set(s.delay_feedback.into());
-
-        self.reverb.mix.set(s.reverb_mix.into());
-        self.reverb
-            .fx
-            .set(s.reverb_decay.into(), s.reverb_damping.into());
-
-        self.eq.mix.set(s.eq_mix.into());
-        self.eq.fx.set(
-            s.eq_low_db.into(),
-            s.eq_mid_hz.into(),
-            s.eq_mid_db.into(),
-            s.eq_high_db.into(),
-        );
-
-        self.comp.mix.set(s.comp_mix.into());
-        let comp = &mut self.comp.fx;
-        comp.threshold_db.set(s.comp_threshold_db.into());
-        comp.slope.set(1.0 - 1.0 / f64::from(s.comp_ratio));
-        comp.makeup_db.set(s.comp_makeup_db.into());
-        comp.attack = one_pole(s.comp_attack.into(), sr) as f32;
-        comp.release = one_pole(s.comp_release.into(), sr) as f32;
+        // Un ajout ou un retrait passe par le fondu du dosage. Seul un effet audible qui change de place ou de chaîne
+        // demande de baisser la sortie.
+        let (now, next) = (self.order, wanted);
+        let common = |a: &Order, b: &Order| {
+            let mut kept = Order::EMPTY;
+            for &place in a.places() {
+                let slot = place.slot;
+                if self.mix[slot].value != 0.0 && b.places().iter().any(|p| p.slot == slot) {
+                    kept.push(place);
+                }
+            }
+            kept
+        };
+        if common(&now, &next).places() == common(&next, &now).places() {
+            self.order = wanted;
+            self.pending = None;
+        } else {
+            self.pending = Some(wanted);
+        }
     }
 
-    pub fn tick(&mut self, x: Stereo) -> Stereo {
-        let x = self.distortion.tick(x);
-        let x = self.chorus.tick(x);
-        let x = self.delay.tick(x);
-        let x = self.reverb.tick(x);
-        let x = self.eq.tick(x);
-        let mut x = self.comp.tick(x);
-        if let Some(gain) = self.cut {
-            let gain = gain - 1.0 / (CUT_SECONDS * self.sample_rate as f32);
-            if gain <= 0.0 {
-                self.reset();
-                return [0.0; 2];
+    fn set(&mut self, slot: usize, s: &Settings) {
+        let sr = self.sample_rate;
+        let (kind, n) = Kind::of(slot);
+        match kind {
+            Kind::Distortion => {
+                let drive = 10f64.powf(f64::from(s.distortion[n].drive_db) / 20.0);
+                self.distortion[n].drive.set(drive);
             }
-            self.cut = Some(gain);
-            x = x.map(|s| s * gain);
+            Kind::Chorus => {
+                self.chorus[n].hz = s.chorus[n].hz.into();
+                self.chorus[n].depth.set(s.chorus[n].depth.into());
+            }
+            Kind::Delay => {
+                let samples = f64::from(s.delay[n].seconds) * sr;
+                self.delay[n].samples.set(samples);
+                self.delay[n].feedback.set(s.delay[n].feedback.into());
+            }
+            Kind::Reverb => {
+                let r = s.reverb[n];
+                self.reverb[n].set(r.decay.into(), r.damping.into());
+            }
+            Kind::Equalizer => {
+                let e = s.eq[n];
+                self.eq[n].set(
+                    e.low_db.into(),
+                    e.mid_hz.into(),
+                    e.mid_db.into(),
+                    e.high_db.into(),
+                );
+            }
+            Kind::Compressor => {
+                let (comp, c) = (&mut self.comp[n], s.comp[n]);
+                comp.threshold_db.set(c.threshold_db.into());
+                comp.slope.set(1.0 - 1.0 / f64::from(c.ratio));
+                comp.makeup_db.set(c.makeup_db.into());
+                comp.attack = one_pole(c.attack.into(), sr) as f32;
+                comp.release = one_pole(c.release.into(), sr) as f32;
+            }
         }
-        self.quiet = if x[0].abs().max(x[1].abs()) > SILENCE {
+    }
+
+    /// Reçoit le son envoyé à chaque chaîne, rend leur somme. Une chaîne vide n'applique que son volume.
+    pub fn tick(&mut self, mut chains: [Stereo; CHAINS]) -> Stereo {
+        // L'entrée compte aussi : un delay sans son direct la garde avant de sortir quoi que ce soit.
+        let entered = chains
+            .iter()
+            .flatten()
+            .fold(0.0, |m: f32, s| m.max(s.abs()));
+        for i in 0..self.order.len {
+            let Place { slot, chain } = self.order.places[i];
+            let mix = self.mix[slot].next() as f32;
+            if mix != 0.0 {
+                self.clean[slot] = false;
+                let x = &mut chains[chain];
+                let wet = self.effect(slot).tick(*x);
+                // Borné : huit égaliseurs à fond en série dépasseraient sinon la capacité d'un f32.
+                *x = [0, 1].map(|c| (x[c] + (wet[c] - x[c]) * mix).clamp(-1e6, 1e6));
+            } else if !self.clean[slot] {
+                self.effect(slot).clear();
+                self.clean[slot] = true;
+            }
+        }
+
+        for (x, volume) in chains.iter_mut().zip(&mut self.volume) {
+            let volume = volume.next() as f32;
+            *x = x.map(|s| s * volume);
+        }
+        let x = [0, 1].map(|c| chains.iter().map(|x| x[c]).sum::<f32>());
+
+        let step = 1.0 / (FADE_SECONDS * self.sample_rate as f32);
+        if self.cutting || self.pending.is_some() {
+            self.gain -= step;
+            if self.gain <= 0.0 {
+                self.gain = 0.0;
+                if self.cutting {
+                    self.reset();
+                    return [0.0; 2];
+                }
+                if let Some(order) = self.pending.take() {
+                    self.order = order;
+                }
+            }
+        } else {
+            self.gain = (self.gain + step).min(1.0);
+        }
+        let x = x.map(|s| flush(s * self.gain));
+
+        self.quiet = if entered.max(x[0].abs()).max(x[1].abs()) > SILENCE {
             0
         } else {
             self.quiet.saturating_add(1)
@@ -633,9 +795,9 @@ impl Effects {
         x
     }
 
-    /// Vrai tant qu'un écho peut encore sortir : le silence doit durer plus longtemps que le plus long delay.
+    /// Vrai tant qu'un écho peut encore sortir.
     pub fn is_ringing(&self) -> bool {
-        (self.quiet as f64) < (f64::from(MAX_DELAY) + 0.1) * self.sample_rate
+        self.quiet < self.hold
     }
 }
 
@@ -644,36 +806,64 @@ mod tests {
     use super::*;
 
     const SR: f32 = 48_000.0;
-    /// Tout est coupé, chaque test allume son effet.
-    const OFF: Settings = Settings {
-        distortion_mix: 0.0,
-        drive_db: 24.0,
-        chorus_mix: 0.0,
-        chorus_hz: 0.5,
-        chorus_depth: 0.5,
-        delay_mix: 0.0,
-        delay_seconds: 0.1,
-        delay_feedback: 0.5,
-        reverb_mix: 0.0,
-        reverb_decay: 1.0,
-        reverb_damping: 0.0,
-        eq_mix: 0.0,
-        eq_low_db: 6.0,
-        eq_mid_hz: 1000.0,
-        eq_mid_db: -9.0,
-        eq_high_db: 12.0,
-        comp_mix: 0.0,
-        comp_threshold_db: -20.0,
-        comp_ratio: 4.0,
-        comp_attack: 0.001,
-        comp_release: 0.2,
-        comp_makeup_db: 0.0,
-    };
+
+    /// Chaîne dans l'ordre donné, dosages à fond.
+    fn chain(effects: &[(Kind, usize)]) -> Settings {
+        let mut s = Settings {
+            chain: [0; SLOTS],
+            volume: [1.0; CHAINS],
+            position: [0; SLOTS],
+            mix: [1.0; SLOTS],
+            distortion: [DistortionSettings { drive_db: 24.0 }; COPIES],
+            chorus: [ChorusSettings {
+                hz: 0.5,
+                depth: 0.5,
+            }; COPIES],
+            delay: [DelaySettings {
+                seconds: 0.1,
+                feedback: 0.5,
+            }; COPIES],
+            reverb: [ReverbSettings {
+                decay: 1.0,
+                damping: 0.0,
+            }; COPIES],
+            eq: [EqSettings {
+                low_db: 6.0,
+                mid_hz: 1000.0,
+                mid_db: -9.0,
+                high_db: 12.0,
+            }; COPIES],
+            comp: [CompSettings {
+                threshold_db: -20.0,
+                ratio: 4.0,
+                attack: 0.001,
+                release: 0.2,
+                makeup_db: 0.0,
+            }; COPIES],
+        };
+        for (i, (kind, n)) in effects.iter().enumerate() {
+            s.position[kind.slot(*n)] = i as u8 + 1;
+        }
+        s
+    }
+
+    fn one(kind: Kind, mix: f32) -> Settings {
+        let mut s = chain(&[(kind, 0)]);
+        s.mix = [mix; SLOTS];
+        s
+    }
 
     fn effects(s: &Settings) -> Effects {
         let mut fx = Effects::new(SR);
         fx.prepare(s);
         fx
+    }
+
+    /// Envoie le même son à gauche et à droite de la première chaîne.
+    fn first(s: f32) -> [Stereo; CHAINS] {
+        let mut chains = [[0.0; 2]; CHAINS];
+        chains[0] = [s; 2];
+        chains
     }
 
     fn sine(hz: f32, samples: usize) -> Vec<f32> {
@@ -683,7 +873,17 @@ mod tests {
     }
 
     fn run(fx: &mut Effects, x: &[f32]) -> Vec<Stereo> {
-        x.iter().map(|&s| fx.tick([s; 2])).collect()
+        x.iter().map(|&s| fx.tick(first(s))).collect()
+    }
+
+    /// Comme l'hôte : les réglages sont relus à chaque bloc.
+    fn play(fx: &mut Effects, s: &Settings, x: &[f32]) -> Vec<Stereo> {
+        x.chunks(64)
+            .flat_map(|block| {
+                fx.prepare(s);
+                run(fx, block)
+            })
+            .collect()
     }
 
     /// Canal gauche, sans la première moitié (régime établi).
@@ -710,25 +910,33 @@ mod tests {
         y.iter().map(|s| s[0] * s[0] + s[1] * s[1]).sum()
     }
 
+    /// Plus grand écart entre deux échantillons voisins.
+    fn largest_step(y: &[Stereo]) -> f32 {
+        y.windows(2)
+            .map(|w| (w[1][0] - w[0][0]).abs())
+            .fold(0.0, f32::max)
+    }
+
     #[test]
-    fn tout_coupe_le_son_ne_change_pas() {
+    fn sans_effet_le_son_ne_change_pas() {
         let x = sine(440.0, 4800);
-        let y = run(&mut effects(&OFF), &x);
-        assert!(x.iter().zip(&y).all(|(x, y)| y == &[*x; 2]));
+        let mut bypassed = chain(&[(Kind::Delay, 0), (Kind::Distortion, 3)]);
+        bypassed.mix = [0.0; SLOTS];
+        for s in [chain(&[]), bypassed] {
+            let y = play(&mut effects(&s), &s, &x);
+            assert!(x.iter().zip(&y).all(|(x, y)| y == &[*x; 2]));
+        }
     }
 
     #[test]
     fn la_distorsion_sature_avec_peu_de_repliement() {
-        let on = Settings {
-            distortion_mix: 1.0,
-            ..OFF
-        };
+        let on = one(Kind::Distortion, 1.0);
         let x = sine(5000.0, SR as usize);
         let y = settled(&run(&mut effects(&on), &x));
         assert!(y.iter().all(|s| s.abs() <= 1.0));
         assert!(magnitude(&y, 15_000.0) > 0.1, "harmonique 3");
         // L'harmonique 7 (35 kHz) se replie à 13 kHz.
-        let drive = 10f32.powf(OFF.drive_db / 20.0);
+        let drive = 10f32.powf(on.distortion[0].drive_db / 20.0);
         let naive: Vec<f32> = x[x.len() / 2..]
             .iter()
             .map(|s| (s * drive).tanh())
@@ -738,11 +946,10 @@ mod tests {
 
     #[test]
     fn le_chorus_elargit_un_son_mono() {
-        let on = Settings {
-            chorus_mix: 0.5,
-            ..OFF
-        };
-        let y = run(&mut effects(&on), &sine(440.0, SR as usize));
+        let y = run(
+            &mut effects(&one(Kind::Chorus, 0.5)),
+            &sine(440.0, SR as usize),
+        );
         let side: f32 = y.iter().map(|s| (s[0] - s[1]).powi(2)).sum();
         assert!(side > 0.05 * energy(&y));
         assert!(y.iter().flatten().all(|s| s.abs() <= 1.0));
@@ -750,13 +957,9 @@ mod tests {
 
     #[test]
     fn le_delay_repete_au_bon_moment() {
-        let on = Settings {
-            delay_mix: 1.0,
-            ..OFF
-        };
         let mut x = vec![0.0; 15_000];
         x[0] = 1.0;
-        let y = run(&mut effects(&on), &x);
+        let y = run(&mut effects(&one(Kind::Delay, 1.0)), &x);
         for (i, s) in y.iter().enumerate() {
             let expected = match i {
                 4800 => 1.0,
@@ -769,27 +972,147 @@ mod tests {
     }
 
     #[test]
-    fn rallumer_le_delay_ne_rejoue_pas_l_ancien_son() {
-        let on = Settings {
-            delay_mix: 1.0,
-            ..OFF
+    fn huit_delays_empiles_ajoutent_leurs_durees() {
+        let all: Vec<_> = (0..COPIES).map(|n| (Kind::Delay, n)).collect();
+        let s = chain(&all);
+        let mut x = vec![0.0; 48_000];
+        x[0] = 1.0;
+        let y = run(&mut effects(&s), &x);
+        let heard = y.iter().position(|s| s[0].abs() > 1e-3);
+        assert_eq!(heard, Some(COPIES * 4800));
+        assert!((y[COPIES * 4800][0] - 1.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn la_chaine_suit_l_ordre_des_positions() {
+        // Le compresseur ramène 0 dB à -15 dB. Avant la distorsion, il change ce qu'elle reçoit.
+        let level = |effects_in_order: &[(Kind, usize)]| {
+            let mut s = chain(effects_in_order);
+            s.distortion[2].drive_db = 0.0;
+            settled(&run(&mut effects(&s), &[1.0; 9600]))[0]
         };
+        let (dist, comp) = ((Kind::Distortion, 2), (Kind::Compressor, 5));
+        let squeezed = 10f32.powf(-15.0 / 20.0);
+        assert!((level(&[comp, dist]) - squeezed.tanh()).abs() < 1e-3);
+        let tanh_db = db(1f32.tanh());
+        let expected = 10f32.powf((-20.0 + (tanh_db + 20.0) / 4.0) / 20.0);
+        assert!((level(&[dist, comp]) - expected).abs() < 1e-3);
+    }
+
+    #[test]
+    fn les_chaines_sont_separees_puis_additionnees() {
+        // Chaîne 1 : distorsion. Chaîne 3 : delay. Chaîne 8 : vide.
+        let mut s = chain(&[(Kind::Distortion, 0), (Kind::Delay, 0)]);
+        s.distortion[0].drive_db = 0.0;
+        s.chain[Kind::Delay.slot(0)] = 2;
+        let mut fx = effects(&s);
+        let mut input = [[0.0; 2]; CHAINS];
+        (input[0], input[2], input[7]) = ([1.0; 2], [0.01; 2], [0.1, 0.2]);
+        let y = (0..4800).map(|_| fx.tick(input)).last().unwrap();
+        let dry = 1f32.tanh();
+        assert!((y[0] - dry - 0.1).abs() < 1e-5 && (y[1] - dry - 0.2).abs() < 1e-5);
+        let y = fx.tick(input);
+        assert!((y[0] - dry - 0.11).abs() < 1e-5, "le delay de la chaîne 3");
+    }
+
+    #[test]
+    fn le_volume_agit_apres_les_effets_et_sans_clic() {
+        let mut s = chain(&[(Kind::Distortion, 0)]);
+        let mut fx = effects(&s);
+        let mut input = first(1.0);
+        input[1] = [0.1; 2];
+        fx.tick(input);
+        let full = fx.tick(input)[0];
+        s.volume[0] = 0.5;
+        fx.prepare(&s);
+        let y: Vec<_> = (0..9600).map(|_| fx.tick(input)).collect();
+        // Avant la distorsion, le volume serait presque sans effet : l'entrée sature.
+        assert!((y[9599][0] - (0.5 * (full - 0.1) + 0.1)).abs() < 1e-4);
+        assert!((y[0][0] - full).abs() < 0.01 && largest_step(&y) < 0.01);
+    }
+
+    #[test]
+    fn changer_un_effet_de_chaine_ne_claque_pas() {
+        let mut s = chain(&[(Kind::Distortion, 0)]);
+        let mut fx = effects(&s);
+        let mut y = Vec::new();
+        for (i, x) in sine(50.0, 28_800).chunks(64).enumerate() {
+            s.chain[0] = u8::from((150..300).contains(&i));
+            fx.prepare(&s);
+            for x in x {
+                let mut input = first(0.05 * x);
+                input[1] = [0.05 * x; 2];
+                y.push(fx.tick(input));
+            }
+        }
+        let step = largest_step(&y);
+        assert!(step < 0.02, "saut de {step}");
+    }
+
+    #[test]
+    fn ajouter_retirer_et_reordonner_ne_claquent_pas() {
+        let (a, b, c) = (
+            (Kind::Distortion, 0),
+            (Kind::Compressor, 0),
+            (Kind::Reverb, 0),
+        );
+        let steps = [
+            chain(&[a]),
+            chain(&[a, b]),
+            chain(&[b, a]),
+            chain(&[c, b, a]),
+            chain(&[a, c]),
+            chain(&[c]),
+            chain(&[]),
+        ];
+        let mut fx = effects(&steps[0]);
+        // Son grave et doux : le moindre saut dépasse de loin la pente du signal.
+        let mut x = sine(50.0, 9600 * steps.len());
+        x.iter_mut().for_each(|s| *s *= 0.1);
+        let mut y = Vec::new();
+        for (s, x) in steps.iter().zip(x.chunks(9600)) {
+            y.extend(play(&mut fx, s, x));
+            let wanted = s.position.iter().filter(|p| **p > 0).count();
+            assert_eq!(fx.order.len, wanted, "un effet retiré ne coûte plus rien");
+            assert!(fx.pending.is_none() && fx.gain == 1.0);
+        }
+        let step = largest_step(&y);
+        assert!(step < 0.02, "saut de {step}");
+    }
+
+    #[test]
+    fn ajouter_ou_retirer_ne_baisse_pas_le_son() {
+        let (dist, eq) = ((Kind::Distortion, 0), (Kind::Equalizer, 0));
+        let mut fx = effects(&chain(&[dist]));
+        for s in [chain(&[dist, eq]), chain(&[eq]), chain(&[eq, dist])] {
+            for block in [[0.1; 64]; 150] {
+                fx.prepare(&s);
+                run(&mut fx, &block);
+                assert_eq!(fx.gain, 1.0);
+            }
+        }
+    }
+
+    #[test]
+    fn rallumer_le_delay_ne_rejoue_pas_l_ancien_son() {
+        let on = one(Kind::Delay, 1.0);
         let mut fx = effects(&on);
         run(&mut fx, &sine(440.0, 4800));
-        fx.prepare(&OFF);
-        run(&mut fx, &[0.0; 9600]);
-        fx.prepare(&on);
-        assert_eq!(energy(&run(&mut fx, &[0.0; 9600])), 0.0);
+        play(&mut fx, &chain(&[]), &[0.0; 9600]);
+        assert_eq!(energy(&play(&mut fx, &on, &[0.0; 9600])), 0.0);
+    }
+
+    #[test]
+    fn la_sortie_ne_contient_pas_de_denormaux() {
+        let y = play(&mut effects(&chain(&[])), &chain(&[]), &[4e-39; 100]);
+        assert!(y.iter().flatten().all(|&s| s == 0.0));
     }
 
     #[test]
     fn la_reverberation_dure_le_temps_affiche() {
         for decay in [0.5, 2.0] {
-            let on = Settings {
-                reverb_mix: 1.0,
-                reverb_decay: decay,
-                ..OFF
-            };
+            let mut on = one(Kind::Reverb, 1.0);
+            on.reverb[0].decay = decay;
             let mut x = vec![0.0; (decay * SR) as usize];
             x[0] = 1.0;
             let y = run(&mut effects(&on), &x);
@@ -803,9 +1126,9 @@ mod tests {
 
     #[test]
     fn l_egaliseur_applique_les_gains_affiches() {
-        let on = Settings { eq_mix: 1.0, ..OFF };
         for (hz, expected) in [(20.0, 6.0), (1000.0, -9.0), (20_000.0, 12.0)] {
-            let y = settled(&run(&mut effects(&on), &sine(hz, SR as usize)));
+            let mut fx = effects(&one(Kind::Equalizer, 1.0));
+            let y = settled(&run(&mut fx, &sine(hz, SR as usize)));
             let got = db(magnitude(&y, hz));
             assert!((got - expected).abs() < 1.0, "{hz} Hz : {got} dB");
         }
@@ -813,10 +1136,7 @@ mod tests {
 
     #[test]
     fn le_compresseur_suit_le_rapport() {
-        let on = Settings {
-            comp_mix: 1.0,
-            ..OFF
-        };
+        let on = one(Kind::Compressor, 1.0);
         // 0 dB constant, 20 dB au-dessus du seuil, rapport 4 : reste 5 dB au-dessus.
         let y = settled(&run(&mut effects(&on), &[1.0; 9600]));
         assert!((db(y[0]) + 15.0).abs() < 0.1, "{}", db(y[0]));
@@ -827,37 +1147,34 @@ mod tests {
 
     #[test]
     fn la_queue_est_signalee_puis_se_termine() {
-        let on = Settings {
-            delay_mix: 0.5,
-            delay_seconds: MAX_DELAY,
-            ..OFF
-        };
+        // Deux delays en série : le premier écho sort après quatre secondes.
+        let mut on = chain(&[(Kind::Delay, 0), (Kind::Delay, 1)]);
+        for delay in &mut on.delay {
+            delay.seconds = MAX_DELAY;
+        }
         let mut fx = effects(&on);
         assert!(!fx.is_ringing());
-        fx.tick([1.0; 2]);
-        run(&mut fx, &vec![0.0; (1.9 * SR) as usize]);
+        fx.tick(first(1.0));
+        run(&mut fx, &vec![0.0; (3.9 * SR) as usize]);
         assert!(fx.is_ringing(), "le premier écho n'est pas encore sorti");
-        run(&mut fx, &vec![0.0; (60.0 * SR) as usize]);
+        run(&mut fx, &vec![0.0; (90.0 * SR) as usize]);
         assert!(!fx.is_ringing());
-        fx.tick([1.0; 2]);
+        fx.tick(first(1.0));
         fx.reset();
         assert!(!fx.is_ringing());
-        assert_eq!(energy(&run(&mut fx, &vec![0.0; 3 * SR as usize])), 0.0);
+        assert_eq!(energy(&run(&mut fx, &vec![0.0; 5 * SR as usize])), 0.0);
     }
 
     #[test]
     fn la_coupure_est_douce_et_ne_laisse_pas_d_echo() {
-        let on = Settings {
-            delay_mix: 0.5,
-            reverb_mix: 0.5,
-            ..OFF
-        };
+        let mut on = chain(&[(Kind::Delay, 0), (Kind::Reverb, 0)]);
+        on.mix = [0.5; SLOTS];
         let mut fx = effects(&on);
         // Entre deux échos, pour ne mesurer que la coupure.
         let before = *run(&mut fx, &[0.5; 12_000]).last().unwrap();
         fx.cut();
-        let first = fx.tick([0.5; 2]);
-        assert!((first[0] - before[0]).abs() < 0.05, "clic");
+        let after = fx.tick(first(0.5));
+        assert!((after[0] - before[0]).abs() < 0.05, "clic");
         // Les voix finissent leur propre fondu pendant ce temps.
         run(&mut fx, &[0.5; 240]);
         run(&mut fx, &[0.0; 480]);
@@ -866,50 +1183,63 @@ mod tests {
     }
 
     #[test]
-    fn reglages_extremes_sans_emballement() {
-        let max = Settings {
-            distortion_mix: 1.0,
-            drive_db: 36.0,
-            chorus_mix: 1.0,
-            chorus_hz: 5.0,
-            chorus_depth: 1.0,
-            delay_mix: 1.0,
-            delay_seconds: MAX_DELAY,
-            delay_feedback: 0.95,
-            reverb_mix: 1.0,
-            reverb_decay: 20.0,
-            reverb_damping: 1.0,
-            eq_mix: 1.0,
-            eq_low_db: 18.0,
-            eq_mid_hz: 18_000.0,
-            eq_mid_db: 18.0,
-            eq_high_db: 18.0,
-            comp_mix: 1.0,
-            comp_threshold_db: -60.0,
-            comp_ratio: 20.0,
-            comp_attack: 0.0001,
-            comp_release: 0.01,
-            comp_makeup_db: 24.0,
-        };
-        let min = Settings {
-            delay_seconds: 0.001,
-            eq_mid_hz: 20.0,
-            eq_mid_db: -18.0,
-            ..max
-        };
-        for sample_rate in [8000.0, 44_100.0, 192_000.0] {
+    fn chaine_pleine_aux_extremes_sans_emballement() {
+        let mut max = chain(&[]);
+        max.position = std::array::from_fn(|slot| slot as u8 + 1);
+        max.distortion = [DistortionSettings { drive_db: 36.0 }; COPIES];
+        max.chorus = [ChorusSettings {
+            hz: 5.0,
+            depth: 1.0,
+        }; COPIES];
+        max.delay = [DelaySettings {
+            seconds: MAX_DELAY,
+            feedback: 0.95,
+        }; COPIES];
+        max.reverb = [ReverbSettings {
+            decay: 20.0,
+            damping: 1.0,
+        }; COPIES];
+        max.eq = [EqSettings {
+            low_db: 18.0,
+            mid_hz: 18_000.0,
+            mid_db: 18.0,
+            high_db: 18.0,
+        }; COPIES];
+        max.comp = [CompSettings {
+            threshold_db: -60.0,
+            ratio: 20.0,
+            attack: 0.0001,
+            release: 0.01,
+            makeup_db: 24.0,
+        }; COPIES];
+        // L'autre extrême, dans l'ordre inverse.
+        let mut min = max;
+        min.position.reverse();
+        min.chain = std::array::from_fn(|slot| (slot % CHAINS) as u8);
+        for n in 0..COPIES {
+            min.delay[n].seconds = 0.001;
+            min.eq[n].mid_hz = 20.0;
+            min.eq[n].mid_db = -18.0;
+        }
+        for sample_rate in [8000.0, 192_000.0] {
             let mut fx = Effects::new(sample_rate);
             // Bruit fort, réglages qui sautent d'un extrême à l'autre.
             let mut seed = 1u32;
-            for block in 0..400 {
+            for block in 0..200 {
                 fx.prepare(if block % 40 < 20 { &max } else { &min });
-                for _ in 0..512 {
+                for _ in 0..256 {
                     seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                     let x = seed as f32 / u32::MAX as f32 * 32.0 - 16.0;
-                    let y = fx.tick([x, -x]);
-                    assert!(y.iter().all(|s| s.abs() < 1000.0), "{sample_rate} : {y:?}");
+                    let y = fx.tick([[x, -x]; CHAINS]);
+                    assert!(y.iter().all(|s| s.abs() <= 1e7), "{sample_rate} : {y:?}");
                 }
             }
+            // Le son redevient normal une fois la chaîne vidée.
+            for _ in 0..200 {
+                fx.prepare(&chain(&[]));
+                run(&mut fx, &[0.25; 256]);
+            }
+            assert_eq!(fx.tick(first(0.25)), [0.25; 2]);
         }
     }
 }

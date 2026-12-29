@@ -4,6 +4,7 @@ use std::f32::consts::TAU;
 
 use nice_plug::prelude::Enum;
 
+use crate::effects::CHAINS;
 use crate::envelope::{Adsr, Envelope, Rates};
 use crate::filter::{Coeffs, Filter, FilterType};
 use crate::modulation::{Modulator, VoiceMod};
@@ -164,11 +165,19 @@ pub struct Patch {
     pub volume: [Volume; VOLUMES],
     /// Filtre de chaque source et son type ; `None` pour aucun.
     pub filter: [Route; SOURCES],
+    /// Chaîne d'effets de chaque source, à partir de zéro.
+    pub chain: [usize; SOURCES],
     /// Enveloppe commune à tous les filtres.
     pub filter_env: Adsr,
     pub mono: bool,
     /// Durée du glissando en secondes, 0 pour aucun.
     pub glide: f32,
+}
+
+impl Patch {
+    fn route(&self) -> [(Route, usize); SOURCES] {
+        std::array::from_fn(|s| (self.filter[s], self.chain[s]))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -443,8 +452,8 @@ pub struct Engine {
     unison: [Unison; OSCS],
     /// Fondu d'activation de chaque source, de 0 à 1.
     gate: [f32; SOURCES],
-    /// Filtre où passe chaque source. Il ne change que lorsque `gate` est à zéro.
-    route: [Route; SOURCES],
+    /// Filtre et chaîne d'effets où passe chaque source. Ils ne changent que lorsque `gate` est à zéro.
+    route: [(Route, usize); SOURCES],
     volume_rates: [Rates; VOLUMES],
     filter_rates: Rates,
     next_age: u64,
@@ -502,13 +511,14 @@ impl Engine {
                     env: ENV,
                 }; VOLUMES],
                 filter: [None; SOURCES],
+                chain: [0; SOURCES],
                 filter_env: ENV,
                 mono: false,
                 glide: 0.0,
             },
             unison: [Unison::new(&OSC); OSCS],
             gate: [0.0; SOURCES],
-            route: [None; SOURCES],
+            route: [(None, 0); SOURCES],
             volume_rates: [Rates::default(); VOLUMES],
             filter_rates: Rates::default(),
             next_age: 0,
@@ -792,23 +802,24 @@ impl Engine {
         // Sans note en cours, rien à fondre : la première garde toute son attaque.
         if self.active_voices() == 0 {
             self.gate = p.on.map(|on| if on { 1.0 } else { 0.0 });
-            self.route = p.filter;
+            self.route = p.route();
         }
     }
 
-    /// Rend un échantillon, gauche et droite.
-    pub fn tick(&mut self, mix: &Mix) -> [f32; 2] {
+    /// Rend un échantillon par chaîne d'effets, gauche et droite.
+    pub fn tick(&mut self, mix: &Mix) -> [[f32; 2]; CHAINS] {
         let osc_gains: [_; OSCS] =
             std::array::from_fn(|o| self.unison[o].gains(mix.source[o].pan, mix.osc[o].width));
         let pans = mix.source.map(|m| pan_gains(m.pan));
         let fade_step = 1.0 / (FADE_SECONDS * self.sample_rate);
+        let wanted = self.patch.route();
         for s in 0..SOURCES {
             let on = self.patch.on[s];
-            let moving = self.route[s] != self.patch.filter[s];
+            let moving = self.route[s] != wanted[s];
             let step = if on && !moving { fade_step } else { -fade_step };
             self.gate[s] = (self.gate[s] + step).clamp(0.0, 1.0);
             if moving && self.gate[s] == 0.0 {
-                self.route[s] = self.patch.filter[s];
+                self.route[s] = wanted[s];
                 for v in self.voices.iter_mut().flatten() {
                     v.filter[s] = Filter::default();
                 }
@@ -818,7 +829,7 @@ impl Engine {
                 }
             }
         }
-        let mut out = [0.0; 2];
+        let mut out = [[0.0; 2]; CHAINS];
         let update = self.modulation.tick();
         for slot in &mut self.voices {
             let Some(v) = slot else { continue };
@@ -842,7 +853,10 @@ impl Engine {
             v.filter_env.advance(&self.filter_rates);
 
             let mut coeffs: [Option<Coeffs>; FILTERS] = [None; FILTERS];
-            let mut sum = [0.0; 2];
+            if v.dying {
+                v.fade -= fade_step;
+            }
+            let voice_gain = v.velocity * v.fade.max(0.0);
             for (s, m) in mix.source.iter().enumerate() {
                 let volume = &v.volume[volume_of(s)];
                 // L'oscillateur suivant module celui-ci, le dernier est modulé par le premier : `s` module donc le précédent.
@@ -897,7 +911,8 @@ impl Engine {
                     }
                     x = [x[0] * pans[s][0], x[1] * pans[s][1]];
                 }
-                if let Some((f, kind)) = self.route[s] {
+                let (filter, chain) = self.route[s];
+                if let Some((f, kind)) = filter {
                     let coeffs = coeffs[f].get_or_insert_with(|| {
                         let m = &mix.filter[f];
                         let semis = m.amount * v.filter_env.level + v.modulation.cutoff(f);
@@ -907,17 +922,13 @@ impl Engine {
                     x = v.filter[s].process(kind, coeffs, x);
                 }
                 let level = (m.level + v.modulation.level(s)).clamp(0.0, 1.0);
-                let gain = level * volume.env.level * self.gate[s];
-                sum[0] += x[0] * gain;
-                sum[1] += x[1] * gain;
+                let gain = level * volume.env.level * self.gate[s] * voice_gain;
+                out[chain][0] += x[0] * gain;
+                out[chain][1] += x[1] * gain;
             }
             if v.dying {
-                v.fade -= fade_step;
                 alive &= v.fade > 0.0;
             }
-            let gain = v.velocity * v.fade.max(0.0);
-            out[0] += sum[0] * gain;
-            out[1] += sum[1] * gain;
             if !alive {
                 if v.age + 1 == self.next_age {
                     self.last_pitch = Some(v.pitch);
@@ -990,7 +1001,9 @@ mod tests {
 
     fn render_stereo(e: &mut Engine, patch: &Patch, mix: &Mix, samples: usize) -> Vec<[f32; 2]> {
         e.prepare(patch);
-        (0..samples).map(|_| e.tick(mix)).collect()
+        // Somme des chaînes, comme à la sortie d'effets vides.
+        let sum = |x: [[f32; 2]; CHAINS]| [0, 1].map(|c| x.iter().map(|x| x[c]).sum());
+        (0..samples).map(|_| sum(e.tick(mix))).collect()
     }
 
     /// Canal gauche.
@@ -1301,6 +1314,47 @@ mod tests {
         assert!(magnitude(&x[14_000..24_000], 55.0) < 0.3);
         assert!(magnitude(&x[26_000..36_000], 55.0) > 0.9);
         assert!(magnitude(&x[38_000..48_000], 55.0) > 0.9);
+    }
+
+    #[test]
+    fn chaque_source_sort_dans_sa_chaine_et_en_change_sans_claquer() {
+        let mut p = patch();
+        p.on = [true; SOURCES];
+        p.chain = std::array::from_fn(|s| s % CHAINS);
+        for s in 0..SOURCES {
+            let mut e = engine();
+            e.prepare(&p);
+            e.note_on(69, 0, None, 1.0);
+            let mix = only(&[s]);
+            let mut energy = [0.0; CHAINS];
+            for _ in 0..4_800 {
+                for (sum, x) in energy.iter_mut().zip(e.tick(&mix)) {
+                    *sum += x[0] * x[0];
+                }
+            }
+            for (c, energy) in energy.into_iter().enumerate() {
+                assert_eq!(energy > 0.0, c == p.chain[s], "source {s}, chaîne {c}");
+            }
+        }
+
+        // Deux chaînes, une seule source : aucune des deux ne saute et la voix continue.
+        let mut p = patch();
+        let mut e = engine();
+        e.prepare(&p);
+        e.note_on(33, 0, None, 1.0);
+        let mut sound = [vec![], vec![]];
+        for chain in [0, 1] {
+            p.chain[0] = chain;
+            e.prepare(&p);
+            for _ in 0..12_436 {
+                let x = e.tick(&SINE);
+                sound[0].push(x[0][0]);
+                sound[1].push(x[1][0]);
+            }
+        }
+        assert!(jump(&sound[0]) < 0.03 && jump(&sound[1]) < 0.03);
+        assert!(rms(&sound[0][13_000..]) == 0.0 && rms(&sound[1][13_000..]) > 0.5);
+        assert_eq!(e.active_voices(), 1);
     }
 
     #[test]

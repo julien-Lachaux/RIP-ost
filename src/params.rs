@@ -5,7 +5,7 @@ use std::sync::Arc;
 use nice_plug::prelude::*;
 
 use crate::dsp::{FILTERS, MAX_UNISON, NOISES, OSCS, Route, SOURCES, SubWave, Volume};
-use crate::effects_params::EffectsParams;
+use crate::effects_params::{EffectsParams, chain};
 use crate::filter::FilterType;
 use crate::modulation::HostTarget;
 use crate::modulation::params::{EnvParams, ModParams};
@@ -118,6 +118,8 @@ pub struct SubParams {
     pub volume: VolumeParams,
     #[id = "filter"]
     pub filter: EnumParam<FilterChoice>,
+    #[id = "chain"]
+    pub chain: IntParam,
 }
 
 #[derive(Params)]
@@ -144,6 +146,8 @@ pub struct NoiseParams {
     pub volume: VolumeParams,
     #[id = "noise_filter"]
     pub filter: EnumParam<FilterChoice>,
+    #[id = "noise_chain"]
+    pub chain: IntParam,
 }
 
 #[derive(Params)]
@@ -176,6 +180,8 @@ pub struct OscParams {
     pub warp_amount: FloatParam,
     #[id = "filter"]
     pub filter: EnumParam<FilterChoice>,
+    #[id = "chain"]
+    pub chain: IntParam,
 }
 
 /// Réglages communs à toutes les sources.
@@ -184,6 +190,7 @@ pub struct SourceParams<'a> {
     pub level: &'a FloatParam,
     pub pan: &'a FloatParam,
     pub filter: &'a EnumParam<FilterChoice>,
+    pub chain: &'a IntParam,
 }
 
 impl SynthParams {
@@ -204,6 +211,7 @@ impl SynthParams {
                     level: &$p.level,
                     pan: &$p.pan,
                     filter: &$p.filter,
+                    chain: &$p.chain,
                 }
             };
         }
@@ -259,6 +267,7 @@ impl NoiseParams {
             track: switch(format!("{name} Suivi du clavier"), false),
             volume: VolumeParams::new(&name),
             filter: filter_choice(&name),
+            chain: chain(&name),
         }
     }
 }
@@ -275,6 +284,7 @@ impl Default for SubParams {
             phase: percent("Sub Phase", 0.0),
             volume: VolumeParams::new("Sub"),
             filter: filter_choice("Sub"),
+            chain: chain("Sub"),
         }
     }
 }
@@ -323,6 +333,7 @@ impl OscParams {
             warp: EnumParam::new(format!("Osc {n} Déformation"), WarpMode::Off),
             warp_amount: percent(format!("Osc {n} Quantité de déformation"), 0.0),
             filter: filter_choice(&format!("Osc {n}")),
+            chain: chain(&format!("Osc {n}")),
         }
     }
 }
@@ -341,19 +352,7 @@ impl Default for SynthParams {
             env: EnvParams::new("Env 1", 0.7),
             filters: std::array::from_fn(|f| FilterParams::new(f + 1)),
             filter_env: EnvParams::new("Filtres", 0.5),
-            gain: FloatParam::new(
-                "Gain",
-                util::db_to_gain(-12.0),
-                FloatRange::Skewed {
-                    min: 0.0,
-                    max: 1.0,
-                    factor: 0.4,
-                },
-            )
-            .with_smoother(SmoothingStyle::Linear(10.0))
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_gain_to_db(1))
-            .with_string_to_value(formatters::s2v_f32_gain_to_db()),
+            gain: volume("Gain", util::db_to_gain(-12.0)),
             effects: EffectsParams::default(),
             mono: BoolParam::new("Mode", false)
                 .with_value_to_string(Arc::new(|mono| if mono { "Mono" } else { "Poly" }.into()))
@@ -417,6 +416,23 @@ impl FilterParams {
             .with_step_size(0.1),
         }
     }
+}
+
+/// Volume de -∞ à 0 dB.
+pub(crate) fn volume(name: impl Into<String>, default: f32) -> FloatParam {
+    FloatParam::new(
+        name,
+        default,
+        FloatRange::Skewed {
+            min: 0.0,
+            max: 1.0,
+            factor: 0.4,
+        },
+    )
+    .with_smoother(SmoothingStyle::Linear(10.0))
+    .with_unit(" dB")
+    .with_value_to_string(formatters::v2s_f32_gain_to_db(1))
+    .with_string_to_value(formatters::s2v_f32_gain_to_db())
 }
 
 fn filter_choice(source: &str) -> EnumParam<FilterChoice> {
@@ -493,6 +509,9 @@ mod tests {
             "sub_delay",
             "sub_attack",
             "sub_filter",
+            "chain_3",
+            "sub_chain",
+            "noise_chain_2",
             "noise_loop_2",
             "noise_delay_1",
             "noise_release_2",
