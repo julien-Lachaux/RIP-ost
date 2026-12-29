@@ -32,14 +32,17 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 
 ## Jalon 3 : modulation
 
-- [ ] Trois enveloppes, quatre LFO dessinables et synchronisables au tempo
-- [ ] Matrice de modulation, puis glisser-déposer d'une source sur un réglage comme dans Vital
-- [ ] Vélocité, aftertouch, molette et quatre macros comme sources
-- [ ] Modulation par note en CLAP
+- [x] Moteur : trois enveloppes, quatre LFO dessinables et synchronisables au tempo
+- [x] Moteur : matrice de 16 connexions vers la position, le niveau et la hauteur des oscillateurs, la coupure et la résonance du filtre
+- [x] Vélocité, aftertouch, molette et quatre macros comme sources
+- [x] Modulation par note en CLAP : position, niveau, accord et macros
+- [ ] Essai de la modulation par note dans un hôte CLAP qui la gère
+- [ ] Interface : dessin des LFO, matrice, glisser-déposer d'une source sur un réglage comme dans Vital
 
 ## Jalon 4 : wavetables et presets
 
-- [ ] Import de wavetables WAV, dont le découpage en trames de 2048 échantillons utilisé par Serum
+- [x] Import de wavetables WAV, dont le découpage en trames de 2048 échantillons utilisé par Serum
+- [ ] Fuzzing du lecteur WAV avec `cargo-fuzz` (en attendant, un test abîme l'en-tête au hasard)
 - [x] Modes de déformation (sync, bend, FM entre oscillateurs)
 - [ ] Navigateur de presets et banque d'origine
 - [ ] Éditeur de wavetables
@@ -48,7 +51,9 @@ Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taill
 
 ## Jalon 5 : effets et version 1.0
 
-- [ ] Distorsion, chorus, delay, réverbération, égaliseur, compresseur
+- [x] Distorsion, chorus, delay, réverbération, égaliseur, compresseur
+- [ ] Réglages des effets dans la fenêtre du plugin
+- [ ] Delay synchronisé au tempo
 - [ ] Mesure du coût processeur à 16 voix avec unisson, SIMD si la mesure le justifie
 - [ ] Archive Linux publiée avec ses sommes de contrôle, `cargo audit` en CI
 

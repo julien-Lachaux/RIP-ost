@@ -1,0 +1,355 @@
+//! Wavetables de l'utilisateur : recherche dans son dossier, préparation pour le moteur, passage au thread audio.
+
+use std::f32::consts::TAU;
+use std::fs::File;
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
+use std::sync::RwLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crossbeam_utils::atomic::AtomicCell;
+use nice_plug::params::persist::PersistentField;
+
+use crate::dsp::{MIP_LEVELS, TABLE_LEN, Wavetable};
+use crate::wav;
+
+const _: () = assert!(TABLE_LEN == wav::FRAME_LEN);
+
+/// Bornes du parcours du dossier, pour que le menu reste rapide.
+const MAX_LISTED: usize = 2000;
+const MAX_DEPTH: usize = 4;
+
+/// Wavetable choisie pour un oscillateur. Son nom, relatif au dossier de l'utilisateur, est enregistré dans le projet.
+#[derive(Default)]
+pub struct WavetableSlot {
+    /// `None` pour la table intégrée.
+    name: RwLock<Option<String>>,
+    /// Raison du dernier échec, à montrer à l'utilisateur.
+    error: RwLock<Option<String>>,
+    requested: AtomicBool,
+    ready: AtomicCell<Option<Box<Wavetable>>>,
+}
+
+impl WavetableSlot {
+    pub fn name(&self) -> Option<String> {
+        self.name.read().unwrap().clone()
+    }
+
+    pub fn error(&self) -> Option<String> {
+        self.error.read().unwrap().clone()
+    }
+
+    /// La table est chargée au prochain passage du thread audio, qui en fait la demande.
+    pub fn select(&self, name: Option<String>) {
+        *self.name.write().unwrap() = name;
+        self.requested.store(true, Ordering::Release);
+    }
+
+    /// Vrai une seule fois après chaque changement de nom. Sans attente : utilisable sur le thread audio.
+    pub fn take_request(&self) -> bool {
+        self.requested.swap(false, Ordering::AcqRel)
+    }
+
+    /// Table prête à jouer, s'il y en a une nouvelle. Sans attente : utilisable sur le thread audio.
+    pub fn take_ready(&self) -> Option<Box<Wavetable>> {
+        self.ready.take()
+    }
+
+    /// Lit et prépare la table demandée. Lent, avec accès disque : jamais sur le thread audio. En cas d'échec, la table
+    /// intégrée est jouée et le nom est gardé, pour que le projet retrouve sa wavetable quand le fichier revient.
+    pub fn load(&self) {
+        let result = self.name().map(|name| {
+            let dir = user_dir().ok_or("dossier personnel introuvable")?;
+            load_from(&dir, &name)
+        });
+        let (table, error) = match result {
+            None => (Wavetable::new(), None),
+            Some(Ok(table)) => (table, None),
+            Some(Err(e)) => (Wavetable::new(), Some(e)),
+        };
+        *self.error.write().unwrap() = error;
+        self.ready.store(Some(Box::new(table)));
+    }
+}
+
+impl PersistentField<'_, Option<String>> for WavetableSlot {
+    fn set(&self, name: Option<String>) {
+        self.select(name);
+    }
+
+    fn map<F: Fn(&Option<String>) -> R, R>(&self, f: F) -> R {
+        f(&self.name.read().unwrap())
+    }
+}
+
+/// `$XDG_DATA_HOME/rip-ost/wavetables`, donc `~/.local/share/rip-ost/wavetables` par défaut.
+pub fn user_dir() -> Option<PathBuf> {
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| Some(std::env::home_dir()?.join(".local/share")))?;
+    Some(data.join("rip-ost/wavetables"))
+}
+
+/// Fichiers WAV du dossier de l'utilisateur, créé au besoin, par chemin relatif trié.
+pub fn list() -> Vec<String> {
+    let Some(dir) = user_dir() else {
+        return Vec::new();
+    };
+    let _ = std::fs::create_dir_all(&dir);
+    list_in(&dir)
+}
+
+fn list_in(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut folders = vec![(String::new(), 1)];
+    while let Some((folder, depth)) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(dir.join(&folder)) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let (Ok(kind), Ok(name)) = (entry.file_type(), entry.file_name().into_string()) else {
+                continue;
+            };
+            let is_wav = Path::new(&name)
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("wav"));
+            let path = format!("{folder}{name}");
+            // Un lien symbolique n'est ni un dossier ni un fichier ici : il n'est pas suivi.
+            if kind.is_dir() && depth < MAX_DEPTH {
+                folders.push((path + "/", depth + 1));
+            } else if kind.is_file() && is_wav {
+                found.push(path);
+            }
+            if found.len() == MAX_LISTED {
+                folders.clear();
+                break;
+            }
+        }
+    }
+    found.sort_unstable();
+    found
+}
+
+/// `name` vient du projet, donc d'une source non fiable : le fichier doit se trouver sous `dir`, liens suivis.
+fn load_from(dir: &Path, name: &str) -> Result<Wavetable, String> {
+    let name = Path::new(name);
+    if !name.components().all(|c| matches!(c, Component::Normal(_))) {
+        return Err("chemin hors du dossier des wavetables".into());
+    }
+    let dir = dir.canonicalize().map_err(|e| e.to_string())?;
+    let path = dir.join(name).canonicalize().map_err(|e| e.to_string())?;
+    if !path.starts_with(&dir) {
+        return Err("chemin hors du dossier des wavetables".into());
+    }
+    // Avant d'ouvrir : l'ouverture d'un tube nommé attendrait sans fin.
+    if !path.is_file() {
+        return Err("ce n'est pas un fichier".into());
+    }
+    let mut bytes = Vec::new();
+    File::open(&path)
+        .and_then(|f| f.take(wav::MAX_FILE_LEN + 1).read_to_end(&mut bytes))
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > wav::MAX_FILE_LEN {
+        return Err("fichier de plus de 8 Mio".into());
+    }
+    Ok(analyse(&wav::parse(&bytes)?))
+}
+
+/// Décline chaque trame en versions limitées en bande. La composante continue et l'harmonique 1024 sont retirées.
+fn analyse(samples: &[f32]) -> Wavetable {
+    let twiddles: Vec<Complex> = (0..TABLE_LEN / 2)
+        .map(|i| {
+            let (sin, cos) = (-TAU * i as f32 / TABLE_LEN as f32).sin_cos();
+            (cos, sin)
+        })
+        .collect();
+    let frames = samples
+        .as_chunks::<TABLE_LEN>()
+        .0
+        .iter()
+        .map(|frame| {
+            let mut spectrum: Vec<Complex> = frame.iter().map(|&s| (s, 0.0)).collect();
+            fft(&mut spectrum, &twiddles);
+            (0..MIP_LEVELS)
+                .map(|level| {
+                    // Synthèse par la même transformée : la partie réelle est inchangée si on conjugue le spectre.
+                    let mut x = vec![(0.0, 0.0); TABLE_LEN];
+                    for h in 1..=(1 << level).min(TABLE_LEN / 2 - 1) {
+                        x[h] = (spectrum[h].0, -spectrum[h].1);
+                    }
+                    fft(&mut x, &twiddles);
+                    let mut wave = [0.0; TABLE_LEN + 1];
+                    for (s, x) in wave.iter_mut().zip(&x) {
+                        *s = x.0 * 2.0 / TABLE_LEN as f32;
+                    }
+                    wave[TABLE_LEN] = wave[0];
+                    wave
+                })
+                .collect()
+        })
+        .collect();
+    Wavetable { frames }
+}
+
+type Complex = (f32, f32);
+
+/// Transformée de Fourier rapide (Cooley-Tukey, base 2) sur place, pour `TABLE_LEN` points.
+fn fft(x: &mut [Complex], twiddles: &[Complex]) {
+    let n = x.len();
+    for i in 0..n {
+        let j = i.reverse_bits() >> (usize::BITS - n.trailing_zeros());
+        if i < j {
+            x.swap(i, j);
+        }
+    }
+    let mut half = 1;
+    while half < n {
+        for block in x.chunks_exact_mut(2 * half) {
+            let (low, high) = block.split_at_mut(half);
+            let steps = twiddles.iter().step_by(n / (2 * half));
+            for ((a, b), w) in low.iter_mut().zip(high).zip(steps) {
+                let t = (b.0 * w.0 - b.1 * w.1, b.0 * w.1 + b.1 * w.0);
+                *b = (a.0 - t.0, a.1 - t.1);
+                *a = (a.0 + t.0, a.1 + t.1);
+            }
+        }
+        half *= 2;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    /// Dossier temporaire propre à un test, effacé à la fin.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("rip-ost-{}-{name}", std::process::id()));
+            fs::create_dir_all(dir.join("tables/pack")).unwrap();
+            Self(dir)
+        }
+
+        fn tables(&self) -> PathBuf {
+            self.0.join("tables")
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn harmonic(h: usize) -> impl Iterator<Item = f32> {
+        (0..TABLE_LEN).map(move |i| (TAU * (h * i % TABLE_LEN) as f32 / TABLE_LEN as f32).sin())
+    }
+
+    #[test]
+    fn chaque_niveau_ne_garde_que_ses_harmoniques() {
+        // Fondamentale, harmonique 3 et composante continue, puis une seconde trame.
+        let mut samples: Vec<f32> = harmonic(1)
+            .zip(harmonic(3))
+            .map(|(a, b)| 0.5 * a + 0.25 * b + 0.2)
+            .collect();
+        samples.extend(harmonic(1000));
+        let table = analyse(&samples);
+        assert_eq!(table.frames.len(), 2);
+        let close = |wave: &[f32; TABLE_LEN + 1], expected: &dyn Fn(usize) -> f32| {
+            wave.iter()
+                .enumerate()
+                .all(|(i, s)| (s - expected(i % TABLE_LEN)).abs() < 1e-4)
+        };
+        let one: Vec<f32> = harmonic(1).collect();
+        let three: Vec<f32> = harmonic(3).collect();
+        let high: Vec<f32> = harmonic(1000).collect();
+        assert!(close(&table.frames[0][0], &|i| 0.5 * one[i]));
+        assert!(close(&table.frames[0][1], &|i| 0.5 * one[i]));
+        assert_eq!(table.frames[0].len(), MIP_LEVELS);
+        for wave in &table.frames[0][2..] {
+            let full = |i: usize| 0.5 * one[i] + 0.25 * three[i];
+            assert!(close(wave, &full));
+        }
+        assert!(close(&table.frames[1][9], &|_| 0.0));
+        assert!(close(&table.frames[1][10], &|i| high[i]));
+    }
+
+    #[test]
+    fn ne_sort_pas_du_dossier_de_l_utilisateur() {
+        let tmp = TempDir::new("chemins");
+        let bytes = wav::tests::float_wav(&harmonic(1).collect::<Vec<_>>());
+        fs::write(tmp.tables().join("pack/ok.wav"), &bytes).unwrap();
+        let outside = tmp.0.join("dehors.wav");
+        fs::write(&outside, &bytes).unwrap();
+
+        assert!(load_from(&tmp.tables(), "pack/ok.wav").is_ok());
+        for name in [
+            "../dehors.wav",
+            "pack/../../dehors.wav",
+            outside.to_str().unwrap(),
+            "",
+            "pack",
+            "absent.wav",
+        ] {
+            assert!(load_from(&tmp.tables(), name).is_err(), "{name}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, tmp.tables().join("lien.wav")).unwrap();
+            assert!(load_from(&tmp.tables(), "lien.wav").is_err());
+        }
+    }
+
+    #[test]
+    fn liste_les_wav_des_sous_dossiers() {
+        let tmp = TempDir::new("liste");
+        let dir = tmp.tables();
+        fs::create_dir_all(dir.join("a/b/c/d")).unwrap();
+        for name in [
+            "z.wav",
+            "pack/B.WAV",
+            "notes.txt",
+            "a/b/c/ok.wav",
+            "a/b/c/d/trop.wav",
+        ] {
+            fs::write(dir.join(name), b"").unwrap();
+        }
+        assert_eq!(list_in(&dir), ["a/b/c/ok.wav", "pack/B.WAV", "z.wav"]);
+        assert!(list_in(&tmp.0.join("absent")).is_empty());
+    }
+
+    #[test]
+    fn refuse_un_fichier_trop_gros() {
+        let tmp = TempDir::new("taille");
+        let file = File::create(tmp.tables().join("gros.wav")).unwrap();
+        file.set_len(wav::MAX_FILE_LEN + 1).unwrap();
+        let error = load_from(&tmp.tables(), "gros.wav").err().unwrap();
+        assert!(error.contains("8 Mio"), "{error}");
+    }
+
+    #[test]
+    fn un_echec_garde_le_nom_et_rend_la_table_integree() {
+        let slot = WavetableSlot::default();
+        assert!(!slot.take_request());
+        slot.set(Some("../absent.wav".into()));
+        assert!(slot.take_request());
+        assert!(!slot.take_request());
+        assert!(slot.take_ready().is_none());
+        slot.load();
+        assert_eq!(slot.take_ready().unwrap().frames.len(), 4);
+        assert!(slot.take_ready().is_none());
+        assert_eq!(slot.map(Clone::clone).as_deref(), Some("../absent.wav"));
+        assert!(slot.error().unwrap().contains("hors du dossier"));
+        slot.select(None);
+        slot.load();
+        assert_eq!(slot.error(), None);
+    }
+
+    #[test]
+    fn le_passage_au_thread_audio_est_sans_verrou() {
+        assert!(AtomicCell::<Option<Box<Wavetable>>>::is_lock_free());
+    }
+}
