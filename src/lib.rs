@@ -3,7 +3,6 @@
 mod banks;
 mod browser;
 mod dsp;
-mod editor;
 mod effects;
 mod effects_params;
 mod envelope;
@@ -14,6 +13,7 @@ mod noise;
 mod params;
 mod presets;
 mod theme;
+mod ui;
 mod warp;
 mod wav;
 mod wave_edit;
@@ -105,6 +105,7 @@ impl RipOst {
                 p.noise[1].volume.volume(),
             ],
             filter: p.sources().map(|s| p.route(s.filter)),
+            chain: p.sources().map(|s| s.chain.value() as usize - 1),
             filter_env: p.filter_env.adsr(),
             mono: p.mono.value(),
             glide: p.glide.value(),
@@ -271,7 +272,7 @@ impl Plugin for RipOst {
     const MIDI_INPUT: MidiConfig = MidiConfig::MidiCCs;
     const SAMPLE_ACCURATE_AUTOMATION: bool = true;
 
-    type Editor = EguiEditor<editor::Gui>;
+    type Editor = EguiEditor<ui::Gui>;
     type SysExMessage = ();
     type BackgroundTask = Task;
 
@@ -290,7 +291,7 @@ impl Plugin for RipOst {
     }
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
-        editor::create(self.params.clone())
+        ui::create(self.params.clone())
     }
 
     fn activate(
@@ -364,7 +365,8 @@ impl Plugin for RipOst {
             if changed {
                 self.prepare();
             }
-            let out = self.effects.tick(self.engine.tick(&self.next_mix()));
+            let chains = self.engine.tick(&self.next_mix());
+            let out = self.effects.tick(chains);
             self.report_ended(i as u32, context);
             let gain = self.params.gain.smoothed.next();
             for (sample, out) in frame.into_iter().zip(out) {
