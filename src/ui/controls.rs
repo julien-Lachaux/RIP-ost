@@ -108,9 +108,20 @@ pub fn send<P: Param>(setter: &ParamSetter, param: &P, response: &Response, valu
     }
 }
 
-/// Curseur et champ de saisie d'un paramètre, utilisables à la souris et au clavier.
+/// Curseur et champ de saisie d'un paramètre, avec son étiquette.
 pub fn control<P: Param>(ui: &mut Ui, setter: &ParamSetter, label: &str, param: &P) -> Response {
     let label = ui.label(label);
+    let step = param.step_count().map(|steps| 1.0 / steps as f64);
+    slider(ui, setter, param, step).labelled_by(label.id)
+}
+
+/// Curseur et champ de saisie d'un paramètre, utilisables à la souris et au clavier. L'appelant leur donne un nom.
+pub fn slider<P: Param>(
+    ui: &mut Ui,
+    setter: &ParamSetter,
+    param: &P,
+    step: Option<f64>,
+) -> Response {
     let mut value = f64::from(param.unmodulated_normalized_value());
     let mut slider = Slider::new(&mut value, 0.0..=1.0)
         .clamping(SliderClamping::Edits)
@@ -118,10 +129,10 @@ pub fn control<P: Param>(ui: &mut Ui, setter: &ParamSetter, label: &str, param: 
         .update_while_editing(false)
         .custom_formatter(|v, _| param.normalized_value_to_string(v as f32, true))
         .custom_parser(|text| parse(param, text).map(f64::from));
-    if let Some(steps) = param.step_count() {
-        slider = slider.step_by(1.0 / steps as f64);
+    if let Some(step) = step {
+        slider = slider.step_by(step);
     }
-    let response = ui.add(slider).labelled_by(label.id);
+    let response = ui.add(slider);
     send(
         setter,
         param,

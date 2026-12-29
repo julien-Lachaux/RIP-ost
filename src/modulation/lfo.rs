@@ -114,7 +114,7 @@ pub struct Lfo {
 pub type Point = [f32; 3];
 
 /// Cases d'un dessin fait à la souris, un point à chaque bord.
-const GRID: usize = 64;
+pub const GRID: usize = 64;
 const MAX_POINTS: usize = GRID + 1;
 const TABLE_LEN: usize = 256;
 
@@ -165,13 +165,11 @@ impl Drawings {
     }
 
     /// Copie une forme dans le dessin, pour la retoucher. À appeler au début d'un geste.
-    #[cfg_attr(not(test), expect(dead_code))]
     pub fn trace(&self, lfo: usize, shape: Shape) {
         self.draw(lfo, self.grid(lfo, shape));
     }
 
     /// Trait de crayon entre deux positions `[x, y]`, x de 0 à 1 et y de -1 à 1. Ce qui dépasse est ramené au bord.
-    #[cfg_attr(not(test), expect(dead_code))]
     pub fn paint(&self, lfo: usize, from: [f32; 2], to: [f32; 2]) {
         let cell = |x: f32| (x.clamp(0.0, 1.0) * GRID as f32).round() as usize;
         let ((a, y0), (b, y1)) = ((cell(from[0]), from[1]), (cell(to[0]), to[1]));

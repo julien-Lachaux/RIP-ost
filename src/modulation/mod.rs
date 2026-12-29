@@ -2,8 +2,6 @@
 //! interpolées. Aucune allocation ni verrou après `Modulator::default`.
 
 pub mod lfo;
-// À retirer avec la vue Modulation, qui appelle ces fonctions.
-#[cfg_attr(not(test), expect(dead_code))]
 pub mod links;
 pub mod params;
 
