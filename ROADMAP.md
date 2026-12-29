@@ -7,7 +7,7 @@ Chaque jalon donne un plugin jouable dans Lemon Studio. Vital sert de référenc
 - [x] Projet Rust avec nice-plug, export VST3 et CLAP
 - [x] Deux oscillateurs wavetable limités en bande, 16 voix, ADSR, pitch bend
 - [x] Tests unitaires du moteur
-- [ ] CI : tests, clippy, clap-validator et pluginval
+- [x] CI : tests, clippy, clap-validator et pluginval
 - [ ] Essai à l'oreille dans Lemon Studio sur la machine de Julien
 
 ## Jalon 1 : un son utilisable

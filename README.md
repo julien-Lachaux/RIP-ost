@@ -34,7 +34,7 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
-Les plugins compilés se valident avec [clap-validator](https://github.com/free-audio/clap-validator) et [pluginval](https://github.com/Tracktion/pluginval).
+La CI valide aussi les plugins compilés avec [clap-validator](https://github.com/free-audio/clap-validator) et [pluginval](https://github.com/Tracktion/pluginval).
 
 ## Code
 
