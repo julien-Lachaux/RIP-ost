@@ -171,10 +171,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
+name = "dpi"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
+
+[[package]]
+name = "fragile"
+version = "2.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 
 [[package]]
 name = "getrandom"
@@ -285,6 +297,7 @@ dependencies = [
  "clap-sys",
  "core-foundation",
  "crossbeam",
+ "fragile",
  "libc",
  "nice-log",
  "nice-plug-core",
@@ -309,6 +322,7 @@ dependencies = [
  "atomic_refcell",
  "bitflags",
  "crossbeam-utils",
+ "dpi",
  "midi-consts",
  "nice-plug-derive",
  "parking_lot",
