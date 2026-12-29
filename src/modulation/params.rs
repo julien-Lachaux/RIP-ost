@@ -1,5 +1,7 @@
 //! Paramètres de modulation exposés à l'hôte. Les `id` sont enregistrés dans les projets : ne jamais les renommer.
 
+use std::sync::Arc;
+
 use nice_plug::prelude::*;
 
 use super::lfo::{Drawings, Lfo, Shape, Sync};
@@ -11,11 +13,11 @@ use crate::params::{percent, seconds};
 pub struct ModParams {
     /// L'enveloppe 1 est celle de l'amplitude, dans `SynthParams`.
     #[nested(id_prefix = "env2", group = "Enveloppe 2")]
-    env2: EnvParams,
+    pub env2: EnvParams,
     #[nested(id_prefix = "env3", group = "Enveloppe 3")]
-    env3: EnvParams,
+    pub env3: EnvParams,
     #[nested(array, group = "LFO")]
-    lfos: [LfoParams; LFOS],
+    pub lfos: [LfoParams; LFOS],
     #[nested(array, group = "Macros")]
     macros: [MacroParams; MACROS],
     #[nested(array, group = "Matrice")]
@@ -37,15 +39,15 @@ pub struct EnvParams {
 }
 
 #[derive(Params)]
-struct LfoParams {
+pub struct LfoParams {
     #[id = "lfo_shape"]
-    shape: EnumParam<Shape>,
+    pub shape: EnumParam<Shape>,
     #[id = "lfo_sync"]
-    sync: EnumParam<Sync>,
+    pub sync: EnumParam<Sync>,
     #[id = "lfo_rate"]
-    hz: FloatParam,
+    pub hz: FloatParam,
     #[id = "lfo_retrigger"]
-    retrigger: BoolParam,
+    pub retrigger: BoolParam,
 }
 
 #[derive(Params)]
@@ -121,8 +123,11 @@ impl Default for ModParams {
                     },
                 )
                 .with_unit(" %")
-                .with_value_to_string(formatters::v2s_f32_percentage(1))
-                .with_string_to_value(formatters::s2v_f32_percentage()),
+                .with_step_size(0.01)
+                .with_value_to_string(Arc::new(signed_percent))
+                .with_string_to_value(Arc::new(|text| {
+                    formatters::s2v_f32_percentage()(&text.replace('−', "-"))
+                })),
             }),
             drawings: Drawings::default(),
         }
@@ -152,6 +157,14 @@ impl ModParams {
             patch.host_mono[HostTarget::Macro(i).id() as usize] = mono_offset(&m.value);
         }
         patch
+    }
+}
+
+/// Pourcentage entier avec son signe, sauf pour zéro.
+fn signed_percent(value: f32) -> String {
+    match (value * 100.0).round() as i32 {
+        0 => "0".into(),
+        percent => format!("{percent:+}").replace('-', "−"),
     }
 }
 

@@ -54,8 +54,8 @@ Vue Effets :
 
 Vue Modulation :
 
-- [ ] Matrice des 16 connexions
-- [ ] Courbes des enveloppes, dessin des LFO, mode de jeu et glissando
+- [x] Matrice des 16 connexions
+- [x] Courbes des enveloppes, dessin des LFO, mode de jeu et glissando
 - [ ] Glisser une source sur un bouton, ou choisir la source puis tourner le bouton
 
 Vue Tables :

@@ -52,6 +52,7 @@ pub struct State {
     pub message: String,
     pub voix: voix::State,
     pub effets: effets::State,
+    pub modulation: modulation::State,
     pub tables: tables::State,
 }
 
@@ -63,6 +64,7 @@ impl State {
             message: String::new(),
             voix: voix::State::default(),
             effets: effets::State::default(),
+            modulation: modulation::State::default(),
             tables: tables::State::default(),
         }
     }
