@@ -12,11 +12,12 @@ Chaque jalon donne un plugin jouable dans Lemon Studio. Vital sert de référenc
 
 ## Jalon 1 : un son utilisable
 
-- [ ] Filtre par voix (passe-bas, passe-bande, passe-haut) avec résonance et sa propre enveloppe
-- [ ] Unisson par oscillateur : nombre de voix, désaccord, largeur stéréo
-- [ ] Panoramique, phase de départ, sub et bruit
-- [ ] Fondu court quand une voix est volée, pour supprimer le clic
-- [ ] Pédale de maintien, mode mono et glissando
+- [x] Filtre par voix (passe-bas, passe-bande, passe-haut) avec résonance et sa propre enveloppe
+- [x] Unisson par oscillateur : nombre de voix, désaccord, largeur stéréo
+- [x] Panoramique, phase de départ, sub et bruit
+- [x] Fondu court quand une voix est volée, pour supprimer le clic
+- [x] Pédale de maintien, mode mono et glissando
+- [ ] Essai à l'oreille d'une basse, d'un lead et d'une nappe dans Lemon Studio
 
 Terminé quand une basse, un lead et une nappe se jouent sans clic ni repliement audible.
 

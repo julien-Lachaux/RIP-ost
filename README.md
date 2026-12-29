@@ -2,7 +2,7 @@
 
 Synthétiseur wavetable polyphonique pour Linux, en VST3 et CLAP. Il vise [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
-État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), une enveloppe ADSR, le pitch bend et une fenêtre de réglages simple. La suite est dans [ROADMAP.md](ROADMAP.md).
+État actuel : 16 voix, deux oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), unisson jusqu'à 8 voix, sub et bruit, un filtre par voix (passe-bas, passe-bande, passe-haut) avec sa propre enveloppe, une enveloppe de volume, le pitch bend, la pédale de maintien, un mode mono, le glissando et une fenêtre de réglages simple. La suite est dans [ROADMAP.md](ROADMAP.md).
 
 ## Compiler et installer
 
@@ -16,6 +16,12 @@ cp -r --remove-destination target/bundled/RIP-ost.vst3 ~/.vst3/
 ```
 
 Redémarre ensuite Lemon Studio et relance la recherche de plugins. `--remove-destination` évite de faire planter un hôte ouvert qui utilise encore l'ancienne version.
+
+## Jeu
+
+- Mono : la dernière touche enfoncée sonne. En jeu lié, la hauteur change sans relancer les enveloppes ; au relâchement, la touche encore enfoncée la plus récente reprend.
+- Glissando : il part de la note précédente, en mono comme en poly. À 0, il est coupé.
+- Le filtre est désactivé par défaut.
 
 ## Interface
 
@@ -44,7 +50,9 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 
 | Fichier | Rôle |
 |---|---|
-| `src/dsp.rs` | Moteur audio (wavetable, enveloppe, voix), sans dépendance au framework |
+| `src/dsp.rs` | Moteur audio (wavetable, voix, jeu des notes), sans dépendance directe au framework |
+| `src/envelope.rs` | Enveloppe ADSR |
+| `src/filter.rs` | Filtre d'état variable stéréo |
 | `src/params.rs` | Paramètres vus par l'hôte |
 | `src/editor.rs` | Fenêtre de réglages (egui) |
 | `src/lib.rs` | Lien entre l'hôte et le moteur, export CLAP et VST3 |

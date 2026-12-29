@@ -2,6 +2,8 @@
 
 mod dsp;
 mod editor;
+mod envelope;
+mod filter;
 mod params;
 
 use std::sync::Arc;
@@ -9,7 +11,8 @@ use std::sync::Arc;
 use nice_plug::prelude::*;
 use nice_plug_egui::EguiEditor;
 
-use dsp::{Engine, OscMix, Patch};
+use dsp::{Engine, Mix, OscMix, OscPatch, Patch};
+use envelope::Adsr;
 use params::SynthParams;
 
 const BEND_RANGE_SEMIS: f32 = 2.0;
@@ -33,14 +36,51 @@ impl Default for RipOst {
 impl RipOst {
     fn patch(&self) -> Patch {
         let p = &self.params;
+        let f = &p.filter;
         Patch {
-            semis: [0, 1].map(|o| {
-                p.osc[o].semis.value() as f32 + p.osc[o].fine.value() / 100.0 + self.bend_semis
+            osc: [0, 1].map(|o| {
+                let osc = &p.osc[o];
+                OscPatch {
+                    semis: osc.semis.value() as f32 + osc.fine.value() / 100.0 + self.bend_semis,
+                    phase: osc.phase.value(),
+                    unison: osc.unison.value() as usize,
+                    detune: osc.detune.value(),
+                }
             }),
-            attack: p.attack.value(),
-            decay: p.decay.value(),
-            sustain: p.sustain.value(),
-            release: p.release.value(),
+            bend: self.bend_semis,
+            amp: Adsr {
+                attack: p.attack.value(),
+                decay: p.decay.value(),
+                sustain: p.sustain.value(),
+                release: p.release.value(),
+            },
+            filter: f.kind.value(),
+            filter_env: Adsr {
+                attack: f.attack.value(),
+                decay: f.decay.value(),
+                sustain: f.sustain.value(),
+                release: f.release.value(),
+            },
+            mono: p.mono.value(),
+            glide: p.glide.value(),
+        }
+    }
+
+    /// Avance d'un échantillon les réglages lissés.
+    fn next_mix(&self) -> Mix {
+        let p = &self.params;
+        Mix {
+            osc: [0, 1].map(|o| OscMix {
+                position: p.osc[o].position.smoothed.next(),
+                level: p.osc[o].level.smoothed.next(),
+                pan: p.osc[o].pan.smoothed.next(),
+                width: p.osc[o].width.smoothed.next(),
+            }),
+            sub: p.sub.smoothed.next(),
+            noise: p.noise.smoothed.next(),
+            cutoff: p.filter.cutoff.smoothed.next(),
+            resonance: p.filter.resonance.smoothed.next(),
+            filter_amount: p.filter.amount.smoothed.next(),
         }
     }
 
@@ -80,11 +120,25 @@ impl RipOst {
             NoteEvent::MidiCC {
                 cc: control_change::ALL_SOUND_OFF,
                 ..
-            } => self.engine.reset(),
+            } => self.engine.choke(None, None, None),
             NoteEvent::MidiCC {
                 cc: control_change::ALL_NOTES_OFF,
                 ..
-            } => self.engine.note_off(None, None, None),
+            } => self.engine.all_notes_off(),
+            NoteEvent::MidiCC {
+                cc: control_change::DAMPER_PEDAL,
+                channel,
+                value,
+                ..
+            } => self.engine.set_pedal(channel, value >= 0.5),
+            NoteEvent::MidiCC {
+                cc: control_change::RESET_ALL_CONTROLLERS,
+                channel,
+                ..
+            } => {
+                self.engine.set_pedal(channel, false);
+                self.bend_semis = 0.0;
+            }
             _ => {}
         }
     }
@@ -150,13 +204,10 @@ impl Plugin for RipOst {
             if changed {
                 self.engine.prepare(&self.patch());
             }
-            let mix = [0, 1].map(|o| OscMix {
-                position: self.params.osc[o].position.smoothed.next(),
-                level: self.params.osc[o].level.smoothed.next(),
-            });
-            let out = self.engine.tick(mix) * self.params.gain.smoothed.next();
-            for sample in frame {
-                *sample = out;
+            let out = self.engine.tick(&self.next_mix());
+            let gain = self.params.gain.smoothed.next();
+            for (sample, out) in frame.into_iter().zip(out) {
+                *sample = out * gain;
             }
         }
         if self.engine.active_voices() > 0 {
