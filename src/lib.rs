@@ -4,6 +4,7 @@ mod banks;
 mod browser;
 mod dsp;
 mod effects;
+mod effects_edit;
 mod effects_params;
 mod envelope;
 mod filter;

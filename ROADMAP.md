@@ -48,14 +48,14 @@ Vue Voix :
 
 Vue Effets :
 
-- [ ] Chaînes : ajout, suppression, volume, chaîne de chaque source
-- [ ] Effets d'une chaîne : ajout, suppression, ordre, marche ou arrêt
-- [ ] Réglages et courbe de chaque effet
+- [x] Chaînes : ajout, suppression, volume, chaîne de chaque source
+- [x] Effets d'une chaîne : ajout, suppression, ordre, marche ou arrêt
+- [x] Réglages et courbe de chaque effet
 
 Vue Modulation :
 
-- [ ] Matrice des 16 connexions
-- [ ] Courbes des enveloppes, dessin des LFO, mode de jeu et glissando
+- [x] Matrice des 16 connexions
+- [x] Courbes des enveloppes, dessin des LFO, mode de jeu et glissando
 - [ ] Glisser une source sur un bouton, ou choisir la source puis tourner le bouton
 
 Vue Tables :
