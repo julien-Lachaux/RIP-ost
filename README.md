@@ -43,7 +43,7 @@ Les changements ne s'entendent qu'après l'enregistrement. Le moteur retire la c
 
 ## Samples
 
-Chaque bruit peut jouer un fichier WAV : dépose-le dans `~/.local/share/rip-ost/samples`, règle le type du bruit sur « Sample », puis choisis le fichier.
+Chaque bruit peut jouer un fichier WAV : le bouton au dossier de la vue « Voix » ouvre le sélecteur du bureau et copie le fichier dans `~/.local/share/rip-ost/samples`. Tu peux aussi l'y déposer toi-même, puis le choisir dans le menu du bruit.
 
 - Mêmes formats que les wavetables, mais en mono ou en stéréo, de 1 à 768 kHz et de 20 Mo au plus.
 - Avec le suivi du clavier, le sample garde sa hauteur d'origine sur la touche MIDI 60.
@@ -133,7 +133,7 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/banks.rs` | Banques de tables livrées avec le plugin, lues dans `wavetables/` |
 | `src/wavetables.rs` | Dossiers de l'utilisateur, préparation des tables et des samples, passage au thread audio |
 | `src/wave_edit.rs` | Modèle de l'éditeur de wavetables, sans interface |
-| `src/wave_view.rs` | Dessin de l'onde et écran d'édition (egui) |
+| `src/wave_view.rs` | Écran d'édition d'une wavetable (egui) |
 | `src/warp.rs` | Déformation des oscillateurs : sync, bend, FM |
 | `src/params.rs` | Paramètres vus par l'hôte |
 | `src/effects.rs` | Chaîne d'effets, sans dépendance au framework |
