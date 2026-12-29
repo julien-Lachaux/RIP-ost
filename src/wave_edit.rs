@@ -188,15 +188,6 @@ impl WaveEdit {
         }
     }
 
-    /// Échange la trame avec celle de la place `to`, et la suit.
-    pub fn swap_with(&mut self, to: usize) {
-        if to < self.len() {
-            self.begin();
-            self.frames.swap(self.selected, to);
-            self.selected = to;
-        }
-    }
-
     /// Remplace chaque trame par un fondu régulier de la première à la dernière.
     pub fn morph(&mut self) {
         if self.len() > 2 {
@@ -329,10 +320,6 @@ mod tests {
         };
         e.duplicate();
         assert_eq!((e.len(), e.selected(), *e.frame() == saw), (5, 3, true));
-        e.swap_with(4);
-        assert_eq!((e.selected(), *e.frame() == saw), (4, true));
-        e.swap_with(5);
-        assert_eq!(e.selected(), 4, "pas de place après la dernière");
         for _ in 0..10 {
             e.remove();
         }

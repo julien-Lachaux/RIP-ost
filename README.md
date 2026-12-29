@@ -21,7 +21,7 @@ Depuis l'archive `rip-ost-…-linux-x86_64.tar.gz`, vérifie-la avec `sha256sum 
 
 ## Wavetables
 
-Le menu « Wavetable » de chaque oscillateur propose la table intégrée, tes fichiers, puis deux banques livrées avec le plugin : AKWF-FREE (34 tables) et WaveEdit Online (20 tables). Sources et licences : [wavetables/README.md](wavetables/README.md).
+Le menu « Wavetable » de chaque oscillateur propose la table intégrée, tes fichiers, puis deux banques livrées avec le plugin : Adventure Kid (34 tables) et WaveEdit (20 tables). Sources et licences : [wavetables/README.md](wavetables/README.md).
 
 Pour ajouter les tiennes, dépose tes fichiers WAV dans `~/.local/share/rip-ost/wavetables` (ou `$XDG_DATA_HOME/rip-ost/wavetables`), sous-dossiers compris, puis choisis-les dans le même menu.
 
@@ -33,13 +33,16 @@ Le projet enregistre le nom du fichier, pas son contenu : pour ouvrir le projet 
 
 ### Éditeur
 
-Le bouton « Éditer la wavetable », sous l'onde de chaque oscillateur, ouvre l'éditeur sur une copie de la table :
+La vue « Tables » montre les banques à gauche et l'éditeur à droite, pour l'oscillateur choisi en haut. Le bouton « Éditer la wavetable » de chaque oscillateur y mène. Un clic sur une table la charge.
 
-- dessin à la souris, ou au clavier : flèches gauche et droite pour choisir une colonne, haut et bas pour la déplacer ;
-- trames à dupliquer, supprimer, reculer, avancer, lisser ou normaliser, avec 20 annulations ;
-- « Enregistrer » écrit un WAV flottant 32 bits dans le dossier ci-dessus et le choisit pour l'oscillateur. Un fichier existant n'est remplacé qu'après confirmation.
+- La première retouche d'une table de banque en crée une copie dans « Les tiennes ». La banque ne change pas.
+- L'onde se dessine à la souris, ou au clavier : flèches gauche et droite pour choisir une colonne, haut et bas pour la déplacer.
+- Les 16 premières harmoniques de la trame se règlent une par une.
+- Une trame peut être normalisée, lissée, dupliquée ou supprimée. « Fondre de la première à la dernière » recalcule toutes les trames entre les deux.
+- Chaque table garde 50 annulations.
+- « Enregistrer » écrit un WAV flottant 32 bits dans le dossier ci-dessus et le choisit pour l'oscillateur. Un autre fichier du même nom n'est remplacé qu'après confirmation.
 
-Les changements ne s'entendent qu'après l'enregistrement. Le moteur retire la composante continue et l'harmonique 1024 : l'onde affichée ensuite peut différer un peu du dessin. L'onde affichée ne tient pas compte des modulations ni de la déformation.
+Les retouches s'entendent tout de suite, mais ni le projet ni les presets ne les gardent avant l'enregistrement : enregistre avant de fermer la fenêtre. Le moteur retire la composante continue et l'harmonique 1024 : l'onde affichée ensuite peut différer un peu du dessin. L'onde affichée ne tient pas compte des modulations ni de la déformation.
 
 ## Samples
 
@@ -131,7 +134,7 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/banks.rs` | Banques de tables livrées avec le plugin, lues dans `wavetables/` |
 | `src/wavetables.rs` | Dossiers de l'utilisateur, préparation des tables et des samples, passage au thread audio |
 | `src/wave_edit.rs` | Modèle de l'éditeur de wavetables, sans interface |
-| `src/wave_view.rs` | Dessin de l'onde et écran d'édition (egui) |
+| `src/wave_view.rs` | Dessin de l'onde d'un oscillateur (egui) |
 | `src/warp.rs` | Déformation des oscillateurs : sync, bend, FM |
 | `src/params.rs` | Paramètres vus par l'hôte |
 | `src/effects.rs` | Chaîne d'effets, sans dépendance au framework |
