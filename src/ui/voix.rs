@@ -6,7 +6,7 @@ use egui::{Button, ComboBox, Ui};
 use nice_plug::prelude::*;
 
 use super::Cx;
-use super::controls::{control, file_menu, menu_item, set};
+use super::controls::{control, file_menu, menu_item, panel, set};
 use super::knob::Knob;
 use crate::banks::BANKS;
 use crate::dsp::{FILTERS, Wavetable};
@@ -61,6 +61,10 @@ impl State {
 }
 
 pub fn show(ui: &mut Ui, cx: &mut Cx) {
+    panel(ui, |ui| pages(ui, cx));
+}
+
+fn pages(ui: &mut Ui, cx: &mut Cx) {
     let (params, setter) = (cx.params, cx.setter);
     ui.spacing_mut().slider_width = 140.0;
     ui.horizontal(|ui| {
@@ -182,9 +186,10 @@ fn sub_and_noises(
 
 fn filters(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter) {
     ui.heading("Filtre et chaîne d'effets de chaque source");
-    ui.columns(3, |columns| {
+    ui.spacing_mut().slider_width = 100.0;
+    ui.columns(6, |columns| {
         for (s, source) in params.sources().iter().enumerate() {
-            let ui = &mut columns[s % 3];
+            let ui = &mut columns[s % 6];
             filter_menu(ui, setter, SOURCE_NAMES[s], params, source.filter);
             control(ui, setter, "Chaîne d'effets", source.chain);
         }
@@ -199,9 +204,9 @@ fn filters(ui: &mut Ui, params: &SynthParams, setter: &ParamSetter) {
     {
         add_filter(params, setter, f);
     }
-    ui.columns(3, |columns| {
+    ui.columns(6, |columns| {
         for (i, f) in present().enumerate() {
-            let ui = &mut columns[i % 3];
+            let ui = &mut columns[i % 6];
             let filter = &params.filters[f];
             ui.heading(format!("Filtre {}", f + 1));
             control(ui, setter, "Type", &filter.kind);

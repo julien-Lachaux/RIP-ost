@@ -11,7 +11,8 @@ use egui::{
 use nice_plug::prelude::*;
 
 use super::Cx;
-use super::controls::{parse, send};
+use super::controls::{parse, send, text};
+use super::footer::{Look, name, signed_percent};
 use crate::modulation::{Dest, Source, links};
 use crate::theme::{self, Theme};
 
@@ -86,30 +87,40 @@ impl<'a, P: Param> Knob<'a, P> {
         let edit_id = id.with("saisie");
         let edit = ui.data(|d| d.get_temp::<Edit>(edit_id));
 
-        let current = param.unmodulated_normalized_value();
-        let mut value = self.turned(ui, &response, current);
         if response.clicked() || response.drag_started() {
             response.request_focus();
+        }
+        let current = param.unmodulated_normalized_value();
+        let mut value = None;
+        let mut amount = None;
+        if let Some(source) = cx.state.armed {
+            amount = Some(self.dose(ui, cx, &response, source));
+        } else {
+            value = turned(ui, &response, param, current, 0.01);
         }
         // Entrée et Espace comptent comme un clic, sans position.
         let on_value = response
             .interact_pointer_pos()
             .is_none_or(|p| value_rect.contains(p));
-        if response.double_clicked() && !on_value {
+        if amount.is_some() {
+            // Le bouton dose une liaison : sa propre valeur ne change pas.
+        } else if response.double_clicked() && !on_value {
             value = Some(param.default_normalized_value());
         } else if response.clicked() && on_value && edit.is_none() {
-            let text = param.normalized_value_to_string(current, true);
-            let opened = false;
+            let (text, opened) = (text(param, current), false);
             ui.data_mut(|d| d.insert_temp(edit_id, Edit { text, opened }));
             ui.ctx().request_repaint();
         }
         if let Some(source) = response.dnd_release_payload::<Source>() {
-            self.link(cx, *source);
+            self.link(cx, *source, DROPPED);
         }
 
         if ui.is_rect_visible(rect) {
             let receives = self.dest.is_some() && response.dnd_hover_payload::<Source>().is_some();
-            let painter = ui.painter();
+            let mut painter = ui.painter().clone();
+            if amount.is_some() && self.dest.is_none() {
+                painter.multiply_opacity(0.45);
+            }
             if response.hovered() || receives {
                 painter.rect_filled(rect, 6.0, theme.ctl);
             }
@@ -120,92 +131,121 @@ impl<'a, P: Param> Knob<'a, P> {
             let x = rect.center().x - label.size().x / 2.0;
             painter.galley(pos2(x, rect.top()), label, theme.mut_);
             let center = pos2(rect.center().x, rect.top() + LABEL + 22.0);
-            self.dial(painter, center, theme, value.unwrap_or(current), cx);
-        }
-        match edit {
-            Some(edit) => {
-                if let Some(typed) = self.field(ui, &response, value_rect, edit_id, edit) {
-                    value = Some(typed);
-                }
-            }
-            None => {
-                let text = param.normalized_value_to_string(value.unwrap_or(current), true);
+            let shown = value.unwrap_or(current);
+            self.dial(&painter, center, theme, shown, amount, cx);
+            if edit.is_none() {
+                let (text, color) = match amount.filter(|a| *a != 0.0) {
+                    Some(amount) => (signed_percent(amount), theme.modulation),
+                    None => (text(param, shown), theme.ink),
+                };
                 let font = FontId::proportional(14.0);
                 let at = value_rect.center();
-                ui.painter()
-                    .text(at, Align2::CENTER_CENTER, text, font, theme.ink);
+                painter.text(at, Align2::CENTER_CENTER, text, font, color);
             }
         }
-        send(cx.setter, param, &response, value);
+        if let Some(edit) = edit
+            && let Some(typed) = self.field(ui, &response, value_rect, edit_id, edit)
+        {
+            value = Some(typed);
+        }
+        if amount.is_none() {
+            send(cx.setter, param, &response, value);
+        }
 
         let shown = value.unwrap_or(current);
+        self.look(ui, cx, &response, value.is_some(), shown);
         response.widget_info(|| {
-            let mut info = WidgetInfo::slider(ui.is_enabled(), f64::from(shown), param.name());
-            info.current_text_value = Some(param.normalized_value_to_string(shown, true));
+            let (name, text) = match (cx.state.armed, amount) {
+                (Some(source), Some(amount)) => {
+                    let name = format!("{}, modulation par {}", param.name(), name(source));
+                    (name, signed_percent(amount))
+                }
+                _ => (param.name().into(), text(param, shown)),
+            };
+            let mut info = WidgetInfo::slider(ui.is_enabled(), f64::from(shown), name);
+            info.current_text_value = Some(text);
             info
         });
         response.on_hover_cursor(CursorIcon::ResizeVertical)
     }
 
-    /// Valeur demandée par la souris ou le clavier.
-    fn turned(&self, ui: &Ui, response: &Response, current: f32) -> Option<f32> {
-        let fine = ui.input(|i| i.modifiers.shift);
-        if response.dragged() || response.drag_stopped() {
-            // Position sans arrondi, gardée à part : un réglage à crans ne bougerait jamais d'un petit geste.
-            let start = if response.drag_started() {
-                None
-            } else {
-                ui.data(|d| d.get_temp::<f32>(response.id))
-            };
-            let travel = if fine { FINE_TRAVEL } else { TRAVEL };
-            let moved = start.unwrap_or(current) - response.drag_delta().y / travel;
-            let moved = moved.clamp(0.0, 1.0);
-            ui.data_mut(|d| d.insert_temp(response.id, moved));
-            return Some(moved);
+    /// Montre ce réglage dans la barre du bas dès qu'on le survole, le choisit au clavier ou le change.
+    fn look(&self, ui: &Ui, cx: &mut Cx, response: &Response, changed: bool, value: f32) {
+        let name = self.param.name();
+        let same = cx.state.look.as_ref().is_some_and(|l| l.name == name);
+        let entered = response.hovered() && ui.input(|i| i.pointer.is_moving());
+        if !same && !(entered || changed || response.gained_focus()) {
+            return;
         }
-        if !response.has_focus() {
-            return None;
+        if !same {
+            cx.state.message.clear();
         }
-        let arrows = EventFilter {
-            horizontal_arrows: true,
-            vertical_arrows: true,
-            ..Default::default()
-        };
-        ui.memory_mut(|m| m.set_focus_lock_filter(response.id, arrows));
-        let presses = |key| ui.input(|i| i.num_presses(key)) as f32;
-        if presses(Key::Delete) + presses(Key::Backspace) > 0.0 {
-            return Some(self.param.default_normalized_value());
-        }
-        if presses(Key::Home) > 0.0 {
-            return Some(0.0);
-        }
-        if presses(Key::End) > 0.0 {
-            return Some(1.0);
-        }
-        let step = match self.param.step_count() {
-            Some(steps) => 1.0 / steps as f32,
-            None if fine => 0.001,
-            None => 0.01,
-        };
-        let count = presses(Key::ArrowUp) + presses(Key::ArrowRight)
-            - presses(Key::ArrowDown)
-            - presses(Key::ArrowLeft)
-            + 10.0 * (presses(Key::PageUp) - presses(Key::PageDown));
-        (count != 0.0).then(|| (current + count * step).clamp(0.0, 1.0))
+        cx.state.look = Some(Look {
+            name: name.into(),
+            value: text(self.param, value),
+            dest: self.dest,
+        });
     }
 
-    fn link(&self, cx: &mut Cx, source: Source) {
+    /// Règle la quantité de la liaison entre `source` et ce réglage, et la rend. Double-clic ou Suppr la retire.
+    fn dose(&self, ui: &Ui, cx: &mut Cx, response: &Response, source: Source) -> f32 {
+        let routes = &cx.params.modulation.routes;
+        let linked = self
+            .dest
+            .and_then(|dest| links::onto(routes, dest).find(|(_, r)| r.source.value() == source));
+        // Pendant un glissement, la liaison reste celle du début : l'hôte voit un seul geste.
+        let slot_id = response.id.with("liaison");
+        let dragging = !response.drag_started() && (response.dragged() || response.drag_stopped());
+        let slot = if dragging {
+            ui.data(|d| d.get_temp::<usize>(slot_id))
+        } else {
+            linked.map(|(i, _)| i)
+        };
+        let current = slot.map_or(0.0, |i| routes[i].amount.value());
+
+        let erase = response.has_focus()
+            && ui.input(|i| i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace));
+        if response.double_clicked() || erase {
+            if let Some(dest) = self.dest {
+                links::disconnect(routes, cx.setter, source, dest);
+            }
+            return 0.0;
+        }
+        // Une quantité va de -100 à 100 %.
+        let empty = &routes[0].amount;
+        let turned = turned(ui, response, empty, (current + 1.0) / 2.0, 0.005);
+        let slot = match (slot, turned) {
+            (None, Some(_)) if !dragging => self.link(cx, source, 0.0),
+            _ => slot,
+        };
+        if response.drag_started() {
+            ui.data_mut(|d| match slot {
+                Some(i) => {
+                    d.insert_temp(slot_id, i);
+                }
+                None => {
+                    d.remove::<usize>(slot_id);
+                }
+            });
+        }
+        let Some(i) = slot else { return 0.0 };
+        send(cx.setter, &routes[i].amount, response, turned);
+        turned.map_or(current, |n| n * 2.0 - 1.0)
+    }
+
+    fn link(&self, cx: &mut Cx, source: Source, amount: f32) -> Option<usize> {
         let Some(dest) = self.dest else {
-            cx.state.message = "Ce réglage ne se module pas.".into();
-            return;
+            cx.state.message = format!("{} : ce réglage ne se module pas.", self.param.name());
+            return None;
         };
         let routes = &cx.params.modulation.routes;
-        let linked = links::connect(routes, cx.setter, source, dest, DROPPED);
+        let linked = links::connect(routes, cx.setter, source, dest, amount);
         cx.state.message = if linked.is_some() {
             String::new()
         } else {
             FULL.into()
         };
+        linked
     }
 
     /// Champ de saisie, et valeur validée par Entrée ou en quittant le champ. Échap annule.
@@ -250,7 +290,15 @@ impl<'a, P: Param> Knob<'a, P> {
             .flatten()
     }
 
-    fn dial(&self, painter: &Painter, center: Pos2, theme: &Theme, value: f32, cx: &Cx) {
+    fn dial(
+        &self,
+        painter: &Painter,
+        center: Pos2,
+        theme: &Theme,
+        value: f32,
+        dosed: Option<f32>,
+        cx: &Cx,
+    ) {
         arc(painter, center, 15.0, 0.0..=1.0, 3.5, theme.trk);
         arc(
             painter,
@@ -262,9 +310,12 @@ impl<'a, P: Param> Knob<'a, P> {
         );
         if let Some(dest) = self.dest {
             let routes = &cx.params.modulation.routes;
-            let amount = links::onto(routes, dest)
-                .map(|(_, r)| r.amount.value())
-                .sum();
+            let sum = || {
+                links::onto(routes, dest)
+                    .map(|(_, r)| r.amount.value())
+                    .sum()
+            };
+            let amount = dosed.unwrap_or_else(sum);
             let end = modulated(self.param, dest, value, amount);
             arc(painter, center, 19.0, value..=end, 2.5, theme.modulation);
         }
@@ -272,6 +323,59 @@ impl<'a, P: Param> Knob<'a, P> {
         let tick = [polar(center, 3.5, value), polar(center, 9.0, value)];
         painter.line_segment(tick, Stroke::new(2.5, theme.ink));
     }
+}
+
+/// Valeur demandée par la souris ou le clavier. `step` est le pas des flèches d'un réglage continu.
+fn turned<P: Param>(
+    ui: &Ui,
+    response: &Response,
+    param: &P,
+    current: f32,
+    step: f32,
+) -> Option<f32> {
+    let fine = ui.input(|i| i.modifiers.shift);
+    if response.dragged() || response.drag_stopped() {
+        // Position sans arrondi, gardée à part : un réglage à crans ne bougerait jamais d'un petit geste.
+        let start = if response.drag_started() {
+            None
+        } else {
+            ui.data(|d| d.get_temp::<f32>(response.id))
+        };
+        let travel = if fine { FINE_TRAVEL } else { TRAVEL };
+        let moved = start.unwrap_or(current) - response.drag_delta().y / travel;
+        let moved = moved.clamp(0.0, 1.0);
+        ui.data_mut(|d| d.insert_temp(response.id, moved));
+        return Some(moved);
+    }
+    if !response.has_focus() {
+        return None;
+    }
+    let arrows = EventFilter {
+        horizontal_arrows: true,
+        vertical_arrows: true,
+        ..Default::default()
+    };
+    ui.memory_mut(|m| m.set_focus_lock_filter(response.id, arrows));
+    let presses = |key| ui.input(|i| i.num_presses(key)) as f32;
+    if presses(Key::Delete) + presses(Key::Backspace) > 0.0 {
+        return Some(param.default_normalized_value());
+    }
+    if presses(Key::Home) > 0.0 {
+        return Some(0.0);
+    }
+    if presses(Key::End) > 0.0 {
+        return Some(1.0);
+    }
+    let step = match param.step_count() {
+        Some(steps) => 1.0 / steps as f32,
+        None if fine => step / 10.0,
+        None => step,
+    };
+    let count = presses(Key::ArrowUp) + presses(Key::ArrowRight)
+        - presses(Key::ArrowDown)
+        - presses(Key::ArrowLeft)
+        + 10.0 * (presses(Key::PageUp) - presses(Key::PageDown));
+    (count != 0.0).then(|| (current + count * step).clamp(0.0, 1.0))
 }
 
 /// Départ de l'arc de valeur : le zéro d'un réglage qui va du négatif au positif, sinon le minimum.
@@ -534,6 +638,48 @@ mod tests {
         assert_eq!(linked(&b), ROUTES);
         drop(&mut b, Source::Lfo3, dest);
         assert_eq!(b.state.message, FULL);
+    }
+
+    #[test]
+    fn une_source_choisie_se_dose_en_tournant_le_bouton() {
+        let mut b = Bench::new();
+        let level: fn(&SynthParams) -> &FloatParam = |p| &p.osc[1].level;
+        let dest = Some(Dest::Osc2Level);
+        let center = b.frame(level, dest, vec![]).rect.center();
+        b.state.armed = Some(Source::Lfo1);
+        // Un glissement de 90 points : environ la moitié de la course de -100 à 100 %.
+        b.frame(level, dest, button(center, true));
+        for y in 1..=90 {
+            let to = center - vec2(0.0, y as f32);
+            b.frame(level, dest, vec![Event::PointerMoved(to)]);
+        }
+        b.frame(level, dest, button(center - vec2(0.0, 90.0), false));
+        b.frame(level, dest, vec![]);
+        let amount = |b: &Bench| b.params.modulation.routes[0].amount.value();
+        assert!((0.8..=1.0).contains(&amount(&b)), "{}", amount(&b));
+        assert_eq!(
+            b.params.osc[1].level.value(),
+            0.5,
+            "le réglage ne bouge pas"
+        );
+        let used = |b: &Bench| links::used(&b.params.modulation.routes).count();
+        assert_eq!(used(&b), 1);
+        // La création, en gestes courts, puis un seul geste pour tout le glissement.
+        let calls = b.host.take();
+        let count = |name| calls.iter().filter(|c| **c == name).count();
+        assert_eq!((count("begin"), count("end")), (4, 4), "{calls:?}");
+
+        let before = amount(&b);
+        b.frame(level, dest, key(Key::ArrowDown));
+        assert!((before - amount(&b) - 0.01).abs() < 1e-4);
+        b.frame(level, dest, key(Key::Delete));
+        assert_eq!(used(&b), 0);
+
+        // Un réglage qui ne se module pas ne change rien.
+        b.host.take();
+        b.frame(level, None, key(Key::ArrowUp));
+        assert!(b.host.take().is_empty());
+        assert!(b.state.message.contains("ne se module pas"));
     }
 
     #[test]

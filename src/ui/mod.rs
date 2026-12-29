@@ -2,6 +2,7 @@
 
 mod controls;
 mod effets;
+mod footer;
 mod knob;
 mod modulation;
 mod reglages;
@@ -10,22 +11,31 @@ mod voix;
 
 use std::sync::Arc;
 
-use egui::Ui;
+use egui::{
+    Align, CursorIcon, EventFilter, Key, Layout, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,
+    Ui, UiBuilder, WidgetInfo, pos2, vec2,
+};
 use nice_plug::context::gui::GuiContext;
 use nice_plug::prelude::*;
 use nice_plug_egui::baseview::{HandlerError, dpi::LogicalSize};
 use nice_plug_egui::{
-    EguiEditor, EguiEditorState, EguiNiceSettings, Frame, NiceEguiApp, RepaintNotifier,
-    create_egui_editor,
+    EguiEditor, EguiEditorState, EguiNiceSettings, NiceEguiApp, RepaintNotifier, create_egui_editor,
 };
 
 use crate::browser::Browser;
+use crate::modulation::Source;
 use crate::params::SynthParams;
 use crate::{presets, theme};
 pub use controls::menu_item;
+use controls::{control, tab};
+use footer::Look;
 
 const WIDTH: f32 = 1280.0;
 const HEIGHT: f32 = 820.0;
+const HEADER: f32 = 56.0;
+const FOOTER: f32 = 154.0;
+/// Tailles extrêmes de la fenêtre.
+const ZOOM: (f32, f32) = (0.6, 2.0);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum View {
@@ -38,9 +48,9 @@ pub enum View {
 
 const VIEWS: [(View, &str); 5] = [
     (View::Voix, "Voix"),
+    (View::Tables, "Tables"),
     (View::Effets, "Effets"),
     (View::Modulation, "Modulation"),
-    (View::Tables, "Tables"),
     (View::Reglages, "Réglages"),
 ];
 
@@ -48,7 +58,10 @@ const VIEWS: [(View, &str); 5] = [
 pub struct State {
     view: View,
     browser: Browser,
-    /// Message affiché dans l'en-tête, effacé au changement de vue.
+    /// Source choisie dans la barre du bas : les boutons rotatifs dosent alors ses liaisons.
+    pub armed: Option<Source>,
+    pub look: Option<Look>,
+    /// Message de la barre du bas, effacé quand un autre réglage ou une autre vue est choisi.
     pub message: String,
     pub voix: voix::State,
     pub effets: effets::State,
@@ -61,6 +74,8 @@ impl State {
         Self {
             view: View::Voix,
             browser,
+            armed: None,
+            look: None,
             message: String::new(),
             voix: voix::State::default(),
             effets: effets::State::default(),
@@ -108,7 +123,7 @@ impl NiceEguiApp for Gui {
         &mut self,
         egui_ctx: egui::Context,
         context: GuiContext,
-        _frame: &mut Frame,
+        _frame: &mut nice_plug_egui::Frame,
     ) -> Result<(), HandlerError> {
         // Les thèmes clairs de RIP-ost passent aussi par là : egui ne doit pas suivre celui du bureau.
         egui_ctx.set_theme(egui::Theme::Dark);
@@ -118,7 +133,7 @@ impl NiceEguiApp for Gui {
         Ok(())
     }
 
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut nice_plug_egui::Frame) {
         if let Some(context) = &self.context {
             draw(ui, &self.params, context, &mut self.state);
         }
@@ -136,33 +151,128 @@ fn draw(ui: &mut Ui, params: &SynthParams, context: &GuiContext, state: &mut Sta
         setter,
         state,
     };
-    egui::CentralPanel::default().show(ui, |ui| {
-        // L'éditeur garde un dessin non enregistré : il se ferme par ses propres boutons.
-        if cx.state.tables.is_editing() {
-            return tables::show(ui, cx);
-        }
-        cx.state.browser.ui(ui, context);
-        ui.separator();
-        ui.horizontal(|ui| {
-            for (view, name) in VIEWS {
-                if ui
-                    .selectable_value(&mut cx.state.view, view, name)
-                    .clicked()
-                {
-                    cx.state.message.clear();
-                }
-            }
-            ui.label(&cx.state.message);
+    let theme = theme::current();
+    // Tout se dessine pour cette taille : le coin de la fenêtre change le zoom.
+    let window = Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, HEIGHT));
+    ui.painter().rect_filled(ui.max_rect(), 0.0, theme.bg);
+    // L'éditeur garde un dessin non enregistré : il se ferme par ses propres boutons.
+    if cx.state.tables.is_editing() {
+        ui.painter().rect_filled(window, 0.0, theme.pan);
+        area(ui, window.shrink2(vec2(16.0, 12.0)), |ui| {
+            tables::show(ui, cx);
         });
-        ui.separator();
-        match cx.state.view {
-            View::Voix => voix::show(ui, cx),
-            View::Effets => effets::show(ui, cx),
-            View::Modulation => modulation::show(ui, cx),
-            View::Tables => tables::show(ui, cx),
-            View::Reglages => reglages::show(ui, cx),
-        }
+        return resize_corner(ui);
+    }
+    if cx.state.armed.is_some() && ui.input(|i| i.key_pressed(Key::Escape)) {
+        cx.state.armed = None;
+        cx.state.message.clear();
+    }
+    let (top, rest) = window.split_top_bottom_at_y(HEADER);
+    let (middle, bottom) = rest.split_top_bottom_at_y(HEIGHT - FOOTER);
+    area(ui, top.shrink2(vec2(16.0, 0.0)), |ui| {
+        header(ui, cx, context);
     });
+    let view = middle.with_max_y(middle.bottom() - 12.0);
+    area(ui, view.shrink2(vec2(16.0, 0.0)), |ui| show_view(ui, cx));
+    ui.painter().rect_filled(bottom, 0.0, theme.pan);
+    area(ui, bottom.shrink2(vec2(16.0, 12.0)), |ui| {
+        footer::show(ui, cx);
+    });
+    resize_corner(ui);
+}
+
+fn area(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui)) {
+    ui.scope_builder(UiBuilder::new().max_rect(rect), add);
+}
+
+fn show_view(ui: &mut Ui, cx: &mut Cx) {
+    match cx.state.view {
+        View::Voix => voix::show(ui, cx),
+        View::Effets => effets::show(ui, cx),
+        View::Modulation => modulation::show(ui, cx),
+        View::Tables => tables::show(ui, cx),
+        View::Reglages => reglages::show(ui, cx),
+    }
+}
+
+fn header(ui: &mut Ui, cx: &mut Cx, context: &GuiContext) {
+    ui.horizontal_centered(|ui| {
+        ui.spacing_mut().interact_size.y = 32.0;
+        ui.label(RichText::new("RIP-ost").size(28.0).italics().strong());
+        ui.add_space(12.0);
+        let State {
+            browser, message, ..
+        } = &mut *cx.state;
+        browser.ui(ui, context, message);
+        ui.add_space(12.0);
+        let mut choice = |ui: &mut Ui, (view, name)| {
+            if tab(ui, cx.state.view == view, name).clicked() {
+                cx.state.view = view;
+                cx.state.message.clear();
+            }
+        };
+        let (settings, views) = VIEWS.split_last().expect("cinq vues");
+        for view in views {
+            choice(ui, *view);
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            // Placé à droite, mais après le gain au clavier comme à l'écran.
+            let width = ui.available_width();
+            ui.allocate_ui_with_layout(
+                vec2(width, HEADER),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.add_space((width - 360.0).max(0.0));
+                    ui.spacing_mut().slider_width = 150.0;
+                    control(ui, cx.setter, "Gain", &cx.params.gain);
+                    choice(ui, *settings);
+                },
+            );
+        });
+    });
+}
+
+/// Coin de redimensionnement. La fenêtre garde ses proportions : tout son contenu grandit avec elle.
+fn resize_corner(ui: &mut Ui) {
+    let corner = pos2(WIDTH, HEIGHT);
+    let rect = Rect::from_min_max(corner - vec2(14.0, 14.0), corner);
+    let id = ui.scope_id().with("taille");
+    let response = ui.interact(rect, id, Sense::click_and_drag());
+    let zoom = ui.ctx().zoom_factor();
+    let mut wanted = zoom;
+    if response.dragged()
+        && let Some(at) = response.interact_pointer_pos()
+    {
+        wanted = zoom * (at.x / WIDTH).max(at.y / HEIGHT);
+    }
+    if response.has_focus() {
+        let arrows = EventFilter {
+            horizontal_arrows: true,
+            vertical_arrows: true,
+            ..Default::default()
+        };
+        ui.memory_mut(|m| m.set_focus_lock_filter(id, arrows));
+        let presses = |key| ui.input(|i| i.num_presses(key)) as f32;
+        let up = presses(Key::ArrowUp) + presses(Key::ArrowRight);
+        wanted += 0.05 * (up - presses(Key::ArrowDown) - presses(Key::ArrowLeft));
+    }
+    let wanted = wanted.clamp(ZOOM.0, ZOOM.1);
+    if (wanted - zoom).abs() > 0.005 {
+        // egui-baseview demande à l'hôte la nouvelle taille de la fenêtre.
+        ui.ctx().set_zoom_factor(wanted);
+    }
+    let theme = theme::current();
+    let painter = ui.painter();
+    for d in [4.0, 8.0, 12.0] {
+        let line = [corner - vec2(d, 2.0), corner - vec2(2.0, d)];
+        painter.line_segment(line, Stroke::new(1.5, theme.mut_));
+    }
+    if response.has_focus() {
+        let stroke = Stroke::new(2.0, theme.ink);
+        painter.rect_stroke(rect, 0.0, stroke, StrokeKind::Inside);
+    }
+    response.widget_info(|| WidgetInfo::slider(true, zoom.into(), "Taille de la fenêtre"));
+    response.on_hover_cursor(CursorIcon::ResizeNwSe);
 }
 
 #[cfg(test)]
@@ -248,11 +358,12 @@ mod tests {
 
     #[test]
     fn les_vues_et_les_pages_se_choisissent_au_clavier() {
-        // Cinq éléments dans la barre de presets.
+        // Quatre éléments dans la barre de presets, puis les vues, le curseur et la saisie du gain, et Réglages.
         for (i, (view, _)) in VIEWS.into_iter().enumerate() {
-            assert_eq!(choose(5 + i + 1).view, view);
+            let gain = if view == View::Reglages { 2 } else { 0 };
+            assert_eq!(choose(4 + i + gain + 1).view, view);
         }
-        let state = choose(5 + VIEWS.len() + 2);
+        let state = choose(4 + VIEWS.len() + 2 + 2);
         assert!(state.voix.page == voix::Page::SubNoise);
     }
 
@@ -288,6 +399,12 @@ mod tests {
             if name == editor.2 {
                 state.tables.open(0, &FileSlot::default());
             }
+            let editing = state.tables.is_editing();
+            let limit = if editing {
+                HEIGHT
+            } else {
+                HEIGHT - FOOTER - 12.0
+            };
             let mut bottom = 0.0f32;
             for _ in 0..3 {
                 let input = RawInput {
@@ -307,12 +424,16 @@ mod tests {
                             continue;
                         }
                         let rect = text.visual_bounding_rect();
-                        bottom = bottom.max(rect.bottom());
+                        // La barre du bas commence sous la vue.
+                        if editing || rect.top() < HEIGHT - FOOTER {
+                            bottom = bottom.max(rect.bottom());
+                        }
+                        assert!(rect.bottom() <= HEIGHT, "{name} : {rect}");
                         assert!(rect.right() <= WIDTH, "{} {rect}", text.galley.text());
                     }
                 }
             }
-            assert!(bottom <= HEIGHT, "{name} : {bottom}");
+            assert!(bottom <= limit, "{name} : {bottom}");
         }
     }
 }

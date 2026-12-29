@@ -3,6 +3,7 @@
 use egui::Ui;
 
 use super::Cx;
+use super::controls::panel;
 use crate::wave_view::WaveEditor;
 use crate::wavetables::WavetableSlot;
 
@@ -31,12 +32,14 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         }
         return;
     }
-    for o in 0..osc.len() {
-        if ui
-            .button(format!("Éditer la wavetable de l'oscillateur {}", o + 1))
-            .clicked()
-        {
-            cx.open_tables(o);
+    panel(ui, |ui| {
+        for o in 0..osc.len() {
+            if ui
+                .button(format!("Éditer la wavetable de l'oscillateur {}", o + 1))
+                .clicked()
+            {
+                cx.open_tables(o);
+            }
         }
-    }
+    });
 }

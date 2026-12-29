@@ -2,10 +2,14 @@
 
 use std::time::Duration;
 
-use egui::{ComboBox, Response, Slider, SliderClamping, Ui};
+use egui::{
+    Button, ComboBox, Response, RichText, Role, Slider, SliderClamping, Stroke, StrokeKind, Ui,
+    WidgetInfo, vec2,
+};
 use nice_plug::prelude::*;
 
 use crate::banks::{self, Bank};
+use crate::theme;
 use crate::wavetables::{self, FileSlot, UserFile};
 
 /// Change un réglage en un seul geste pour l'hôte.
@@ -13,6 +17,42 @@ pub fn set<P: Param>(setter: &ParamSetter, param: &P, value: P::Plain) {
     setter.begin_set_parameter(param);
     setter.set_parameter(param, value);
     setter.end_set_parameter(param);
+}
+
+/// Panneau d'une vue, sur toute la largeur disponible.
+pub fn panel<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    egui::Frame::new()
+        .fill(theme::current().pan)
+        .corner_radius(8.0)
+        .inner_margin(12.0)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
+}
+
+/// Onglet ou choix d'un groupe : clair sur sombre, ou l'inverse, quand il est choisi.
+pub fn tab(ui: &mut Ui, selected: bool, text: &str) -> Response {
+    let theme = theme::current();
+    let (fill, ink) = if selected {
+        (theme.ink, theme.bg)
+    } else {
+        (theme.ctl, theme.ink)
+    };
+    let button = Button::new(RichText::new(text).color(ink))
+        .fill(fill)
+        .min_size(vec2(0.0, 32.0));
+    let response = ui.add(button);
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, text));
+    if response.has_focus() {
+        // Le contour d'egui se confond avec le fond clair d'un onglet choisi.
+        let ring = response.rect.expand(2.0);
+        let stroke = Stroke::new(2.0, theme.ink);
+        ui.painter()
+            .rect_stroke(ring, 6.0, stroke, StrokeKind::Outside);
+    }
+    response
 }
 
 /// Ligne d'un menu déroulant, vraie quand elle est choisie. egui ne fait pas défiler la liste jusqu'au focus clavier.
@@ -80,13 +120,34 @@ pub fn file_menu<T: UserFile>(
     response.clicked()
 }
 
+/// Valeur affichée, à la française : virgule décimale et signe « − ».
+pub fn text<P: Param>(param: &P, normalized: f32) -> String {
+    let raw = param.normalized_value_to_string(normalized, true);
+    let raw = match raw.strip_prefix('-') {
+        Some(rest) => format!("−{}", rest.replace("inf", "∞")),
+        None => raw,
+    };
+    let mut chars = raw.chars().peekable();
+    let mut text = String::with_capacity(raw.len());
+    while let Some(c) = chars.next() {
+        let decimal = c == '.' && chars.peek().is_some_and(char::is_ascii_digit);
+        text.push(if decimal { ',' } else { c });
+    }
+    text
+}
+
 /// Texte saisi pour un réglage, en valeur normalisée. Inchangé, il garde la valeur exacte et non son arrondi.
-pub fn parse<P: Param>(param: &P, text: &str) -> Option<f32> {
+pub fn parse<P: Param>(param: &P, typed: &str) -> Option<f32> {
     let current = param.unmodulated_normalized_value();
-    if text == param.normalized_value_to_string(current, true) {
+    if typed == text(param, current) {
         return Some(current);
     }
-    param.string_to_normalized_value(&text.replace(',', "."))
+    let mut typed = typed.trim().replace(',', ".").replace('−', "-");
+    typed = typed.replace('∞', "inf");
+    if typed.ends_with(['k', 'K']) {
+        typed.push_str("Hz");
+    }
+    param.string_to_normalized_value(&typed)
 }
 
 /// Envoie une valeur normalisée. L'hôte enregistre l'automation entre `begin` et `end` : un glissement entier forme un seul geste.
@@ -127,8 +188,8 @@ pub fn slider<P: Param>(
         .clamping(SliderClamping::Edits)
         .trailing_fill(true)
         .update_while_editing(false)
-        .custom_formatter(|v, _| param.normalized_value_to_string(v as f32, true))
-        .custom_parser(|text| parse(param, text).map(f64::from));
+        .custom_formatter(|v, _| text(param, v as f32))
+        .custom_parser(|typed| parse(param, typed).map(f64::from));
     if let Some(step) = step {
         slider = slider.step_by(step);
     }
@@ -244,6 +305,43 @@ mod tests {
         clavier(&p.mono);
         clavier(&p.glide);
         clavier(&p.gain);
+    }
+
+    #[test]
+    fn les_valeurs_s_affichent_et_se_saisissent_a_la_francaise() {
+        let p = SynthParams::default();
+        let cutoff = &p.filters[0].cutoff;
+        let hz = |hz| text(cutoff, cutoff.preview_normalized(hz));
+        assert_eq!(hz(420.0), "420 Hz");
+        assert_eq!(hz(999.9), "1,00 kHz");
+        assert_eq!(hz(12_340.0), "12,34 kHz");
+        assert_eq!(text(&p.gain, p.gain.default_normalized_value()), "−12,0 dB");
+        assert_eq!(text(&p.gain, 0.0), "−∞ dB");
+        for (typed, hz) in [
+            ("1,5k", 1500.0),
+            ("1.5 kHz", 1500.0),
+            ("1,50 kHz", 1500.0),
+            ("440", 440.0),
+            ("99999", 20_000.0),
+        ] {
+            let got = cutoff.preview_plain(parse(cutoff, typed).unwrap());
+            assert!((got - hz).abs() < 1.0, "{typed} : {got}");
+        }
+        assert_eq!(parse(cutoff, "abc"), None);
+        for shown in ["−∞ dB", "−6,0 dB", "−6.0", "-6"] {
+            let got = p.gain.preview_plain(parse(&p.gain, shown).unwrap());
+            let want = if shown.contains('∞') {
+                0.0
+            } else {
+                util::db_to_gain(-6.0)
+            };
+            assert!((got - want).abs() < 1e-4, "{shown} : {got}");
+        }
+        let fine = &p.osc[0].fine;
+        assert_eq!(
+            parse(fine, "−12,5 ct"),
+            Some(fine.preview_normalized(-12.5))
+        );
     }
 
     #[test]

@@ -1,8 +1,9 @@
-//! Navigateur de presets : choix, passage au suivant, enregistrement. L'apparence reste simple en attendant la maquette.
+//! Navigateur de presets : choix, passage au suivant, enregistrement.
 
 use std::path::PathBuf;
 
-use egui::{ComboBox, TextEdit, Ui};
+use egui::containers::menu::{MenuButton, MenuConfig};
+use egui::{ComboBox, PopupCloseBehavior, Role, TextEdit, Ui, WidgetInfo};
 use nice_plug::context::gui::GuiContext;
 
 use crate::factory::FACTORY;
@@ -62,66 +63,86 @@ impl Browser {
         self.entries = factory.chain(user).collect();
     }
 
-    pub fn ui(&mut self, ui: &mut Ui, context: &GuiContext) {
+    /// Barre de presets. `message` reçoit le résultat d'un chargement ou d'un enregistrement.
+    pub fn ui(&mut self, ui: &mut Ui, context: &GuiContext, message: &mut String) {
         let mut chosen = None;
-        ui.horizontal(|ui| {
-            let label = ui.label("Preset");
-            let text = self.current.as_ref().map_or("Choisir…", |e| &e.name);
-            let combo = ComboBox::from_id_salt("presets")
-                .width(180.0)
-                .truncate()
-                .selected_text(text)
-                .show_ui(ui, |ui| {
-                    for (i, entry) in self.entries.iter().enumerate() {
-                        let first = i == 0 || self.entries[i - 1].category != entry.category;
-                        if first {
-                            ui.strong(entry.category.unwrap_or("Mes presets"));
-                        }
-                        let selected = self.current.as_ref() == Some(entry);
-                        if menu_item(ui, selected, &entry.name) {
-                            chosen = Some(entry.clone());
-                        }
+        let step = |ui: &mut Ui, text: &str, name: &str| {
+            let response = ui.button(text).on_hover_text(name);
+            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+            response.clicked()
+        };
+        if step(ui, "◀", "Preset précédent") {
+            chosen = self.neighbour(-1);
+        }
+        let text = self.current.as_ref().map_or("Choisir…", |e| &e.name);
+        let combo = ComboBox::from_id_salt("presets")
+            .width(230.0)
+            .truncate()
+            .selected_text(text)
+            .show_ui(ui, |ui| {
+                for (i, entry) in self.entries.iter().enumerate() {
+                    let first = i == 0 || self.entries[i - 1].category != entry.category;
+                    if first {
+                        ui.strong(entry.category.unwrap_or("Mes presets"));
                     }
-                });
-            let combo = combo.response.labelled_by(label.id);
-            if combo.clicked() {
-                self.refresh();
+                    let selected = self.current.as_ref() == Some(entry);
+                    if menu_item(ui, selected, &entry.name) {
+                        chosen = Some(entry.clone());
+                    }
+                }
+            })
+            .response;
+        combo.widget_info(|| {
+            let mut info = WidgetInfo::labeled(Role::ComboBox, true, "Preset");
+            info.current_text_value = Some(text.into());
+            info
+        });
+        if combo.clicked() {
+            self.refresh();
+        }
+        if step(ui, "▶", "Preset suivant") {
+            chosen = self.neighbour(1);
+        }
+        let stay = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+        MenuButton::new("Enregistrer…")
+            .config(stay)
+            .ui(ui, |ui| self.save_menu(ui, context, message));
+        if let Some(entry) = chosen {
+            self.load(context, entry);
+            message.clone_from(&self.status);
+        }
+    }
+
+    fn save_menu(&mut self, ui: &mut Ui, context: &GuiContext, message: &mut String) {
+        ui.set_min_width(260.0);
+        let label = ui.label("Nom du preset");
+        let field = ui
+            .add(TextEdit::singleline(&mut self.name).desired_width(f32::INFINITY))
+            .labelled_by(label.id);
+        if field.changed() {
+            self.confirm = false;
+            self.status.clear();
+        }
+        if !self.status.is_empty() {
+            ui.label(&self.status);
+        }
+        let saved = ui.horizontal(|ui| {
+            if !self.confirm {
+                return ui.button("Enregistrer").clicked() && self.save(context, false);
             }
-            if ui.button("Précédent").clicked() {
-                chosen = self.neighbour(-1);
+            if ui.button("Remplacer").clicked() {
+                return self.save(context, true);
             }
-            if ui.button("Suivant").clicked() {
-                chosen = self.neighbour(1);
-            }
-            ui.separator();
-            let label = ui.label("Nom");
-            let field = ui
-                .add(TextEdit::singleline(&mut self.name).desired_width(130.0))
-                .labelled_by(label.id);
-            if field.changed() {
+            if ui.button("Annuler").clicked() {
                 self.confirm = false;
                 self.status.clear();
             }
-            if ui.button("Enregistrer").clicked() {
-                self.save(context, false);
-            }
+            false
         });
-        ui.horizontal(|ui| {
-            // La ligne garde sa hauteur même vide : les réglages ne bougent pas.
-            if !self.status.is_empty() {
-                ui.label(&self.status);
-            }
-            if self.confirm {
-                if ui.button("Remplacer").clicked() {
-                    self.save(context, true);
-                } else if ui.button("Annuler").clicked() {
-                    self.confirm = false;
-                    self.status.clear();
-                }
-            }
-        });
-        if let Some(entry) = chosen {
-            self.load(context, entry);
+        if saved.inner {
+            message.clone_from(&self.status);
+            self.status.clear();
+            ui.close();
         }
     }
 
@@ -163,18 +184,19 @@ impl Browser {
         self.current = Some(entry);
     }
 
-    fn save(&mut self, context: &GuiContext, replace: bool) {
+    /// Vrai quand le preset est enregistré.
+    fn save(&mut self, context: &GuiContext, replace: bool) -> bool {
         let dir = match self.dir() {
             Ok(dir) => dir,
             Err(e) => {
                 self.status = e;
-                return;
+                return false;
             }
         };
         self.confirm = !replace && presets::exists(&dir, &self.name);
         if self.confirm {
             self.status = format!("« {} » existe déjà.", self.name.trim());
-            return;
+            return false;
         }
         match presets::save(&dir, &self.name, &context.get_state(), replace) {
             Ok(name) => {
@@ -184,8 +206,12 @@ impl Browser {
                     name,
                 });
                 self.refresh();
+                true
             }
-            Err(e) => self.status = format!("Pas enregistré : {e}."),
+            Err(e) => {
+                self.status = format!("Pas enregistré : {e}.");
+                false
+            }
         }
     }
 
@@ -333,10 +359,14 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let mut output = ctx.run_ui(input, |ui| b.browser.ui(ui, &b.context));
+            let mut output = ctx.run_ui(input, |ui| {
+                b.browser.ui(ui, &b.context, &mut String::new());
+            });
             output.textures_delta.clear();
         };
         press(None);
+        // Après le bouton « Preset précédent ».
+        press(Some(Key::Tab));
         press(Some(Key::Tab));
         press(Some(Key::Enter));
         for _ in 0..3 {
