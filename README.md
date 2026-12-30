@@ -71,7 +71,14 @@ Tes presets, tes tables et tes samples restent dans `~/.local/share/rip-ost`, et
 
 Windows 10 ou 11, 64 bits. Le plugin est compilé pour x86-64 : sur un PC ARM, il lui faut un hôte x86-64, que Windows émule.
 
-Télécharge `rip-ost-1.0.0-windows-x86_64.zip` sur la [page des versions](https://github.com/julien-Lachaux/RIP-ost/releases) et décompresse-le, puis copie `RIP-ost.clap` dans `C:\Program Files\Common Files\CLAP` et le dossier `RIP-ost.vst3` dans `C:\Program Files\Common Files\VST3`. Windows demande un accès administrateur.
+Télécharge `rip-ost-1.0.0-windows-x86_64.zip` sur la [page des versions](https://github.com/julien-Lachaux/RIP-ost/releases) et décompresse-le, puis copie :
+
+- `RIP-ost.clap` dans `C:\Program Files\Common Files\CLAP` ;
+- le dossier `RIP-ost.vst3` entier, sans l'ouvrir, dans `C:\Program Files\Common Files\VST3`.
+
+Crée ces dossiers s'ils n'existent pas. Windows demande un accès administrateur, et peut afficher `Program Files` sous le nom « Programmes » et `Common Files` sous le nom « Fichiers communs ». N'utilise pas `Program Files (x86)` : il est réservé aux plugins 32 bits, et RIP-ost est en 64 bits.
+
+Dans FL Studio (2024.1 ou plus récent pour le CLAP), ouvre Options > Manage plugins, coche « Verify plugins », puis lance « Find installed plugins ». RIP-ost est un instrument : ajoute-le dans le Channel Rack, pas dans un emplacement d'effet du Mixer.
 
 L'archive n'est pas signée. Si Windows bloque le plugin, fais un clic droit sur le `.zip` avant de le décompresser, puis Propriétés, « Débloquer ».
 

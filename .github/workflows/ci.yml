@@ -176,5 +176,5 @@ jobs:
           cd "$RUNNER_TEMP/archives"
           cat */SHA256SUMS > SHA256SUMS
           mv */rip-ost-* .
-          sha256sum -c SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "RIP-ost $version" --notes-file "$RUNNER_TEMP/notes.md" rip-ost-* SHA256SUMS
