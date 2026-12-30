@@ -2,6 +2,17 @@
 
 Chaque jalon donne un plugin jouable dans Lemon Studio. Vital sert de référence pour les fonctionnalités et l'interface, Surge XT pour le DSP.
 
+## Avant la 1.0
+
+Quatre versions d'essai validées par Julien dans Lemon Studio, la dernière le 30 décembre 2026. Ce qui reste :
+
+- [ ] Essai : passage de la fenêtre d'un écran à l'autre
+- [ ] Essai : coût de la fenêtre avec une vraie carte graphique
+- [ ] Essai : modulation par note dans un hôte CLAP qui la gère
+- [ ] Logo dans le plugin et sur GitHub : signe A choisi, police à valider
+- [ ] Licence, à trancher par Julien : rester en MIT, ou passer en GPLv3 pour pouvoir reprendre du code de Vital ou de Surge XT
+- [ ] Archive Linux publiée
+
 ## Jalon 0 : squelette (fait)
 
 - [x] Projet Rust avec nice-plug, export VST3 et CLAP
@@ -35,7 +46,6 @@ Première fenêtre, à remplacer :
 Base commune :
 
 - [x] Fenêtre de 1280 × 820, redimensionnable, ouverte dans Lemon Studio sous KDE avec un écran à 120 %
-- [ ] Passage de la fenêtre d'un écran à l'autre
 - [x] Taille de la fenêtre gardée avec le projet
 - [x] Police de la maquette
 - [x] Boutons rotatifs : souris, clavier, saisie de la valeur, retour au défaut, part de la modulation visible
@@ -76,8 +86,8 @@ Vérification finale :
 - [x] Comparaison de chaque vue à la maquette
 - [x] Parcours complet au clavier, vérifié par un test, et contraste dans les 12 thèmes
 - [x] Coût processeur de la fenêtre ouverte : environ 1 ms de calcul par image, hors carte graphique, et 4 images par seconde au repos
-- [ ] Coût de la fenêtre avec une vraie carte graphique
 - [x] Essai dans Lemon Studio
+- [x] Quatrième version d'essai validée : saturations, navigateur, Filtre, delay au tempo, taille gardée
 
 Accessibilité, dès le premier écran : tous les réglages au clavier avec un focus visible, valeur saisissable au clavier, contraste d'au moins 4,5:1 pour le texte, aucune information portée par la couleur seule, noms exposés aux lecteurs d'écran si la bibliothèque le permet (AccessKit).
 
@@ -87,7 +97,6 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 - [x] Moteur : matrice de 16 connexions vers la position, le niveau et la hauteur des sources, la coupure et la résonance des filtres
 - [x] Vélocité, aftertouch, molette et quatre macros comme sources
 - [x] Modulation par note en CLAP : position, niveau, accord et macros
-- [ ] Essai de la modulation par note dans un hôte CLAP qui la gère
 
 ## Jalon 4 : wavetables et presets
 
@@ -101,8 +110,8 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 - [x] Écoute de la banque d'origine
 - [x] Deuxième série : 36 sons de techno, hard tech, frenchcore, acidcore, tribe et mentalcore, joués par un test
 - [x] Écoute de la deuxième série
-- [ ] Retouche des kicks et des screeches avec l'effet Filtre
-- [ ] Écoute des kicks et des screeches retouchés
+- [x] Retouche des kicks et des screeches avec l'effet Filtre
+- [x] Écoute des kicks et des screeches retouchés
 - [x] Éditeur de wavetables : dessin, trames, normaliser, lisser, annulation, enregistrement en WAV
 - [x] Outils de l'éditeur : 16 harmoniques réglables, Fondre de la première à la dernière trame, nouvelle table, annulation sur 50 étapes, écoute avant enregistrement
 
@@ -117,7 +126,6 @@ Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taill
 - [x] Delay synchronisé au tempo
 - [x] Coût processeur mesuré à 16 voix, trois oscillateurs et unisson de 8 : 18 % d'un cœur de serveur à 2,3 GHz, sans SIMD
 - [x] `cargo audit` en CI, archive Linux préparée avec ses sommes de contrôle
-- [ ] Archive Linux publiée
 
 ## Après la V1
 
@@ -133,7 +141,23 @@ Idées, rien n'est décidé :
 
 ## Machine physique
 
-- [ ] Spécification, en cours : deux exemplaires, un Raspberry Pi et 64 commandes, choisis par Julien. Le modèle Pi 5 est une proposition
+Deux exemplaires, sur Raspberry Pi. Le détail est dans la spécification, tenue hors de ce dépôt.
+
+- [x] Raspberry Pi confirmé, achat d'occasion à l'étude
+- [x] Façade, version 8 : 65 encodeurs espacés de 22 mm, 36 pads et touches, écran de 18,5 pouces rabattable
+- [x] Modèle 3D et rendu Blender
+- [ ] Mesurer le moteur sur un Raspberry Pi
+- [ ] Commander des échantillons d'encodeurs
+- [ ] Fiche technique
+- [ ] Cartes électroniques
+- [ ] Boîtier
+
+Ajouts au moteur demandés par la façade, à confirmer :
+
+- Filtre sur le signal qui module la FM
+- Phase et quantité des LFO
+- 12 macros au lieu de 4
+- Plus de réglages modulables
 
 ## Décisions prises
 
@@ -142,7 +166,3 @@ Idées, rien n'est décidé :
 | Framework | nice-plug 0.4 | nih-plug, utilisé par Lemon Trio, n'est plus qu'en maintenance. nice-plug en est la suite et garde une API proche, mais se dit encore expérimental |
 | Structure | `lib.rs`, `params.rs`, `dsp.rs` comme Lemon Trio | Même découpage, code réécrit : Lemon Trio est sous GPLv3, ce dépôt sous MIT |
 | Interface | egui, par nice-plug-egui | Adaptateur officiel de nice-plug, curseurs utilisables au clavier. Une première fenêtre simple passe avant le jalon 1, à la demande de Julien |
-
-## À trancher
-
-- Rester en MIT, ou passer en GPLv3 pour pouvoir reprendre du code de Vital ou de Surge XT.
