@@ -1,6 +1,6 @@
 # Banques de tables livrées
 
-Les 54 tables de ce dossier sont compilées dans le plugin. Elles sont sous [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.fr), donc dans le domaine public et compatibles avec la licence MIT du dépôt.
+Les 54 tables de ce dossier sont compilées dans le plugin. Elles sont sous [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.fr), donc dans le domaine public et compatibles avec la licence GPLv3 du dépôt.
 
 | Dossier | Source | Contenu | Licence |
 |---|---|---|---|

@@ -167,4 +167,14 @@ Quatre règles à garder :
 - Dans `process`, ni allocation, ni verrou, ni accès disque.
 - Les `id` des paramètres, `CLAP_ID` et `VST3_CLASS_ID` sont enregistrés dans les projets : ils ne changent plus après la première version publiée.
 - Un champ `#[persist]` vient d'un projet ou d'un preset : le code qui le lit doit borner et valider ce qu'il reçoit.
-- Le dépôt est sous licence MIT, sauf la police de `fonts/`, sous OFL 1.1. Vital, Surge XT et Lemon Studio sont sous GPLv3 : on s'en inspire sans copier leur code.
+- Vital, Surge XT et Lemon Studio sont sous GPLv3 ou ultérieure, comme RIP-ost : reprendre leur code est permis, avec l'accord de Julien, en gardant le copyright et l'origine en tête du fichier.
+
+## Licence
+
+RIP-ost est un logiciel libre, sous [licence GNU GPL](LICENSE), version 3 ou, à ton choix, toute version ultérieure (`GPL-3.0-or-later`). Copyright (C) 2026 Julien Lachaux. Il est fourni sans aucune garantie.
+
+- Tu peux l'utiliser, le modifier, le partager et le vendre. Si tu en distribues une version, modifiée ou non, donne aussi son code source sous la même licence.
+- La musique que tu fais avec RIP-ost est à toi : la licence ne s'y applique pas.
+- Le code publié ici sous licence MIT, avant le 30 décembre 2026, reste utilisable sous MIT.
+
+Ce qui vient d'ailleurs garde sa licence : la police Barlow de `fonts/` est sous [OFL 1.1](fonts/OFL.txt), les tables d'ondes sont [sous CC0](wavetables/README.md), et l'archive contient les licences des bibliothèques dans `LICENCES-TIERCES.txt`.
