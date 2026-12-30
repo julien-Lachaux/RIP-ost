@@ -38,7 +38,7 @@ def bout(p, angle, longueur):
     return p[0] + cos(a) * longueur, p[1] - sin(a) * longueur
 
 
-def perso(x, s=1.0, penche=8, bras=((60, 80), (-60, 10)), jambes=((-70, -95), (-115, -100)), tete='capuche', c=NOIR, tient=None, y=SOL):
+def perso(x, s=1.0, penche=8, bras=((60, 80), (-60, 10)), jambes=((-70, -95), (-115, -100)), tete='capuche', c=NOIR, tient=None, y=SOL, foulard=False):
     """Silhouette tournée vers la droite, sans visage. Coordonnées locales : pieds à 0, 230 de haut."""
     hanche = (0, -112)
     cou = bout(hanche, 90 - penche, 74)
@@ -91,6 +91,14 @@ def perso(x, s=1.0, penche=8, bras=((60, 80), (-60, 10)), jambes=((-70, -95), (-
         o.append(rond(hx - 14, hy - 22, 10, c))
         if clair:
             o.append(trait([(hx - 14, hy - 10), (hx - 5, hy - 17)], BLANC, 2.4))
+    if tete == 'keffieh':
+        # Tissu sur la tête, noué par deux cordons, qui retombe dans le dos
+        o.append(tissu(f'M{n(hx+15)} {n(hy-14)}C{n(hx+8)} {n(hy-30)} {n(hx-14)} {n(hy-30)} {n(hx-22)} {n(hy-12)}C{n(hx-30)} {n(hy+8)} {n(hx-34)} {n(hy+30)} {n(hx-42)} {n(hy+56)}L{n(hx-14)} {n(hy+62)}L{n(hx+8)} {n(hy+38)}C{n(hx-2)} {n(hy+22)} {n(hx-1)} {n(hy+2)} {n(hx+15)} {n(hy-14)}z'))
+        o.append(trait([(hx - 22, hy - 9), (hx - 6, hy - 17), (hx + 14, hy - 17)], NOIR, 5))
+    if foulard:
+        cx, y0 = cou
+        o.append(tissu(f'M{n(cx-22)} {n(y0+2)}L{n(cx+20)} {n(y0-6)}Q{n(cx+30)} {n(y0+4)} {n(cx+25)} {n(y0+14)}L{n(cx+12)} {n(y0+62)}L{n(cx-20)} {n(y0+22)}Q{n(cx-28)} {n(y0+12)} {n(cx-22)} {n(y0+2)}z'))
+        o.append(trait([(cx - 20, y0 + 15), (cx + 4, y0 + 16), (cx + 25, y0 + 7)], NOIR, 2.4))
     if clair:
         o.append(trait([(epaule[0] - 15, epaule[1] + 6), (hanche[0] - 15, hanche[1] - 2)], BLANC, 2.4))
         o.append(trait([(hanche[0] - 12, hanche[1] + 8), (hanche[0] + 14, hanche[1] + 8)], ROUGE, 2.4))
@@ -100,6 +108,15 @@ def perso(x, s=1.0, penche=8, bras=((60, 80), (-60, 10)), jambes=((-70, -95), (-
     if tient:
         o.append(tient(main, main2))
     return f'<g transform="translate({n(x)} {n(y)}) scale({round(s, 3)})">{"".join(o)}</g>'
+
+
+# Keffieh : filet noir sur blanc
+MOTIF = (f'<defs><pattern id="k" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(38)"><path fill="{BLANC}" d="M0 0h9v9H0z"/>'
+         f'<path stroke="{NOIR}" stroke-width="1.7" d="M0 0H9M0 0V9"/><path fill="{NOIR}" d="M0 0h3v3H0z"/></pattern></defs>')
+
+
+def tissu(d):
+    return f'<path fill="url(#k)" stroke="{NOIR}" stroke-width="3.4" stroke-linejoin="round" d="{d}"/>'
 
 
 def vinyle(x, y, r):
@@ -208,14 +225,14 @@ def porte(main, k):
 
 
 un = [perso(180, 1.12, -6, ((75, 100), (115, 80)), ((-72, -98), (-118, -104)), 'locks'),
-      perso(700, 1.14, 2, ((78, 84), (70, 78)), ((-68, -88), (-116, -100)), 'chignon', tient=porte),
-      perso(1090, 1.1, 8, ((88, 70), (112, 96)), ((-52, -118), (-116, -136)), 'bob', y=SOL - 26),
-      perso(1470, 1.13, -8, ((60, 105), (125, 85)), ((-74, -92), (-112, -98)), 'capuche')]
+      perso(700, 1.14, 2, ((38, 84), (52, 70)), ((-68, -88), (-116, -100)), 'keffieh', tient=porte),
+      perso(1090, 1.1, 8, ((40, 80), (150, 100)), ((-52, -118), (-116, -136)), 'keffieh', y=SOL - 26),
+      perso(1470, 1.13, -8, ((35, 95), (145, 85)), ((-74, -92), (-112, -98)), 'chignon', foulard=True)]
 deux = [perso(20, 1.1, 6, HAUT, ((-70, -92), (-112, -100)), 'casquette'),
         perso(360, 1.13, 4, ((84, 100), (30, 60)), ((-50, -116), (-120, -140)), 'crete', y=SOL - 6),
-        perso(520, 1.08, -4, ((40, 110), (118, 88)), ((-74, -94), (-108, -96)), 'bob'),
-        perso(890, 1.12, 0, HAUT, ((-72, -96), (-110, -98)), 'casquette', y=SOL - 8),
+        perso(520, 1.08, -4, ((40, 110), (118, 88)), ((-74, -94), (-108, -96)), 'bob', foulard=True),
+        perso(890, 1.12, 0, ((35, 85), (140, 95)), ((-72, -96), (-110, -98)), 'casquette', y=SOL - 8, foulard=True),
         perso(1280, 1.14, -4, ((70, 92), (108, 104)), ((-62, -100), (-120, -118)), 'locks')]
 svg('danse-fond.svg', 1600, derriere)
-svg('danse-1.svg', 1600, un)
-svg('danse-2.svg', 1600, deux)
+svg('danse-1.svg', 1600, [MOTIF] + un)
+svg('danse-2.svg', 1600, [MOTIF] + deux)
