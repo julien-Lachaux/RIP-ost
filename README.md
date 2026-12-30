@@ -144,9 +144,11 @@ En haut : les macros. À gauche : gain, presets et choix de la vue. En bas : ré
 
 Le coin en bas à droite change la taille de la fenêtre, de 1280 × 720 à 2880 × 1620, à la souris ou avec les flèches. Le contenu grandit avec elle. Le projet garde cette taille, pas les presets. Sur un écran à une autre échelle, la fenêtre garde sa taille apparente.
 
-Chaque réglage a un curseur et un champ de saisie. Au clavier : Tab pour changer de réglage, flèches gauche et droite pour bouger le curseur, ou saisie d'une valeur puis Entrée.
+Au clavier : Tab pour changer de réglage. La quantité des liaisons et le volume des chaînes d'effets ont un curseur : flèches gauche et droite pour le bouger, ou saisie d'une valeur puis Entrée.
 
 La vue « Voix » règle une source à la fois, choisie à gauche : trois oscillateurs, un sub et deux bruits.
+
+La vue « Effets » montre une chaîne en haut, dans l'ordre du son, et règle dessous l'effet choisi. À gauche, chaque source choisit sa chaîne. Une carte se glisse pour changer de place, ou se déplace avec ses boutons « Avancer » et « Reculer ».
 
 Les réglages du son ont des boutons rotatifs. À la souris : glisser vers le haut ou le bas (Maj pour affiner), double-cliquer pour la valeur par défaut, cliquer sur la valeur pour la saisir. Au clavier : flèches, Page préc. et Page suiv., Début, Fin, Suppr pour la valeur par défaut, Entrée pour saisir, Échap pour annuler. L'arc extérieur montre la somme des modulations.
 
