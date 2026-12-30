@@ -69,5 +69,5 @@ if command -v sha256sum > /dev/null; then
     sha256sum "$archive"
 else
     shasum -a 256 "$archive"
-fi | tr -d '*' > SHA256SUMS
+fi | sed 's, \*,  ,' > SHA256SUMS
 cat SHA256SUMS

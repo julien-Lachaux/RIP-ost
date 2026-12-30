@@ -2,9 +2,9 @@
 
 Chaque jalon donne un plugin jouable dans Lemon Studio. Vital sert de référence pour les fonctionnalités et l'interface, Surge XT pour le DSP.
 
-## Avant la 1.0
+## Avant la 1.0 (fait)
 
-Quatre versions d'essai validées par Julien dans Lemon Studio, la dernière le 30 décembre 2026. Ce qui reste :
+[La 1.0.0 est sortie](https://github.com/julien-Lachaux/RIP-ost/releases/tag/v1.0.0) le 30 décembre 2026 pour Linux, Windows et Mac, après cinq versions d'essai validées par Julien dans Lemon Studio.
 
 - [x] Essai : passage de la fenêtre d'un écran à l'autre, entre 100 et 120 %, en CLAP et en VST3. Fait sur des écrans virtuels, pas sur ceux de Julien
 - [x] Essai : coût de la fenêtre avec une vraie carte graphique, moins de 0,5 % de la carte et au plus 3 % d'un cœur
