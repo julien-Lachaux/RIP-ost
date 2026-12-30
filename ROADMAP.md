@@ -124,7 +124,7 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 - [x] Navigateur complet : recherche, filtres par origine et catégorie, sous-menus dans l'en-tête
 - [x] Banque de presets d'origine : 36 sons, joués par un test
 - [x] Écoute de la banque d'origine
-- [x] Deuxième série : 36 sons de techno, hard tech, frenchcore, acidcore, tribe et mentalcore, joués par un test
+- [x] Deuxième série : 36 sons de tekno, hardtek, frenchcore, acidcore, tribe et mentalcore, joués par un test
 - [x] Écoute de la deuxième série
 - [x] Retouche des kicks et des screeches avec l'effet Filtre
 - [x] Écoute des kicks et des screeches retouchés
