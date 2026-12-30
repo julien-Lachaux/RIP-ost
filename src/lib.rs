@@ -490,3 +490,55 @@ mod tests {
         assert!(matches!(tasks[..], [Task::DiscardSample(_)]));
     }
 }
+
+#[cfg(test)]
+mod compat {
+    use nice_plug::params::internals::ParamPtr;
+
+    use super::*;
+
+    /// Ce que les projets enregistrent, une ligne par réglage : `id`, puis ses choix, ou ses valeurs à 0, 25, 50, 75 et
+    /// 100 % de sa course.
+    fn saved(params: &SynthParams) -> Vec<String> {
+        let mut lines: Vec<_> = params
+            .param_map()
+            .into_iter()
+            .map(|(id, ptr, _)| {
+                // SAFETY: `params` vit plus longtemps que ses pointeurs.
+                let values: Vec<_> = unsafe {
+                    if let ParamPtr::EnumParam(p) = ptr {
+                        let last = ptr.step_count().unwrap();
+                        let choice = |i| {
+                            ptr._internal_set_normalized_value(i as f32 / last as f32);
+                            (*p).unmodulated_plain_id().unwrap().to_owned()
+                        };
+                        (0..=last).map(choice).collect()
+                    } else {
+                        let value = |x| format!("{:.4}", ptr.preview_plain(x));
+                        [0.0, 0.25, 0.5, 0.75, 1.0].map(value).to_vec()
+                    }
+                };
+                format!("{id} {}", values.join(" "))
+            })
+            .collect();
+        lines.extend(params.serialize_fields().into_keys());
+        lines.sort();
+        lines
+    }
+
+    /// Un projet enregistré avec la 1.0 doit s'ouvrir à l'identique dans toutes les versions suivantes. Un réglage peut
+    /// s'ajouter, et une liste s'allonger par la fin ; rien d'autre ne change.
+    #[test]
+    fn rien_de_ce_que_la_1_0_enregistre_ne_change() {
+        assert_eq!(RipOst::CLAP_ID, "io.github.julien-lachaux.rip-ost");
+        assert_eq!(&RipOst::VST3_CLASS_ID, b"RIPostSynthJulLa");
+        let now = saved(&SynthParams::default());
+        let kept = |line: &str| {
+            let longer = format!("{line} ");
+            now.iter().any(|n| n == line || n.starts_with(&longer))
+        };
+        let frozen = include_str!("../compat/1.0.txt");
+        let lost: Vec<_> = frozen.lines().filter(|line| !kept(line)).collect();
+        assert!(lost.is_empty(), "perdu ou changé : {lost:#?}");
+    }
+}

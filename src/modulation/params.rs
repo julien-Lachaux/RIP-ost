@@ -112,8 +112,11 @@ impl Default for ModParams {
                     .with_poly_modulation_id(HostTarget::Macro(i).id()),
             }),
             routes: std::array::from_fn(|i| RouteParams {
-                source: EnumParam::new(format!("Mod {} Source", i + 1), Source::None),
-                dest: EnumParam::new(format!("Mod {} Destination", i + 1), Dest::Osc1Position),
+                // En VST3, allonger une liste décale son automation : ces deux-là grandiront.
+                source: EnumParam::new(format!("Mod {} Source", i + 1), Source::None)
+                    .non_automatable(),
+                dest: EnumParam::new(format!("Mod {} Destination", i + 1), Dest::Osc1Position)
+                    .non_automatable(),
                 amount: FloatParam::new(
                     format!("Mod {} Quantité", i + 1),
                     0.0,
