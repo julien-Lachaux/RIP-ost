@@ -1,6 +1,6 @@
 # Notes de version
 
-## 1.0.0 (30 décembre 2026)
+## 1.0.0 (à dater)
 
 Première version de RIP-ost, synthétiseur wavetable en VST3 et CLAP. Elle est libre, sous licence GPLv3.
 
