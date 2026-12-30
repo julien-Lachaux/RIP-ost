@@ -24,9 +24,11 @@ Synthé wavetable polyphonique, gratuit et libre, en VST3 et CLAP, pour Linux, W
 
 Il vise d'abord [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
-| Tables | Modulation | Presets |
-|:---:|:---:|:---:|
-| <img src="assets/captures/tables.webp" alt="Vue Tables : les banques à gauche, les tables au milieu, l'éditeur d'onde à droite"> | <img src="assets/captures/modulation.webp" alt="Vue Modulation : les LFO, les enveloppes et la liste des liaisons"> | <img src="assets/captures/presets.webp" alt="Navigateur de presets : recherche, catégories et liste des sons"> |
+| Tables | Effets |
+|:---:|:---:|
+| <img src="assets/captures/tables.webp" alt="Vue Tables : les banques à gauche, les tables au milieu, l'éditeur d'onde à droite"> | <img src="assets/captures/effets.webp" alt="Vue Effets : une chaîne de sept effets, de la distorsion à la réverbération, et les réglages de la distorsion en grand"> |
+| **Modulation** | **Presets** |
+| <img src="assets/captures/modulation.webp" alt="Vue Modulation : la liste des liaisons, l'enveloppe et le LFO"> | <img src="assets/captures/presets.webp" alt="Navigateur de presets : recherche, catégories et liste des sons"> |
 
 ## 42 Hz de wokisme
 
