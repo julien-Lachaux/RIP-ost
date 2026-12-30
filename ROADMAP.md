@@ -14,7 +14,7 @@ Quatre versions d'essai validées par Julien dans Lemon Studio, la dernière le 
 - [x] Logo dans le plugin et sur GitHub, [charte de l'application](CHARTE.md)
 - [x] Identifiants et format d'état figés, vérifiés par un test
 - [x] Licence : GPLv3 ou ultérieure, choisie par Julien le 30 décembre 2026
-- [ ] Pas encore vérifié : le delay au tempo dans un hôte (le calcul de la durée est testé)
+- [x] Essai : delay au tempo dans un hôte, en CLAP et en VST3, à 120 puis 170 BPM : les dix divisions sont justes à 0,05 ms près
 - [x] Versions Windows et Mac (Apple et Intel), testées et validées par la CI. Pas encore essayées dans un vrai logiciel de musique
 - [ ] Version 1.0.0 publiée, avec une archive par système
 
