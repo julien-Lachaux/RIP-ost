@@ -211,7 +211,7 @@ python3 -m http.server -d docs 8000
 node --test docs/lib.test.js
 ```
 
-GitHub Pages le publie depuis `main`, dossier `/docs`, une fois activé dans les réglages du dépôt. À chaque version, change le numéro dans les liens et les commandes de `docs/index.html`. La scène au pochoir se redessine avec `python3 scripts/scene-site.py`.
+GitHub Pages le publie depuis `main`, dossier `/docs`, une fois activé dans les réglages du dépôt. À chaque version, change le numéro dans les liens et les commandes de `docs/index.html`. La scène au pochoir se redessine avec `python3 scripts/scene-site.py`. La façade de sono vient de `scripts/facade-site.py`, et la liste des drapeaux de `scripts/drapeaux-site.py`, qui lit `src/theme/flags.rs`. Les captures de `docs/img/` montrent le vrai plugin : refais-les quand la fenêtre change.
 
 ## Préparer une archive
 

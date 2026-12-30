@@ -1,5 +1,5 @@
 // @ts-check
-import { borne, onde, P, part, systeme, trajet, zoom } from './lib.js';
+import { bord, borne, cran, onde, P, part, repos, systeme, trajet, zoom } from './lib.js';
 import { branche } from './son.js';
 
 /** @template {Element} T @param {string} s @returns {T[]} */
@@ -7,6 +7,8 @@ const tous = (s) => /** @type {T[]} */ ([...document.querySelectorAll(s)]);
 /** Voir final(). */
 const RAYON = 34;
 const calme = matchMedia('(prefers-reduced-motion: reduce)');
+/** Écrans et drapeaux défilent sur place : même condition que « scénique » dans site.css. */
+const scenique = matchMedia('(min-height: 560px) and (prefers-reduced-motion: no-preference)');
 
 // Téléchargement : le système reconnu passe en avant, les autres restent visibles.
 const sys = systeme(navigator.userAgent, navigator.maxTouchPoints);
@@ -65,6 +67,34 @@ function dessine(c, pos, r) {
 
 const [heros, atelier] = /** @type {HTMLCanvasElement[]} */ (tous('canvas'));
 const etapes = tous('.etape');
+const ecrans = /** @type {HTMLElement} */ (document.querySelector('.ecrans'));
+const [rail, vinyle, bras] = /** @type {(HTMLElement | SVGElement)[]} */ (['.rail', '.vinyle', '.bras g'].map((q) => ecrans.querySelector(q)));
+const legendes = /** @type {HTMLElement[]} */ (tous('.legendes li'));
+const vues = /** @type {HTMLElement[]} */ (tous('.rail img'));
+const themes = /** @type {HTMLElement} */ (document.querySelector('.themes'));
+const liste = /** @type {HTMLElement} */ (themes.querySelector('.liste'));
+const apercu = /** @type {HTMLImageElement} */ (themes.querySelector('.apercu'));
+/** Hauteur de la liste de drapeaux qui dépasse de sa fenêtre. */
+const surplus = () => Math.max(0, liste.offsetHeight - /** @type {HTMLElement} */ (liste.parentElement).clientHeight);
+
+// Un drapeau choisi change l'interface montrée en dessous.
+liste.addEventListener('change', async (e) => {
+  const choix = /** @type {HTMLInputElement} */ (e.target);
+  /** @type {HTMLElement} */ (themes.querySelector('.nom')).textContent = choix.labels?.[0].textContent?.trim() ?? '';
+  const image = new Image();
+  image.src = `img/themes/${choix.value}.webp`;
+  await image.decode().catch(() => {});
+  if (choix.checked) apercu.src = image.src;
+});
+// Au clavier, la page avance jusqu'au rang du drapeau qui a le focus.
+liste.addEventListener('focusin', (e) => {
+  if (!scenique.matches) return;
+  const rang = /** @type {HTMLElement} */ (/** @type {HTMLElement} */ (e.target).parentElement);
+  const cadre = /** @type {HTMLElement} */ (liste.parentElement).getBoundingClientRect(), r = rang.getBoundingClientRect();
+  if (r.top >= cadre.top && r.bottom <= cadre.bottom) return;
+  const p = borne((rang.offsetTop - r.height * 0.6) / surplus());
+  scrollTo({ top: scrollY + themes.getBoundingClientRect().top + innerHeight * 0.1 + p * (themes.offsetHeight - innerHeight * 1.2), behavior: 'instant' });
+});
 const scene = /** @type {HTMLElement} */ (document.querySelector('.scene'));
 const estrade = /** @type {HTMLElement} */ (scene.querySelector('.estrade'));
 const [teuf, crs] = /** @type {HTMLElement[]} */ (tous('.estrade > img'));
@@ -74,6 +104,7 @@ const danse = /** @type {HTMLElement} */ (document.querySelector('.danse'));
 const fin = /** @type {HTMLElement} */ (document.querySelector('.fin'));
 const pied = /** @type {HTMLElement} */ (document.querySelector('footer'));
 const tissu = /** @type {SVGGElement} */ (document.querySelector('#tissu'));
+const jonction = /** @type {SVGGElement} */ (document.querySelector('#jonction'));
 const [cx, cy, pente] = ['x', 'y', 'pente'].map((k) => Number(tissu.dataset[k]));
 const danseurs = /** @type {HTMLElement[]} */ (tous('.foule img'));
 const defilants = /** @type {HTMLElement[]} */ (tous('[data-sens]'));
@@ -96,6 +127,19 @@ const avancee = (el) => {
   return { r, vu: r.bottom > 0 && r.top < innerHeight, p: part(innerHeight - r.top, 0, innerHeight + r.height) };
 };
 
+/** Où passe la limite entre le rouge et le noir à la fin du zoom, et son angle. @param {number} l @param {number} h */
+const jointure = (l, h) => (l / h <= 0.9 ? { centre: [l * 0.5, h * 0.26], angle: 8 } : { centre: [l * 0.37, h * 0.5], angle: 74 });
+
+/** Quand la boucle joue, cette limite ondule avec les graves. @param {number} niveau @param {number} temps */
+function ondule(niveau, temps) {
+  jonction.style.display = niveau ? 'inline' : 'none';
+  if (!niveau) return;
+  const l = danse.clientWidth, h = danse.clientHeight;
+  const [noir, rouge] = jonction.children;
+  noir.setAttribute('d', `M0 0H${l}V${h}H0z`);
+  rouge.setAttribute('d', bord({ ...jointure(l, h), rayon: Math.hypot(l, h), force: niveau * Math.min(34, l * 0.045), temps }));
+}
+
 /** La foule saute en deux groupes, puis la page zoome dans le bord rouge et noir du drapeau, qui devient le fond de la fin. */
 function final() {
   pied.classList.toggle('zoome', !calme.matches);
@@ -104,11 +148,11 @@ function final() {
   const l = danse.clientWidth, h = danse.clientHeight;
   const k = foule.offsetWidth / 1600;
   const px = foule.offsetLeft + cx * k, py = foule.offsetTop + cy * k;
-  const portrait = l / h <= 0.9;
+  const { centre, angle } = jointure(l, h);
   const z = zoom(calme.matches ? 0 : part(-r.top, h * 0.15, h * 1.2), {
     depart: [px, py],
-    arrivee: portrait ? [l * 0.5, h * 0.44] : [l * 0.37, h * 0.5],
-    angle: (portrait ? 8 : 74) - pente,
+    arrivee: centre,
+    angle: angle - pente,
     // Rayon, en unités du dessin, où il n'y a que du rouge et du noir autour du point visé.
     echelle: Math.hypot(l, h) / (RAYON * k),
   });
@@ -135,6 +179,31 @@ function peins(/** @type {number} */ intro) {
       return part(innerHeight * 0.85 - r.top, 0, r.height * 0.8);
     });
     dessine(atelier, calme.matches ? 1 : t, { sync: d * (1 - f), filtre: f * 0.8 * (1 - s), gain: 1 + 5 * s });
+  }
+
+  a = avancee(ecrans);
+  if (!scenique.matches) for (const el of [rail, ...vues, ...legendes, liste, apercu]) el.removeAttribute('style');
+  else if (a.vu) {
+    const p = part(-a.r.top, 0, a.r.height - innerHeight);
+    const n = legendes.length, i = cran(p, n);
+    rail.style.transform = `translateY(${(-100 * i) / n}%)`;
+    // Ne se voit que debout, où l'image dépasse de son cadre.
+    vues.forEach((el, k) => (el.style.objectPosition = `${part(p * n - k, 0.08, 0.6) * 100}% 50%`));
+    // Le vinyle sort de derrière la fenêtre, comme d'une pochette, puis tourne avec le défilement.
+    const sorti = 1 - (1 - part(-a.r.top, -innerHeight * 0.45, innerHeight * 0.35)) ** 3;
+    vinyle.style.transform = `translateX(${sorti * (innerWidth > innerHeight ? 62 : 34)}%) rotate(${p * 3.5 + sorti * 0.4}turn)`;
+    bras.style.transform = `rotate(${-14 + 14 * sorti + 16 * p}deg)`;
+    legendes.forEach((el, k) => {
+      el.style.opacity = String(1 - part(Math.abs(i - k), 0, 0.5));
+      el.style.transform = `translateY(${(k - i) * 24}px)`;
+    });
+  }
+
+  a = avancee(themes);
+  if (scenique.matches && a.vu) {
+    const p = part(-a.r.top, innerHeight * 0.1, a.r.height - innerHeight * 1.1);
+    liste.style.transform = `translateY(${-p * surplus()}px)`;
+    apercu.style.objectPosition = `${p * 100}% 50%`;
   }
 
   for (const el of defilants) {
@@ -165,7 +234,7 @@ function peins(/** @type {number} */ intro) {
   }
 }
 
-branche(calme);
+branche(calme, ondule);
 
 let prevu = false;
 const demande = () => {
@@ -178,6 +247,21 @@ const demande = () => {
 };
 addEventListener('scroll', demande, { passive: true });
 addEventListener('resize', demande);
+// Quand un geste s'arrête à cheval sur deux sections, la page finit le mouvement. Elle n'intercepte ni la molette ni les
+// touches. Tab, les liens et la barre de défilement gardent leur position. Un navigateur sans « scrollend » défile librement.
+const limites = tous('main > section + section, footer, .bout');
+let depart = scrollY, geste = false;
+for (const type of ['wheel', 'touchmove']) addEventListener(type, () => (geste = true), { passive: true });
+addEventListener('keydown', (e) => (geste = ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', ' '].includes(e.key) && !(/** @type {Element} */ (e.target).matches('input, button, summary'))));
+document.addEventListener('scrollend', () => {
+  const y = scrollY, h = innerHeight;
+  const bord = limites.map((el) => y + el.getBoundingClientRect().top).find((b) => b > y + 1 && b < y + h - 1);
+  const but = bord && geste && scenique.matches ? repos(depart, y, Math.round(bord), h) : y;
+  geste = false;
+  depart = but;
+  if (Math.abs(but - y) > 1) scrollTo({ top: but, behavior: 'smooth' });
+});
+scenique.addEventListener('change', demande);
 calme.addEventListener('change', demande);
 
 if (calme.matches || scrollY > innerHeight) peins(1);

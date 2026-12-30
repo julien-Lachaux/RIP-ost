@@ -1,6 +1,7 @@
 @font-face { font-family: Barlow; font-weight: 500; src: url(fonts/barlow-medium.woff2) format('woff2'); font-display: swap }
 @font-face { font-family: Barlow; font-weight: 600; src: url(fonts/barlow-semibold.woff2) format('woff2'); font-display: swap }
 @font-face { font-family: Barlow; font-weight: 800; font-style: italic; src: url(fonts/barlow-extrabolditalic.woff2) format('woff2'); font-display: swap }
+@font-face { font-family: Tag; src: url(fonts/sedgwick-ave-display.woff2) format('woff2'); font-display: swap }
 
 :root {
   color-scheme: dark;
@@ -8,7 +9,9 @@
   --marge: max(5vw, 18px);
 }
 * { box-sizing: border-box; min-width: 0 }
-html { scroll-padding-top: 84px; scroll-behavior: smooth }
+html { scroll-behavior: smooth }
+/* Les sections passent sous l’en-tête collant, pas ce qui prend le focus. */
+:is(a, button, input, summary) { scroll-margin-top: 90px }
 body { margin: 0; background: #000; color: var(--blanc); font: 500 18px/1.55 Barlow, 'Barlow Semi Condensed', 'Arial Narrow', sans-serif; overflow-x: clip }
 h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0 }
 ul, ol { padding: 0; list-style: none }
@@ -46,20 +49,41 @@ h1 { font-size: clamp(38px, 4.6vw, 66px) }
 .son > h2 { padding: 0 var(--marge) }
 .atelier { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: 5vw; padding-right: var(--marge) }
 .atelier canvas { position: sticky; top: 14vh; width: 100%; height: 76vh }
+.etape h3 { justify-self: start; margin-left: -.05em; font: 400 clamp(46px, 5.4vw, 84px)/.95 Tag, Barlow, sans-serif; -webkit-text-stroke: .022em; rotate: -4deg }
 .etape { display: grid; align-content: center; gap: 14px; min-height: 86vh }
 
-.styles { overflow: clip; margin-top: 10vh; padding: 5vh 0 6vh; background: var(--rouge) }
+.styles { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; min-height: 100vh; min-height: 100svh; overflow: clip; margin-top: 10vh; padding: 80px 0 5vh; background: var(--rouge) }
 .defilant { width: max-content; max-width: none; padding: 0 var(--marge); font-size: clamp(70px, 14vw, 210px); white-space: nowrap; will-change: transform }
 .cadre { padding: 0 var(--marge) }
 .styles .cadre { max-width: calc(46ch + 2 * var(--marge)); margin-top: 24px; font-size: clamp(20px, 1.9vw, 27px); line-height: 1.35 }
 
 .intro { margin-top: 18px; font-size: 21px }
 
-.themes { overflow: clip; padding: 12vh 0 16vh }
-.themes h2 + p { margin-top: 18px; font-size: 21px }
-.drapeaux { width: auto; max-width: none; height: clamp(150px, 20vw, 260px); will-change: transform }
-.bande { overflow: clip; margin: 6vh 0; padding: clamp(28px, 4vw, 56px) 0; background: #4a0914 }
-.themes figure img { width: min(100%, 1240px); margin: auto; border-radius: 6px }
+/* Par défaut, écrans et thèmes se lisent en entier. La mise en scène collante est plus bas, dans « scénique ». */
+.platine, .vitrine { display: grid; gap: 2svh; padding: 92px var(--marge) 3svh; overflow: clip }
+.platine { background: radial-gradient(circle at 60% 52%, #2e060d, #000 62%) }
+.platine h2, .vitrine h2 { position: relative; z-index: 2; font-size: clamp(32px, min(4.6vw, 7svh), 68px) }
+.lecture { --e: min(100%, 1240px); position: relative; display: grid; align-items: center }
+.vitre { position: relative; width: var(--e); border: 2px solid var(--blanc); border-radius: 6px; background: #000; overflow: clip }
+.rail, .rail img { width: 100% }
+.vinyle, .bras { display: none }
+.bras g { transform-origin: 100px 80px }
+.legendes { position: relative; display: grid; gap: 18px }
+
+.vitrine { background: linear-gradient(#000 15%, #1c0408 24%, #2e060d 32% 42%, #1c0408 52%, #000 66%) }
+.fenetre { margin: 0; padding: 0; border: 0 }
+.vitrine h2 + p { max-width: none }
+.liste { display: grid; grid-template-columns: repeat(var(--colonnes, 10), minmax(0, 1fr)); gap: 12px; padding: 6px 6px 26px }
+.liste label { position: relative; display: block; cursor: pointer }
+.liste input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer }
+.liste svg { display: block; width: 100%; height: auto; outline: 1px solid #fff8; outline-offset: -1px }
+.liste label:hover svg { outline: 3px solid var(--blanc); outline-offset: 0 }
+.liste :checked + svg { outline: 4px solid var(--blanc); outline-offset: 2px }
+.liste :focus-visible + svg { box-shadow: 0 0 0 6px var(--blanc), 0 0 0 9px #000 }
+.cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+.essai { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3vw }
+.nom { font: 400 clamp(34px, 4vw, 62px)/1 Tag, Barlow, sans-serif; rotate: -6deg; overflow-wrap: anywhere }
+.apercu { width: min(66vw, 1100px); border-radius: 6px }
 
 .scene { height: 260vh; background: var(--rouge) }
 .estrade { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: clip }
@@ -117,13 +141,29 @@ li code { overflow-wrap: anywhere }
 .infos { grid-area: 1 / 2; display: grid; justify-items: start; gap: 26px; padding-left: 4vw }
 .sono { grid-area: 1 / 1; display: grid; gap: 2.4svh; justify-items: start }
 .sono h2 { max-width: 10ch; font-size: clamp(32px, min(3.6vw, 6svh), 60px) }
-.mur { display: flex; align-items: end; gap: 10px }
-.caissons { display: grid; grid-template-columns: repeat(2, auto); gap: 6px }
-.hp { --c: clamp(72px, min(11.5svh, 8vw), 130px); display: grid; justify-items: center; gap: 2px; padding: 9px 14px 6px; background: var(--noir); color: var(--blanc); border: 2px solid var(--blanc); border-radius: 4px; font: 600 16px/1.2 Barlow, sans-serif; cursor: pointer; touch-action: manipulation }
-.hp:hover { background: #3a0610 }
-.hp svg { width: var(--c); height: var(--c) }
-.cone { transform-origin: 50px 50px }
-.danseur { width: auto; height: min(34svh, 16vw) }
+.mur { position: relative; width: 100% }
+.facade { position: relative; width: min(100%, max(240px, min(100svh - 440px, 38vw))); aspect-ratio: 440 / 480 }
+.hp { position: absolute; padding: 0; background: none; color: var(--blanc); border: 0; font: 600 clamp(12px, 1.05vw, 16px)/1 Barlow, sans-serif; cursor: pointer; touch-action: manipulation }
+.hp svg { display: block; width: 100%; height: auto }
+.hp span { position: absolute; left: 50%; bottom: 7%; padding: 3px 5px; background: #000; transform: translateX(-50%) }
+.hp:hover span { background: var(--blanc); color: var(--noir) }
+.hp:focus-visible { z-index: 1 }
+.hp-acid span, .hp-basse span { left: 85% }
+.hp-impact span, .hp-grondement span { left: 15% }
+/* facade */
+.hp-charley { left: 23.64%; top: 0.00%; width: 25.91% }
+.hp-sirene { left: 50.45%; top: 0.00%; width: 25.91% }
+.hp-lead { left: 23.64%; top: 9.17%; width: 25.91% }
+.hp-accord { left: 50.45%; top: 9.17%; width: 25.91% }
+.hp-kick { left: 24.09%; top: 24.38%; width: 25.91% }
+.hp-caisse { left: 50.00%; top: 24.38%; width: 25.91% }
+.hp-acid { left: 0.00%; top: 50.00%; width: 50.00% }
+.hp-impact { left: 50.00%; top: 50.00%; width: 50.00% }
+.hp-basse { left: 0.00%; top: 75.00%; width: 50.00% }
+.hp-grondement { left: 50.00%; top: 75.00%; width: 50.00% }
+/* fin facade */
+.cone { transform-box: fill-box; transform-origin: center }
+.danseur { position: absolute; left: 1%; top: 17%; width: auto; height: 33% }
 .sono .bouton { min-height: 48px; border: 0; background: var(--blanc); color: var(--noir); font: 600 18px/1.2 Barlow, sans-serif; cursor: pointer }
 .sono .bouton:hover { background: var(--noir); color: var(--blanc) }
 .note { font-size: 16px }
@@ -138,9 +178,13 @@ footer li a { display: inline-block; padding: 10px 0 }
   .accroche { padding-right: var(--marge) }
   .heros canvas { height: 44svh }
   .atelier { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 }
-  .atelier canvas { top: 64px; height: 42vh; background: #000 }
+  .atelier canvas { z-index: 1; top: 64px; height: 42vh; background: #000 }
   .etapes { padding: 0 var(--marge) }
   .etape { min-height: 58vh; align-content: end }
+  .liste { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px }
+  .essai { grid-template-columns: minmax(0, 1fr); gap: 10px }
+  .nom { font-size: 34px; rotate: -3deg }
+  .apercu { width: 100% }
   .danse .fin { max-width: none; right: var(--marge); top: 11svh }
   .foule { --l: max(900px, 135vw); left: calc(50vw - var(--l) * .625) }
   .deux, .cartes { grid-template-columns: minmax(0, 1fr) }
@@ -151,12 +195,13 @@ footer li a { display: inline-block; padding: 10px 0 }
   .estrade > img:nth-of-type(2) { left: -18vh }
 }
 @media (max-aspect-ratio: 9/10) {
-  .bout { grid-template-columns: minmax(0, 1fr); gap: 7svh; background: linear-gradient(8deg, var(--rouge) 56%, var(--noir) calc(56% + 1px)) }
+  .bout { grid-template-columns: minmax(0, 1fr); gap: 7svh; background: linear-gradient(8deg, var(--rouge) 70%, var(--noir) calc(70% + 1px)) }
   .infos { grid-area: auto; gap: 14px; padding: 0 }
-  .infos > img { width: 64px; height: 64px }
+  .infos > img { display: none }
   .sono { grid-area: auto }
   .sono h2 { max-width: none }
-  .danseur { height: 24svh }
+  .facade { width: min(100%, 440px) }
+  .hp { font-size: 13px }
 }
 @media (max-width: 420px) { dl div { grid-template-columns: minmax(0, 1fr); gap: 4px } }
 
@@ -171,4 +216,37 @@ footer li a { display: inline-block; padding: 10px 0 }
   .heros canvas, .atelier canvas { display: none }
   .etape { min-height: 0; padding: 4vh 0 }
   .scene { height: 100vh }
+}
+
+/* Scénique : la fenêtre se bloque pendant que les écrans ou les drapeaux défilent.
+   Même condition dans site.js. Rien de tout ça sur une fenêtre basse ou très zoomée, ni si le système demande moins d'animations. */
+@media (scripting: enabled) and (min-height: 560px) and (prefers-reduced-motion: no-preference) {
+  .platine, .vitrine { position: sticky; top: 0; height: 100vh; height: 100svh }
+
+  .ecrans { height: 480vh }
+  .platine { grid-template-rows: auto minmax(0, 1fr) auto }
+  .lecture { --e: min(66vw, (100svh - 330px) * 16 / 9) }
+  .vitre { min-height: 0; aspect-ratio: 16 / 9 }
+  .rail { will-change: transform }
+  .vinyle { display: block; position: absolute; left: calc(var(--e) * .5); top: 50%; width: calc(var(--e) * .72); max-width: none; translate: -50% -50%; will-change: transform }
+  .bras { display: block; position: absolute; left: calc(var(--e) * 1.17); top: calc(50% - var(--e) * .36); width: calc(var(--e) * .15); overflow: visible }
+  .legendes li { grid-area: 1 / 1 }
+
+  .themes { height: 260vh }
+  .vitrine { grid-template-rows: auto auto auto minmax(0, 1fr); align-content: start }
+  .fenetre { --rang: calc((90vw - 120px) / var(--colonnes, 10) * .625 + 12px); height: calc(var(--rang) * 2.35); margin: 0 -10px; padding: 0 10px; overflow: clip; mask: linear-gradient(#0000, #000 10px calc(100% - 26px), #0000) }
+  .liste { will-change: transform }
+  .apercu { width: min(66vw, (100svh - 260px - (90vw - 120px) / var(--colonnes, 10) * 1.47) * 16 / 9) }
+}
+@media (min-width: 901px) and (max-height: 760px) { .vitrine { --colonnes: 14 } }
+@media (scripting: enabled) and (min-height: 560px) and (max-aspect-ratio: 9/10) and (prefers-reduced-motion: no-preference) {
+  /* Debout, l'interface entière serait illisible : on la montre en gros, et elle glisse de gauche à droite. */
+  .lecture { --e: min(100vw - 2 * var(--marge), (100svh - 320px) * .8) }
+  .vitre, .rail img { aspect-ratio: 4 / 5 }
+  .rail img { object-fit: cover }
+  .vinyle { width: calc(var(--e) * 1.25) }
+  .bras { display: none }
+  .fenetre { --rang: calc((100vw - 2 * var(--marge) - 48px) / 5 * .625 + 9px); height: calc(var(--rang) * 3.4) }
+  .essai { grid-template-rows: auto minmax(0, 1fr); min-height: 0 }
+  .apercu { width: 100%; height: 100%; object-fit: cover }
 }
