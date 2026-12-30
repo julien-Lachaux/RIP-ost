@@ -1,0 +1,78 @@
+name: Essai de la fenêtre
+on:
+  push:
+    branches: [claude/essai-fenetre]
+permissions:
+  contents: read
+jobs:
+  fenetre:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: cargo build --bin rip-ost
+      - name: Mesa
+        if: runner.os == 'Windows'
+        run: |
+          curl -fsSL -o mesa.7z https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z
+          sha256sum mesa.7z
+          7z x -bso0 -omesa mesa.7z
+          ls mesa/x64
+      - name: Fenêtre sans Mesa
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process target\debug\rip-ost.exe -ArgumentList '--backend','dummy' -PassThru -RedirectStandardError sans.txt -RedirectStandardOutput sans-out.txt
+          Start-Sleep 8; "sorti : $($p.HasExited)"; if (!$p.HasExited) { $p.Kill() }
+          Get-Content sans.txt, sans-out.txt
+      - name: Fenêtre Windows avec Mesa
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory captures | Out-Null
+          Copy-Item mesa\x64\*.dll target\debug\
+          $p = Start-Process target\debug\rip-ost.exe -ArgumentList '--backend','dummy' -PassThru -RedirectStandardError avec.txt -RedirectStandardOutput avec-out.txt
+          Start-Sleep 15
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+          $i.Save("$PWD\captures\windows.png")
+          "sorti : $($p.HasExited)"; if (!$p.HasExited) { $p.Kill() }
+          Get-Content avec.txt, avec-out.txt
+      - name: Fenêtre macOS
+        if: runner.os == 'macOS'
+        run: |
+          mkdir captures
+          target/debug/rip-ost --backend dummy > sortie.txt 2>&1 &
+          p=$!
+          sleep 20
+          screencapture -x captures/${{ matrix.os }}.png || true
+          kill $p && echo "tournait encore" || echo "déjà sorti"
+          cat sortie.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: captures-${{ matrix.os }}
+          path: captures
+      - name: pluginval, fenêtre comprise
+        if: always()
+        run: |
+          cargo xtask bundle rip-ost --release
+          curl -fsSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_${{ runner.os }}.zip"
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z x -bso0 pluginval.zip; cp mesa/x64/*.dll .; v=./pluginval.exe
+          else
+            unzip -q pluginval.zip; v=pluginval.app/Contents/MacOS/pluginval
+          fi
+          "$v" --strictness-level 8 --validate "$PWD/target/bundled/RIP-ost.vst3" 2>&1 | tee pv.txt
+          ! grep 'Failed to create editor' pv.txt

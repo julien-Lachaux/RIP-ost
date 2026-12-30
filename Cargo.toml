@@ -1,5 +1,6 @@
 [workspace]
 members = ["xtask"]
+exclude = ["baseview-essai"]
 
 [package]
 name = "rip-ost"
@@ -16,7 +17,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 crossbeam-utils = "0.8.23"
-nice-plug = { version = "0.4.2", default-features = false, features = ["editor", "vst3", "tracing-subscriber"] }
+nice-plug = { version = "0.4.2", default-features = false, features = ["editor", "vst3", "tracing-subscriber", "standalone"] }
 nice-plug-egui = "0.6.0"
 # Seulement pour activer les polices intégrées ; même version que nice-plug-egui.
 egui = { version = "0.37", default-features = false, features = ["default_fonts"] }
@@ -32,3 +33,6 @@ opt-level = 2
 [profile.release]
 lto = "thin"
 strip = "symbols"
+
+[patch.crates-io]
+baseview = { path = "baseview-essai" }
