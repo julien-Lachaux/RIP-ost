@@ -24,7 +24,7 @@
   <a class="marque" href="#contenu"><img src="img/logo-nav.svg" width="150" height="43" alt="RIP-ost, retour en haut"></a>
   <nav aria-label="Sections">
     <a href="#son">Le son</a>
-    <a href="#ecrans">Les écrans</a>
+    <a href="#themes">Les thèmes</a>
     <a href="#loi">La loi Ripost</a>
     <a class="bouton" href="#telecharger">Télécharger</a>
   </nav>
@@ -59,39 +59,12 @@
     <p class="cadre">72 presets fournis, dont la moitié pour la teuf : techno, hard tech, frenchcore, acidcore, tribe et mentalcore. Kicks et lignes acides compris.</p>
   </section>
 
-  <section class="ecrans" id="ecrans">
-    <h2>Tout sous la main</h2>
-    <p class="intro">Cinq écrans, utilisables en entier au clavier.</p>
-    <div class="pile">
-      <figure class="ecran">
-        <img src="img/voix.webp" width="1800" height="1013" loading="lazy" alt="Vue Voix : la table de l’oscillateur 1 en perspective, ses boutons rotatifs, un filtre, un LFO et une enveloppe.">
-        <figcaption><h3>Voix</h3><p>Tout le son sur une page : trois oscillateurs, un sub, deux bruits, les filtres, les enveloppes et les LFO.</p></figcaption>
-      </figure>
-      <figure class="ecran">
-        <img src="img/tables.webp" width="1800" height="1013" loading="lazy" alt="Vue Tables : la liste des tables à gauche, l’éditeur d’onde à droite.">
-        <figcaption><h3>Tables</h3><p>Dessine ton onde à la main, règle ses harmoniques, ou importe un WAV découpé comme dans Serum.</p></figcaption>
-      </figure>
-      <figure class="ecran">
-        <img src="img/effets.webp" width="1800" height="1013" loading="lazy" alt="Vue Effets : une chaîne de sept effets, avec la courbe d’une distorsion.">
-        <figcaption><h3>Effets</h3><p>Range les effets dans l’ordre que tu veux, et envoie chaque source dans la chaîne de ton choix.</p></figcaption>
-      </figure>
-      <figure class="ecran">
-        <img src="img/modulation.webp" width="1800" height="1013" loading="lazy" alt="Vue Modulation : les liaisons, les LFO et les enveloppes.">
-        <figcaption><h3>Modulation</h3><p>Dessine tes LFO, règle les enveloppes, relie-les à ce que tu veux faire bouger.</p></figcaption>
-      </figure>
-      <figure class="ecran">
-        <img src="img/presets.webp" width="1800" height="1013" loading="lazy" alt="Navigateur de presets, avec sa recherche et ses filtres par catégorie.">
-        <figcaption><h3>Presets</h3><p>72 sons prêts à jouer, à chercher par nom, par catégorie ou par style.</p></figcaption>
-      </figure>
-    </div>
-  </section>
-
-  <section class="themes">
+  <section class="themes" id="themes">
     <div class="cadre">
       <h2>42 Hz de wokisme.</h2>
       <p>36 thèmes : l’antifa par défaut, et 35 drapeaux des genres et des orientations. Le tien colore les ondes et les boutons.</p>
     </div>
-    <img class="drapeaux" data-sens="+" src="img/drapeaux.svg" width="1992" height="132" alt="" loading="lazy">
+    <div class="bande"><img class="drapeaux" data-sens="+" src="img/drapeaux.svg" width="2010" height="132" alt="" loading="lazy"></div>
     <figure class="cadre"><img src="img/transgenre.webp" width="1800" height="1013" loading="lazy" alt="La vue Voix avec le thème Transgenre : les ondes et les boutons en bleu, rose et blanc."></figure>
   </section>
 
@@ -216,8 +189,15 @@ xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/RIP-ost.clap ~/Libr
 </main>
 
 <footer>
+  <div class="danse">
+    <p class="fin">Fait par des gens qui dansent, pour des gens qui résistent.</p>
+    <div class="foule" role="img" aria-label="Dessin au pochoir : une foule danse, les bras en l’air, sous un grand drapeau palestinien.">
+      <img src="img/danse-fond.svg" width="1600" height="720" alt="" loading="lazy">
+      <img src="img/danse-1.svg" width="1600" height="720" alt="" loading="lazy">
+      <img src="img/danse-2.svg" width="1600" height="720" alt="" loading="lazy">
+    </div>
+  </div>
   <img src="img/signe.svg" width="96" height="96" alt="">
-  <p class="fin">Fait par des gens qui dansent, pour des gens qui résistent.</p>
   <ul>
     <li><a href="https://github.com/julien-Lachaux/RIP-ost">Code source</a></li>
     <li><a href="https://github.com/julien-Lachaux/RIP-ost/blob/main/CHANGELOG.md">Notes de version</a></li>

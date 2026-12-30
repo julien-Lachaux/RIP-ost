@@ -1,4 +1,4 @@
-"""Dessine la scène au pochoir (docs/img/scene-*.svg). Relancer après une retouche : python3 scripts/scene-site.py"""
+"""Dessine les foules au pochoir (docs/img/scene-*.svg et danse-*.svg). Relancer après une retouche : python3 scripts/scene-site.py"""
 from math import cos, sin, pi, hypot, atan2, radians
 from pathlib import Path
 
@@ -177,3 +177,45 @@ svg('scene-teuf.svg', 1000, fond + mur + devant)
 loin = [fourgon(560, SOL - 30, 1.7)] + [crs(x, .9, SOL - 26, b).replace(NOIR, SANG).replace(BLANC, '#b30a18') for x, b in ((450, 6), (566, 0), (690, 8), (806, 0), (910, 4))]
 ligne = [crs(x, 1.1, SOL, b, r) for x, b, r in ((930, 0, 0), (820, 6, 0), (710, 0, 6), (600, 8, 0), (490, 2, 0), (370, 12, 12))]
 svg('scene-crs.svg', 1000, loin + ligne)
+
+
+# Bas de page : la foule danse sous un drapeau palestinien, noir, blanc, vert, triangle rouge côté mât
+def palestine(x, y, larg, haut):
+    def p(u, v):
+        """Point du tissu : u le long du drapeau, v de haut en bas. Le tissu ondule de plus en plus loin du mât."""
+        return x + larg * u - 10 * v, y + haut * v + 26 * u ** .6 * sin(7.5 * u + .4) - 34 * u
+
+    def bande(a, b, c):
+        us = [i / 40 for i in range(41)]
+        return poly([p(u, a) for u in us] + [p(u, b) for u in reversed(us)], c)
+    tour = [p(i / 40, 0) for i in range(41)] + [p(1 - i / 40, 1) for i in range(41)]
+    return (bande(0, 1 / 3, NOIR) + bande(1 / 3, 2 / 3, BLANC) + bande(2 / 3, 1, '#009736')
+            + poly([p(i / 30, .5 * i / 10) for i in range(11)] + [p(i / 30, 1 - .5 * i / 10) for i in range(9, -1, -1)], '#ee2a35')
+            + trait(tour + tour[:1], NOIR, 5))
+
+
+HAUT = ((82, 95), (102, 84))
+derriere = [perso(x, s, p, b, j, t, c='#b9b9b9', y=SOL - 22 - saut) for x, s, p, b, j, t, saut in [
+    (90, 1, 4, HAUT, ((-75, -95), (-110, -95)), 'bob', 0), (250, .97, -4, ((70, 100), (120, 90)), ((-60, -110), (-115, -120)), 'crete', 20),
+    (430, 1.02, 6, ((95, 80), (60, 100)), ((-78, -92), (-104, -96)), 'capuche', 0), (590, .96, 0, HAUT, ((-70, -100), (-120, -110)), 'locks', 14),
+    (850, 1, -6, ((60, 110), (110, 80)), ((-76, -90), (-100, -94)), 'chignon', 0), (1010, .98, 4, HAUT, ((-55, -120), (-112, -130)), 'casquette', 24),
+    (1180, 1.03, 0, ((80, 70), (110, 100)), ((-78, -90), (-104, -92)), 'capuche', 0), (1350, .97, 6, HAUT, ((-70, -96), (-115, -105)), 'bob', 10), (1510, 1, -4, ((75, 95), (120, 100)), ((-76, -92), (-108, -96)), 'crete', 0)]]
+
+
+def porte(main, k):
+    mx, my = (main[0] + k[0]) / 2, (main[1] + k[1]) / 2
+    return trait([(mx - 8, my + 70), (mx + 12, my - 268)], NOIR, 8) + palestine(mx + 12, my - 264, 500, 228)
+
+
+un = [perso(180, 1.12, -6, ((75, 100), (115, 80)), ((-72, -98), (-118, -104)), 'locks'),
+      perso(700, 1.14, 2, ((78, 84), (70, 78)), ((-68, -88), (-116, -100)), 'chignon', tient=porte),
+      perso(1090, 1.1, 8, ((88, 70), (112, 96)), ((-52, -118), (-116, -136)), 'bob', y=SOL - 26),
+      perso(1470, 1.13, -8, ((60, 105), (125, 85)), ((-74, -92), (-112, -98)), 'capuche')]
+deux = [perso(20, 1.1, 6, HAUT, ((-70, -92), (-112, -100)), 'casquette'),
+        perso(360, 1.13, 4, ((84, 100), (30, 60)), ((-50, -116), (-120, -140)), 'crete', y=SOL - 6),
+        perso(520, 1.08, -4, ((40, 110), (118, 88)), ((-74, -94), (-108, -96)), 'bob'),
+        perso(890, 1.12, 0, HAUT, ((-72, -96), (-110, -98)), 'casquette', y=SOL - 8),
+        perso(1280, 1.14, -4, ((70, 92), (108, 104)), ((-62, -100), (-120, -118)), 'locks')]
+svg('danse-fond.svg', 1600, derriere)
+svg('danse-1.svg', 1600, un)
+svg('danse-2.svg', 1600, deux)

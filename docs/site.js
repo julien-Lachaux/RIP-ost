@@ -66,7 +66,8 @@ const scene = /** @type {HTMLElement} */ (document.querySelector('.scene'));
 const estrade = /** @type {HTMLElement} */ (scene.querySelector('.estrade'));
 const [teuf, crs] = /** @type {HTMLElement[]} */ (tous('.estrade > img'));
 const cercles = /** @type {SVGCircleElement[]} */ (tous('.basses circle'));
-const ecrans = /** @type {HTMLElement[]} */ (tous('.ecran'));
+const foule = /** @type {HTMLElement} */ (document.querySelector('.foule'));
+const danseurs = /** @type {HTMLElement[]} */ (tous('.foule img'));
 const defilants = /** @type {HTMLElement[]} */ (tous('[data-sens]'));
 
 /** Qui lance, quand, et jusqu'où : parts de la scène. */
@@ -107,12 +108,12 @@ function peins(/** @type {number} */ intro) {
     const course = Math.max(0, el.scrollWidth - innerWidth);
     if (v.vu) el.style.transform = calme.matches ? '' : `translateX(${-course * (el.dataset.sens === '-' ? 1 - v.p : v.p)}px)`;
   }
-  if (!calme.matches) {
-    for (const el of ecrans) {
-      const e = 1 - part(innerHeight - el.getBoundingClientRect().top, 0, innerHeight * 0.75);
-      el.style.setProperty('--e', e.toFixed(3));
-    }
-  }
+
+  // La foule saute en deux groupes, à contretemps.
+  const f = avancee(foule);
+  if (f.vu) danseurs.forEach((el, i) => {
+    el.style.transform = calme.matches ? '' : `translateY(${-Math.abs(Math.sin(f.p * 16 + (i * Math.PI) / 2)) * [0.8, 2.4, 3.2][i]}%)`;
+  });
 
   const v = avancee(scene);
   if (v.vu) {

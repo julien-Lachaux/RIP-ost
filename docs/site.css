@@ -53,16 +53,12 @@ h1 { font-size: clamp(38px, 4.6vw, 66px) }
 .cadre { padding: 0 var(--marge) }
 .styles .cadre { max-width: calc(46ch + 2 * var(--marge)); margin-top: 24px; font-size: clamp(20px, 1.9vw, 27px); line-height: 1.35 }
 
-.ecrans { padding: 16vh var(--marge) 10vh }
 .intro { margin-top: 18px; font-size: 21px }
-.pile { display: grid; gap: 12vh; margin-top: 7vh }
-.ecran { position: sticky; top: 84px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 270px); gap: 3vw; align-items: end; padding: 14px 0; background: #000; perspective: 1400px }
-.ecran img { width: 100%; border: 2px solid var(--rouge); border-radius: 6px; transform: rotateX(calc(var(--e, 0) * 26deg)) scale(calc(1 - var(--e, 0) * .12)); transform-origin: 50% 100% }
-.ecran figcaption { display: grid; gap: 10px; padding-bottom: 8px }
 
 .themes { overflow: clip; padding: 12vh 0 16vh }
 .themes h2 + p { margin-top: 18px; font-size: 21px }
-.drapeaux { width: auto; max-width: none; height: clamp(150px, 20vw, 260px); margin: 6vh 0; will-change: transform }
+.drapeaux { width: auto; max-width: none; height: clamp(150px, 20vw, 260px); will-change: transform }
+.bande { overflow: clip; margin: 6vh 0; padding: clamp(28px, 4vw, 56px) 0; background: #4a0914 }
 .themes figure img { width: min(100%, 1240px); margin: auto; border-radius: 6px }
 
 .scene { height: 260vh; background: var(--rouge) }
@@ -111,7 +107,11 @@ li code { overflow-wrap: anywhere }
 .savoir li { padding-left: 24px; text-indent: -24px }
 .savoir li::before { content: ''; display: inline-block; width: 12px; height: 12px; margin-right: 12px; background: var(--rouge) }
 
-footer { display: grid; justify-items: start; gap: 26px; padding: 10vh var(--marge) 6vh; border-top: 3px solid var(--rouge) }
+footer { display: grid; justify-items: start; gap: 26px; padding: 0 var(--marge) 6vh }
+.danse { position: relative; justify-self: stretch; overflow: clip; margin: 0 calc(-1 * var(--marge)) 5vh; background: var(--blanc); color: var(--noir) }
+.danse .fin { position: absolute; z-index: 1; left: var(--marge); top: 7%; max-width: 34vw; font-size: clamp(30px, 3.3vw, 60px) }
+.foule { position: relative; aspect-ratio: 1600 / 668 }
+.foule img { position: absolute; inset: 0 auto auto 0; width: 100%; will-change: transform }
 .fin { max-width: 20ch; font-size: clamp(34px, 4.6vw, 64px) }
 footer ul { display: flex; flex-wrap: wrap; gap: 6px 30px }
 footer li a { display: inline-block; padding: 10px 0 }
@@ -126,8 +126,8 @@ footer li a { display: inline-block; padding: 10px 0 }
   .atelier canvas { top: 64px; height: 42vh; background: #000 }
   .etapes { padding: 0 var(--marge) }
   .etape { min-height: 58vh; align-content: end }
-  .ecran { position: static; grid-template-columns: minmax(0, 1fr); gap: 16px }
-  .pile { gap: 8vh }
+  .danse .fin { position: static; max-width: none; padding: 9vh var(--marge) 3vh }
+  .foule { --l: max(900px, 135vw); left: 50%; width: var(--l); margin-left: calc(var(--l) * -.625) }
   .deux, .cartes { grid-template-columns: minmax(0, 1fr) }
   .deux { gap: 10vh }
   .carte > p:first-of-type { min-height: 0 }
@@ -140,7 +140,6 @@ footer li a { display: inline-block; padding: 10px 0 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto }
   .scene { height: 100vh; height: 100svh }
-  .ecran { position: static }
   .etape { min-height: 60vh }
 }
 @media (scripting: none) {
