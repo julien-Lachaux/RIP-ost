@@ -6,6 +6,7 @@ mod footer;
 mod knob;
 mod modulation;
 mod reglages;
+mod screens;
 mod tables;
 mod voix;
 mod waves;
