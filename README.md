@@ -78,11 +78,11 @@ Télécharge `rip-ost-1.0.0-windows-x86_64.zip` sur la [page des versions](https
 
 Crée ces dossiers s'ils n'existent pas. Windows demande un accès administrateur, et peut afficher `Program Files` sous le nom « Programmes » et `Common Files` sous le nom « Fichiers communs ». N'utilise pas `Program Files (x86)` : il est réservé aux plugins 32 bits, et RIP-ost est en 64 bits.
 
-Dans FL Studio (2024.1 ou plus récent pour le CLAP), ouvre Options > Manage plugins, coche « Verify plugins », puis lance « Find installed plugins ». RIP-ost est un instrument : ajoute-le dans le Channel Rack, pas dans un emplacement d'effet du Mixer.
+Dans FL Studio (2024.1 ou plus récent pour le CLAP), ouvre Options > Manage plugins, coche « Verify plugins » et « Rescan previously verified plugins », puis lance « Find installed plugins ». Sans cette vérification, FL Studio peut ranger RIP-ost dans les effets. C'est un instrument : ajoute-le dans le Channel Rack.
 
 L'archive n'est pas signée. Si Windows bloque le plugin, fais un clic droit sur le `.zip` avant de le décompresser, puis Propriétés, « Débloquer ».
 
-Si Windows affiche que le plugin « n'est pas conçu pour s'exécuter sous Windows ou contient une erreur » avec le code `0xc0e90002`, c'est le [Contrôle intelligent des applications](https://support.microsoft.com/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003) de Windows 11 qui refuse un plugin non signé. « Débloquer » peut ne pas suffire, et Windows ne permet pas d'autoriser un seul fichier : il faut attendre une version signée, ou désactiver cette protection pour tout le PC, ce qui le rend moins sûr.
+Si Windows affiche que le plugin « n'est pas conçu pour s'exécuter sous Windows ou contient une erreur », supprime toutes les copies de RIP-ost, y compris dans `Program Files (x86)`, copie-les à nouveau depuis le `.zip` et relance la recherche. Avec le code `0xc0e90002`, c'est plutôt le [Contrôle intelligent des applications](https://support.microsoft.com/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003) de Windows 11 qui refuse un plugin non signé.
 
 Pour désinstaller, supprime `RIP-ost.clap` et `RIP-ost.vst3` de ces deux dossiers.
 
