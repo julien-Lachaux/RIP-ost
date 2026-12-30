@@ -227,7 +227,7 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/wav.rs` | Lecture, contrôle et écriture des fichiers WAV, sans dépendance |
 | `src/modulation/` | Sources, LFO, matrice et leurs paramètres |
 | `src/banks.rs` | Banques de tables livrées avec le plugin, lues dans `wavetables/` |
-| `src/wavetables.rs` | Dossiers de l'utilisateur, préparation des tables et des samples, passage au thread audio |
+| `src/wavetables.rs` | Dossiers personnels, préparation des tables et des samples, passage au thread audio |
 | `src/wave_edit.rs` | Modèle de l'éditeur de wavetables, sans interface |
 | `src/warp.rs` | Déformation des oscillateurs : sync, bend, FM |
 | `src/params.rs` | Paramètres vus par l'hôte |

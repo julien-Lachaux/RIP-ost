@@ -6,6 +6,10 @@ on:
   pull_request:
 permissions:
   contents: read
+# Une nouvelle poussée sur une PR remplace la précédente : les machines Mac sont rares.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   test:
     runs-on: ubuntu-24.04
