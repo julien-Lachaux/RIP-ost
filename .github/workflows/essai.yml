@@ -71,7 +71,7 @@ jobs:
         if: always()
         run: |
           cargo xtask bundle rip-ost --release
-          grep -raoiE "(vcruntime|msvcp)[0-9_]*\.dll" target/bundled | sort | uniq -c
+          grep -raoiE "(vcruntime|msvcp)[0-9_]*\.dll" target/bundled | sort | uniq -c || true
           curl -fsSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_${{ runner.os }}.zip"
           if [ "$RUNNER_OS" = Windows ]; then
             7z x -bso0 pluginval.zip; cp mesa/x64/*.dll .; v=./pluginval.exe
