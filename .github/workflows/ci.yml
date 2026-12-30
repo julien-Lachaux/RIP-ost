@@ -60,6 +60,13 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo test --locked
+      - name: Préparer macOS
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          # Absent des machines ARM : cargo-about et clap-validator s'y installent.
+          mkdir -p ~/.cargo/bin
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Installer cargo-about
         env:
           TARGET: ${{ runner.os == 'Windows' && 'x86_64-pc-windows-msvc' || 'aarch64-apple-darwin' }}
@@ -70,8 +77,6 @@ jobs:
           [ "$RUNNER_OS" = Windows ] || sha256sum() { shasum -a 256 "$@"; }
           echo "$SUM  about.tar.gz" | sha256sum -c
           tar xf about.tar.gz && mv "cargo-about-0.9.3-$TARGET"/cargo-about* ~/.cargo/bin/
-      - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
-        if: runner.os == 'macOS'
       - name: Compiler et préparer l'archive
         if: matrix.archive
         run: scripts/archive.sh
