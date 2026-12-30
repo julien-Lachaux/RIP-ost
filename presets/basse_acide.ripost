@@ -1,0 +1,158 @@
+{
+ "fields": {},
+ "params": {
+  "attack": {
+   "f32": 0.002
+  },
+  "chain_1": {
+   "i32": 1
+  },
+  "chain_present_1": {
+   "bool": true
+  },
+  "decay": {
+   "f32": 0.3
+  },
+  "delay_chain_1": {
+   "i32": 1
+  },
+  "delay_feedback_1": {
+   "f32": 0.3
+  },
+  "delay_mix_1": {
+   "f32": 0.12
+  },
+  "delay_position_1": {
+   "i32": 2
+  },
+  "delay_time_1": {
+   "f32": 0.375
+  },
+  "detune_1": {
+   "f32": 15.0
+  },
+  "dist_chain_1": {
+   "i32": 1
+  },
+  "dist_drive_1": {
+   "f32": 14.0
+  },
+  "dist_mix_1": {
+   "f32": 0.5
+  },
+  "dist_position_1": {
+   "i32": 1
+  },
+  "filter_1": {
+   "string": "filter1"
+  },
+  "filter_amount_1": {
+   "f32": 42.0
+  },
+  "filter_attack": {
+   "f32": 0.002
+  },
+  "filter_cutoff_1": {
+   "f32": 180.0
+  },
+  "filter_decay": {
+   "f32": 0.18
+  },
+  "filter_present_1": {
+   "bool": true
+  },
+  "filter_release": {
+   "f32": 0.1
+  },
+  "filter_resonance_1": {
+   "f32": 0.8
+  },
+  "filter_sustain": {
+   "f32": 0.0
+  },
+  "filter_type_1": {
+   "string": "low"
+  },
+  "fine_1": {
+   "f32": 0.0
+  },
+  "gain": {
+   "f32": 0.199
+  },
+  "glide": {
+   "f32": 0.07
+  },
+  "level_1": {
+   "f32": 0.8
+  },
+  "mod_amount_1": {
+   "f32": 0.15
+  },
+  "mod_amount_2": {
+   "f32": 0.35
+  },
+  "mod_amount_3": {
+   "f32": 0.15
+  },
+  "mod_dest_1": {
+   "string": "filter1_cutoff"
+  },
+  "mod_dest_2": {
+   "string": "filter1_cutoff"
+  },
+  "mod_dest_3": {
+   "string": "filter1_resonance"
+  },
+  "mod_source_1": {
+   "string": "velocity"
+  },
+  "mod_source_2": {
+   "string": "macro1"
+  },
+  "mod_source_3": {
+   "string": "macro2"
+  },
+  "mono": {
+   "bool": true
+  },
+  "on_1": {
+   "bool": true
+  },
+  "on_2": {
+   "bool": false
+  },
+  "on_3": {
+   "bool": false
+  },
+  "pan_1": {
+   "f32": 0.0
+  },
+  "phase_1": {
+   "f32": 0.0
+  },
+  "position_1": {
+   "f32": 0.667
+  },
+  "release": {
+   "f32": 0.08
+  },
+  "semis_1": {
+   "i32": 0
+  },
+  "sustain": {
+   "f32": 0.6
+  },
+  "unison_1": {
+   "i32": 1
+  },
+  "warp_1": {
+   "string": "off"
+  },
+  "warp_amount_1": {
+   "f32": 0.0
+  },
+  "width_1": {
+   "f32": 0.5
+  }
+ }
+}

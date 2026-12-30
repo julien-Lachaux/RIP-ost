@@ -1,0 +1,236 @@
+{
+ "fields": {},
+ "params": {
+  "attack": {
+   "f32": 0.002
+  },
+  "chain_1": {
+   "i32": 1
+  },
+  "chain_present_1": {
+   "bool": true
+  },
+  "comp_attack_1": {
+   "f32": 0.004
+  },
+  "comp_chain_1": {
+   "i32": 1
+  },
+  "comp_makeup_1": {
+   "f32": 0
+  },
+  "comp_position_1": {
+   "i32": 5
+  },
+  "comp_ratio_1": {
+   "f32": 4
+  },
+  "comp_release_1": {
+   "f32": 0.06
+  },
+  "comp_threshold_1": {
+   "f32": -12
+  },
+  "decay": {
+   "f32": 0.5
+  },
+  "delay_chain_1": {
+   "i32": 1
+  },
+  "delay_feedback_1": {
+   "f32": 0.3
+  },
+  "delay_mix_1": {
+   "f32": 0.12
+  },
+  "delay_position_1": {
+   "i32": 6
+  },
+  "delay_time_1": {
+   "f32": 0.17
+  },
+  "detune_1": {
+   "f32": 15.0
+  },
+  "dist_chain_1": {
+   "i32": 1
+  },
+  "dist_chain_2": {
+   "i32": 1
+  },
+  "dist_drive_1": {
+   "f32": 28
+  },
+  "dist_drive_2": {
+   "f32": 18
+  },
+  "dist_mix_1": {
+   "f32": 1
+  },
+  "dist_mix_2": {
+   "f32": 1
+  },
+  "dist_position_1": {
+   "i32": 1
+  },
+  "dist_position_2": {
+   "i32": 3
+  },
+  "eq_chain_1": {
+   "i32": 1
+  },
+  "eq_freq_1": {
+   "f32": 1300
+  },
+  "eq_high_1": {
+   "f32": 0
+  },
+  "eq_low_1": {
+   "f32": -4
+  },
+  "eq_mid_1": {
+   "f32": 7
+  },
+  "eq_position_1": {
+   "i32": 2
+  },
+  "filter_1": {
+   "string": "filter1"
+  },
+  "filter_amount_1": {
+   "f32": 44.0
+  },
+  "filter_attack": {
+   "f32": 0.001
+  },
+  "filter_cutoff_1": {
+   "f32": 200.0
+  },
+  "filter_decay": {
+   "f32": 0.16
+  },
+  "filter_present_1": {
+   "bool": true
+  },
+  "filter_release": {
+   "f32": 0.06
+  },
+  "filter_resonance_1": {
+   "f32": 0.86
+  },
+  "filter_sustain": {
+   "f32": 0.0
+  },
+  "filter_type_1": {
+   "string": "low"
+  },
+  "fine_1": {
+   "f32": 0.0
+  },
+  "fxfilter_chain_1": {
+   "i32": 1
+  },
+  "fxfilter_cutoff_1": {
+   "f32": 6000
+  },
+  "fxfilter_mix_1": {
+   "f32": 1
+  },
+  "fxfilter_position_1": {
+   "i32": 4
+  },
+  "fxfilter_resonance_1": {
+   "f32": 0.2
+  },
+  "fxfilter_type_1": {
+   "string": "low"
+  },
+  "gain": {
+   "f32": 0.496
+  },
+  "glide": {
+   "f32": 0.06
+  },
+  "level_1": {
+   "f32": 0.85
+  },
+  "mod_amount_1": {
+   "f32": 0.15
+  },
+  "mod_amount_2": {
+   "f32": 0.35
+  },
+  "mod_amount_3": {
+   "f32": 0.1
+  },
+  "mod_amount_4": {
+   "f32": 0.2
+  },
+  "mod_dest_1": {
+   "string": "filter1_cutoff"
+  },
+  "mod_dest_2": {
+   "string": "filter1_cutoff"
+  },
+  "mod_dest_3": {
+   "string": "filter1_resonance"
+  },
+  "mod_dest_4": {
+   "string": "fxfilter1_cutoff"
+  },
+  "mod_source_1": {
+   "string": "velocity"
+  },
+  "mod_source_2": {
+   "string": "macro1"
+  },
+  "mod_source_3": {
+   "string": "macro2"
+  },
+  "mod_source_4": {
+   "string": "macro3"
+  },
+  "mono": {
+   "bool": true
+  },
+  "on_1": {
+   "bool": true
+  },
+  "on_2": {
+   "bool": false
+  },
+  "on_3": {
+   "bool": false
+  },
+  "pan_1": {
+   "f32": 0.0
+  },
+  "phase_1": {
+   "f32": 0.0
+  },
+  "position_1": {
+   "f32": 0.667
+  },
+  "release": {
+   "f32": 0.05
+  },
+  "semis_1": {
+   "i32": 0
+  },
+  "sustain": {
+   "f32": 0.4
+  },
+  "unison_1": {
+   "i32": 1
+  },
+  "warp_1": {
+   "string": "off"
+  },
+  "warp_amount_1": {
+   "f32": 0.0
+  },
+  "width_1": {
+   "f32": 0.5
+  }
+ }
+}

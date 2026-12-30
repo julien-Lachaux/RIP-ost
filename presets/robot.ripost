@@ -1,0 +1,248 @@
+{
+ "fields": {
+  "wavetable_1": "\"waveedit:talking\"",
+  "wavetable_2": "\"akwf:bitreduced\""
+ },
+ "params": {
+  "attack": {
+   "f32": 0.003
+  },
+  "chain_1": {
+   "i32": 1
+  },
+  "chain_2": {
+   "i32": 1
+  },
+  "chain_present_1": {
+   "bool": true
+  },
+  "chorus_chain_1": {
+   "i32": 1
+  },
+  "chorus_depth_1": {
+   "f32": 0.6
+  },
+  "chorus_mix_1": {
+   "f32": 0.5
+  },
+  "chorus_position_1": {
+   "i32": 2
+  },
+  "chorus_rate_1": {
+   "f32": 2.5
+  },
+  "decay": {
+   "f32": 0.2
+  },
+  "delay_chain_1": {
+   "i32": 1
+  },
+  "delay_feedback_1": {
+   "f32": 0.3
+  },
+  "delay_mix_1": {
+   "f32": 0.2
+  },
+  "delay_position_1": {
+   "i32": 3
+  },
+  "delay_time_1": {
+   "f32": 0.125
+  },
+  "detune_1": {
+   "f32": 15.0
+  },
+  "detune_2": {
+   "f32": 15.0
+  },
+  "dist_chain_1": {
+   "i32": 1
+  },
+  "dist_drive_1": {
+   "f32": 14.0
+  },
+  "dist_mix_1": {
+   "f32": 0.4
+  },
+  "dist_position_1": {
+   "i32": 1
+  },
+  "filter_1": {
+   "string": "filter1"
+  },
+  "filter_2": {
+   "string": "filter1"
+  },
+  "filter_amount_1": {
+   "f32": 0.0
+  },
+  "filter_attack": {
+   "f32": 0.005
+  },
+  "filter_cutoff_1": {
+   "f32": 1200.0
+  },
+  "filter_decay": {
+   "f32": 0.3
+  },
+  "filter_present_1": {
+   "bool": true
+  },
+  "filter_release": {
+   "f32": 0.2
+  },
+  "filter_resonance_1": {
+   "f32": 0.4
+  },
+  "filter_sustain": {
+   "f32": 0.5
+  },
+  "filter_type_1": {
+   "string": "band"
+  },
+  "fine_1": {
+   "f32": 0.0
+  },
+  "fine_2": {
+   "f32": 0.0
+  },
+  "gain": {
+   "f32": 1.0
+  },
+  "glide": {
+   "f32": 0.0
+  },
+  "level_1": {
+   "f32": 0.7
+  },
+  "level_2": {
+   "f32": 0.3
+  },
+  "lfo_rate_1": {
+   "f32": 8.0
+  },
+  "lfo_rate_2": {
+   "f32": 2.0
+  },
+  "lfo_retrigger_1": {
+   "bool": false
+  },
+  "lfo_retrigger_2": {
+   "bool": false
+  },
+  "lfo_shape_1": {
+   "string": "square"
+  },
+  "lfo_shape_2": {
+   "string": "saw_up"
+  },
+  "lfo_sync_1": {
+   "string": "1_16"
+  },
+  "lfo_sync_2": {
+   "string": "1_4"
+  },
+  "mod_amount_1": {
+   "f32": 0.15
+  },
+  "mod_amount_2": {
+   "f32": 0.4
+  },
+  "mod_amount_3": {
+   "f32": 0.25
+  },
+  "mod_amount_4": {
+   "f32": 0.5
+  },
+  "mod_dest_1": {
+   "string": "filter1_cutoff"
+  },
+  "mod_dest_2": {
+   "string": "osc1_position"
+  },
+  "mod_dest_3": {
+   "string": "osc2_level"
+  },
+  "mod_dest_4": {
+   "string": "osc1_position"
+  },
+  "mod_source_1": {
+   "string": "lfo1"
+  },
+  "mod_source_2": {
+   "string": "lfo2"
+  },
+  "mod_source_3": {
+   "string": "lfo1"
+  },
+  "mod_source_4": {
+   "string": "macro1"
+  },
+  "mono": {
+   "bool": true
+  },
+  "on_1": {
+   "bool": true
+  },
+  "on_2": {
+   "bool": true
+  },
+  "on_3": {
+   "bool": false
+  },
+  "pan_1": {
+   "f32": 0.0
+  },
+  "pan_2": {
+   "f32": 0.0
+  },
+  "phase_1": {
+   "f32": 0.0
+  },
+  "phase_2": {
+   "f32": 0.0
+  },
+  "position_1": {
+   "f32": 0.2
+  },
+  "position_2": {
+   "f32": 0.5
+  },
+  "release": {
+   "f32": 0.1
+  },
+  "semis_1": {
+   "i32": 0
+  },
+  "semis_2": {
+   "i32": -12
+  },
+  "sustain": {
+   "f32": 1.0
+  },
+  "unison_1": {
+   "i32": 1
+  },
+  "unison_2": {
+   "i32": 1
+  },
+  "warp_1": {
+   "string": "bend_plus"
+  },
+  "warp_2": {
+   "string": "off"
+  },
+  "warp_amount_1": {
+   "f32": 0.3
+  },
+  "warp_amount_2": {
+   "f32": 0.0
+  },
+  "width_1": {
+   "f32": 0.5
+  },
+  "width_2": {
+   "f32": 0.5
+  }
+ }
+}
