@@ -109,7 +109,7 @@ Le projet enregistre le nom du fichier, pas son contenu : pour ouvrir le projet 
 
 ### Éditeur
 
-La vue « Tables » montre les banques à gauche et l'éditeur à droite, pour l'oscillateur choisi en haut. Le crayon de chaque oscillateur y mène. Un clic sur une table la charge.
+La vue « Tables » montre à gauche les trois oscillateurs et les banques, au milieu les tables de la banque et à droite l'éditeur, pour l'oscillateur choisi. Le crayon de chaque oscillateur y mène. Un clic sur une table la charge.
 
 - La première retouche d'une table de banque en crée une copie dans « Les tiennes ». La banque ne change pas.
 - L'onde se dessine à la souris, ou au clavier : flèches gauche et droite pour choisir une colonne, haut et bas pour la déplacer.
