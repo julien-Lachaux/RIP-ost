@@ -77,7 +77,8 @@ pub fn cell<R>(ui: &mut Ui, width: f32, label: &str, add: impl FnOnce(&mut Ui) -
     let builder = UiBuilder::new()
         .max_rect(rect.with_min_y(rect.top() + 28.0))
         .layout(Layout::top_down(Align::Center));
-    ui.scope_builder(builder, add).inner
+    // Un enfant indépendant : la case suivante d'une rangée ne dépend pas de la largeur du contrôle.
+    add(&mut ui.new_child(builder))
 }
 
 /// Ligne au néon, faite de quatre traits superposés, sans flou. `strength` va de 0 (éteint) à 1.
@@ -248,7 +249,7 @@ impl Card<'_> {
             .text(at, Align2::LEFT_CENTER, self.name, font, ink);
         add(&mut ui.new_child(UiBuilder::new().max_rect(rect.shrink2(vec2(12.0, 10.0)))));
         if self.selected.is_some() {
-            let state = if self.on { "en marche" } else { "arrêté" };
+            let state = if self.on { "en marche" } else { "à l'arrêt" };
             let label = format!("{}, {state}, {}", self.name, self.detail);
             response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &label));
             focus_ring(ui, &response);
