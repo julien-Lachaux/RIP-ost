@@ -34,7 +34,7 @@ use crate::params::SynthParams;
 use crate::theme::Theme;
 use crate::{presets, theme};
 use controls::{Edge, panel_at, tab};
-pub use controls::{focus_ring, menu_item, menu_row};
+pub use controls::{at_right, focus_ring, heading, menu_item};
 use footer::Look;
 use knob::Knob;
 
@@ -265,8 +265,8 @@ fn draw(ui: &mut Ui, params: &SynthParams, context: &GuiContext, state: &mut Sta
     // Tout se dessine pour 1440 × 810 : le coin de la fenêtre change le zoom.
     ui.painter()
         .rect_filled(ui.max_rect(), 0.0, theme::current().bg);
-    // Échap ferme d'abord le navigateur de presets.
-    let released = cx.state.armed.is_some() && !cx.state.browser.open;
+    // Échap ferme d'abord la fenêtre de presets.
+    let released = cx.state.armed.is_some() && cx.state.browser.dialog.is_none();
     if released && ui.input(|i| i.key_pressed(Key::Escape)) {
         cx.state.armed = None;
         cx.state.message.clear();
@@ -566,6 +566,7 @@ mod tests {
 
     use super::testing::{Host, key};
     use super::*;
+    use crate::browser::Dialog;
     use crate::dsp::FILTERS;
     use crate::modulation::links;
 
@@ -949,17 +950,20 @@ mod tests {
             links::connect(&p.modulation.routes, setter, Source::Lfo1, dest, 0.2);
         }
         let mut faults = Vec::new();
-        // Éléments des vues : le navigateur, essayé en dernier, les bloque.
+        // Éléments des vues : les fenêtres de presets, essayées en dernier, les bloquent.
         let mut behind = Vec::new();
-        let views = VIEWS.map(|(view, name)| (view, name, false));
-        let browser = (View::Voix, "Navigateur de presets", true);
-        for (view, view_name, open) in views.into_iter().chain([browser]) {
+        let views = VIEWS.map(|(view, name)| (view, name, None));
+        let dialogs = [
+            (View::Voix, "Navigateur de presets", Some(Dialog::Browse)),
+            (View::Voix, "Enregistrement", Some(Dialog::Save)),
+        ];
+        for (view, view_name, dialog) in views.into_iter().chain(dialogs) {
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
             dress(&ctx);
             let mut state = State::new(Browser::new(None));
             state.view = view;
-            state.browser.open = open;
+            state.browser.dialog = dialog;
             let mut time = 0.0;
             let mut frame = |events| {
                 // Le défilement est animé.
@@ -1047,7 +1051,7 @@ mod tests {
             let output = frame(vec![]);
             for (id, node) in output.platform_output.accesskit_update.unwrap().nodes {
                 let reachable = node.supports_action(egui::accesskit::Action::Focus);
-                let blocked = open && behind.contains(&id);
+                let blocked = dialog.is_some() && behind.contains(&id);
                 if reachable && !node.is_disabled() && !blocked && !seen.contains(&id) {
                     faults.push(format!("{view_name} : {:?} jamais atteint", node.label()));
                 }
@@ -1055,7 +1059,9 @@ mod tests {
                     faults.push(format!("{view_name} : {:?} derrière", node.label()));
                 }
             }
-            behind.extend(seen);
+            if dialog.is_none() {
+                behind.extend(seen);
+            }
         }
         assert!(faults.is_empty(), "{}", faults.join("\n"));
     }

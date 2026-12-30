@@ -3,17 +3,17 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use egui::containers::menu::{MenuButton, MenuConfig, SubMenuButton};
+use egui::containers::menu::{MenuButton, SubMenuButton};
 use egui::{
-    Align, Atom, AtomExt, Button, FocusDirection, Frame, Id, IntoAtoms, Key, Layout, Modal,
-    PopupCloseBehavior, RichText, Role, ScrollArea, Shape, Stroke, TextEdit, TextWrapMode, Ui,
-    WidgetInfo, vec2,
+    Align, Align2, Atom, AtomExt, Button, Color32, Context, Event, FocusDirection, Frame, Id,
+    IntoAtoms, Key, Layout, Margin, Modal, ModalResponse, Rect, RichText, Role, ScrollArea, Sense,
+    Shape, Stroke, TextEdit, TextWrapMode, Ui, UiBuilder, WidgetInfo, vec2,
 };
 use nice_plug::context::gui::GuiContext;
 
 use crate::factory::FACTORY;
 use crate::params::{PresetName, SynthParams};
-use crate::ui::{focus_ring, menu_item, menu_row};
+use crate::ui::{at_right, focus_ring, heading, menu_item};
 use crate::{presets, theme};
 
 #[derive(Clone, PartialEq)]
@@ -60,23 +60,83 @@ fn fold(text: &str) -> String {
     folded
 }
 
-/// Colonne du navigateur, pour y circuler avec les flèches.
-#[derive(Default)]
-struct Column {
+/// Fenêtre affichée par-dessus les autres.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Dialog {
+    Browse,
+    Save,
+}
+
+impl Dialog {
+    /// Contenu large de `width`, sur un voile noir. Il garde le clavier et la souris pour lui.
+    fn show<T>(
+        ctx: &Context,
+        name: &str,
+        width: f32,
+        add: impl FnOnce(&mut Ui) -> T,
+    ) -> ModalResponse<T> {
+        let theme = theme::current();
+        let frame = Frame::new()
+            .fill(theme.pan)
+            .stroke(Stroke::new(2.0, theme.bd))
+            .corner_radius(4.0)
+            .inner_margin(16.0);
+        let modal = Modal::new(Id::unique(name)).backdrop_color(Color32::from_black_alpha(184));
+        modal.frame(frame).show(ctx, |ui| {
+            let role = UiBuilder::new().accessibility_role(Role::Dialog);
+            ui.scope_builder(role.accessibility_label(name), |ui| {
+                ui.set_width(width);
+                ui.spacing_mut().interact_size.y = 32.0;
+                ui.spacing_mut().button_padding.x = 12.0;
+                ui.spacing_mut().item_spacing = vec2(10.0, 12.0);
+                add(ui)
+            })
+            .inner
+        })
+    }
+}
+
+/// Champ de texte haut de 36.
+fn field(text: &mut String) -> TextEdit<'_> {
+    TextEdit::singleline(text)
+        .align(Align2::LEFT_CENTER)
+        .background_color(theme::current().ctl)
+        .margin(Margin::symmetric(10, 0))
+        .min_size(vec2(0.0, 36.0))
+}
+
+/// Boutons du navigateur rangés sur `columns` colonnes, pour y circuler avec les flèches.
+struct Grid {
+    columns: usize,
     rows: Vec<Id>,
     selected: Option<Id>,
 }
 
-impl Column {
-    /// Ligne de la colonne, vraie quand elle est choisie. `go` est la ligne qui doit recevoir le focus.
-    fn row<'a>(
+impl Grid {
+    /// Écart entre deux boutons.
+    const GAP: f32 = 4.0;
+
+    fn new(columns: usize) -> Self {
+        Self {
+            columns,
+            rows: Vec::new(),
+            selected: None,
+        }
+    }
+
+    /// Bouton suivant, vrai quand il est choisi. `go` est celui qui doit recevoir le focus.
+    fn button<'a>(
         &mut self,
         ui: &mut Ui,
+        height: f32,
         go: Option<Id>,
         selected: bool,
         text: impl IntoAtoms<'a>,
     ) -> bool {
-        let response = menu_row(ui, selected, text);
+        let button = Button::selectable(selected, text).frame_when_inactive(true);
+        let button = button.min_size(vec2(0.0, height));
+        let response = ui.add(button);
+        focus_ring(ui, &response);
         if go == Some(response.id) {
             response.request_focus();
             response.scroll_to_me(None);
@@ -88,29 +148,35 @@ impl Column {
         response.clicked()
     }
 
-    /// Ligne choisie, ou la première.
+    /// Bouton choisi, ou le premier.
     fn start(&self) -> Option<Id> {
         self.selected.or(self.rows.first().copied())
     }
 }
 
-/// Élément où mène une flèche, depuis `focused`. Au-dessus des colonnes, il y a la recherche.
-fn arrow(key: Key, focused: Id, search: Id, filters: &Column, results: &Column) -> Option<Id> {
+/// Élément où mène une flèche, depuis `focused`. Au-dessus des boutons, il y a la recherche.
+fn arrow(key: Key, focused: Id, search: Id, filters: &Grid, results: &Grid) -> Option<Id> {
     if focused == search {
         let first = results.rows.first().copied();
         return first.filter(|_| key == Key::ArrowDown);
     }
-    for (column, other, side) in [
+    for (grid, other, side) in [
         (filters, results, Key::ArrowRight),
         (results, filters, Key::ArrowLeft),
     ] {
-        let Some(i) = column.rows.iter().position(|&id| id == focused) else {
+        let Some(i) = grid.rows.iter().position(|&id| id == focused) else {
             continue;
         };
+        let (columns, last) = (grid.columns, grid.rows.len() - 1);
         return match key {
-            Key::ArrowDown => column.rows.get(i + 1).copied(),
-            Key::ArrowUp if i == 0 => Some(search),
-            Key::ArrowUp => Some(column.rows[i - 1]),
+            // La dernière rangée peut être incomplète.
+            Key::ArrowDown if i / columns < last / columns => {
+                Some(grid.rows[(i + columns).min(last)])
+            }
+            Key::ArrowUp if i < columns => Some(search),
+            Key::ArrowUp => Some(grid.rows[i - columns]),
+            Key::ArrowRight if (i + 1) % columns != 0 && i < last => Some(grid.rows[i + 1]),
+            Key::ArrowLeft if i % columns != 0 => Some(grid.rows[i - 1]),
             _ if key == side => other.start(),
             _ => None,
         };
@@ -129,10 +195,9 @@ pub struct Browser {
     status: String,
     /// Le nom saisi est déjà pris : on attend une confirmation.
     confirm: bool,
-    /// Le navigateur est affiché par-dessus la fenêtre.
-    pub open: bool,
-    /// Il vient d'être fermé.
-    closed: bool,
+    pub dialog: Option<Dialog>,
+    /// Celui qui vient d'être fermé : son bouton reprend le focus.
+    closed: Option<Dialog>,
     search: String,
     filter: Filter,
     /// Élément du navigateur qui prend le focus à la prochaine image.
@@ -149,8 +214,8 @@ impl Browser {
             name: String::new(),
             status: String::new(),
             confirm: false,
-            open: false,
-            closed: false,
+            dialog: None,
+            closed: None,
             search: String::new(),
             filter: Filter::All,
             go: None,
@@ -229,32 +294,48 @@ impl Browser {
                 }
             }
         });
-        let browse = ui.add_sized(size, Button::new("Parcourir…"));
-        focus_ring(ui, &browse);
-        let opening = browse.clicked();
-        if opening {
-            self.refresh();
-            self.search.clear();
-            self.status.clear();
-            self.open = true;
-        }
-        if std::mem::take(&mut self.closed) {
-            browse.request_focus();
-        }
-        if self.open {
-            if let Some(entry) = self.window(ui, opening) {
-                chosen = Some(entry);
+        let mut opening = false;
+        for (dialog, text) in [
+            (Dialog::Browse, "Parcourir…"),
+            (Dialog::Save, "Enregistrer…"),
+        ] {
+            let button = ui.add_sized(size, Button::new(text));
+            focus_ring(ui, &button);
+            if button.clicked() {
+                opening = true;
+                self.dialog = Some(dialog);
+                self.confirm = false;
+                self.search.clear();
+                self.status.clear();
+                self.refresh();
             }
-            // Le focus attend l'image suivante : le navigateur bloque encore la fenêtre pendant celle-ci.
-            self.closed = !self.open;
-            if self.closed {
+            if self.closed == Some(dialog) {
+                self.closed = None;
+                button.request_focus();
+            }
+        }
+        if let Some(dialog) = self.dialog {
+            let close = match dialog {
+                Dialog::Browse => {
+                    let modal = self.browse(ui.ctx(), opening);
+                    chosen = modal.inner.clone().or(chosen);
+                    modal.should_close()
+                }
+                Dialog::Save => {
+                    let modal = self.save_as(ui.ctx(), opening, params, context);
+                    if modal.inner {
+                        message.clone_from(&self.status);
+                    }
+                    modal.inner || modal.should_close()
+                }
+            };
+            if close {
+                self.dialog = None;
+                // Le focus attend l'image suivante : la fenêtre ouverte bloque encore le reste pendant celle-ci.
+                self.closed = Some(dialog);
                 ui.ctx().request_repaint();
             }
         }
-        let stay = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
-        MenuButton::from_button(Button::new("Enregistrer…").min_size(size))
-            .config(stay)
-            .ui(ui, |ui| self.save_menu(ui, params, context, message));
         if let Some(entry) = chosen {
             self.load(context, entry);
             message.clone_from(&self.status);
@@ -324,23 +405,19 @@ impl Browser {
             .collect()
     }
 
-    /// Navigateur par-dessus la fenêtre. Il reste ouvert après un choix, pour enchaîner les écoutes.
-    fn window(&mut self, ui: &Ui, opening: bool) -> Option<Entry> {
-        const HEIGHT: f32 = 560.0;
-        let theme = theme::current();
-        let mut chosen = None;
-        let frame = Frame::popup(ui.style()).fill(theme.pan).inner_margin(16.0);
-        let modal = Modal::new(Id::unique("navigateur de presets")).frame(frame);
-        let modal = modal.show(ui.ctx(), |ui| {
-            ui.set_width(760.0);
-            ui.spacing_mut().interact_size.y = 28.0;
+    /// Navigateur. Il reste ouvert après un choix, pour enchaîner les écoutes. Rend le preset choisi.
+    fn browse(&mut self, ctx: &Context, opening: bool) -> ModalResponse<Option<Entry>> {
+        Dialog::show(ctx, "Presets", 864.0, |ui| {
+            let bottom = ui.cursor().top() + 604.0;
+            let mut chosen = None;
             let go = self.go.take();
             let search = ui.horizontal(|ui| {
-                let label = ui.label("Rechercher");
-                let field = TextEdit::singleline(&mut self.search)
+                heading(ui, "Presets", 26.0);
+                ui.add_space(6.0);
+                let label = ui.label(RichText::new("Rechercher").size(15.0));
+                let field = field(&mut self.search)
                     .hint_text("Nom ou catégorie")
-                    .align(egui::Align2::LEFT_CENTER)
-                    .desired_width(300.0);
+                    .desired_width(280.0);
                 let field = ui.add(field).labelled_by(label.id);
                 focus_ring(ui, &field);
                 let pressed = |key| ui.input(|i| i.key_pressed(key));
@@ -351,11 +428,9 @@ impl Browser {
                     field.request_focus();
                 }
                 let count = self.results().len();
-                ui.label(format!(
-                    "{count} preset{}",
-                    if count > 1 { "s" } else { "" }
-                ));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let count = format!("{count} preset{}", if count > 1 { "s" } else { "" });
+                ui.weak(RichText::new(count).size(15.0));
+                at_right(ui, |ui| {
                     let close = ui.button("Fermer");
                     focus_ring(ui, &close);
                     if close.clicked() {
@@ -364,34 +439,53 @@ impl Browser {
                 });
                 field.id
             });
-            let (mut filters, mut rows) = (Column::default(), Column::default());
-            ui.label(&self.status);
-            let columns = Layout::left_to_right(Align::Min);
-            ui.allocate_ui_with_layout(vec2(760.0, HEIGHT), columns, |ui| {
-                let list = Layout::top_down_justified(Align::Min);
-                ui.allocate_ui_with_layout(vec2(180.0, HEIGHT), list, |ui| {
-                    self.filters(ui, go, &mut filters);
-                });
-                ui.separator();
-                let size = vec2(ui.available_width(), HEIGHT);
-                ui.allocate_ui_with_layout(size, list, |ui| {
+            if !self.status.is_empty() {
+                ui.label(&self.status);
+            }
+            let (mut filters, mut results) = (Grid::new(1), Grid::new(2));
+            let size = vec2(ui.available_width(), bottom - ui.cursor().top());
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            let (left, right) = rect.split_left_right_at_x(rect.left() + 197.0);
+            let mut part = |rect: Rect, name: &str, add: &mut dyn FnMut(&mut Ui)| {
+                let builder = UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(Layout::top_down_justified(Align::Min))
+                    .accessibility_role(Role::Group)
+                    .accessibility_label(name);
+                ui.scope_builder(builder, |ui| {
+                    ui.spacing_mut().item_spacing = vec2(Grid::GAP, Grid::GAP);
                     ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
-                    let area = ScrollArea::vertical().id_salt("résultats");
-                    area.auto_shrink(false).show(ui, |ui| {
-                        let results = self.results();
-                        if results.is_empty() {
-                            ui.label("Aucun preset ne correspond.");
-                        }
-                        for entry in results {
-                            let selected = self.current.as_ref() == Some(entry);
-                            let text = (entry.name.as_str(), Atom::grow(), entry.category());
-                            if rows.row(ui, go, selected, text) {
-                                chosen = Some(entry.clone());
-                            }
-                        }
-                    });
+                    let area = ScrollArea::vertical().id_salt(name).auto_shrink(false);
+                    // La marge laisse voir le contour du focus.
+                    let margin = Frame::new().inner_margin(4.0);
+                    area.show(ui, |ui| margin.show(ui, |ui| add(ui)));
                 });
+            };
+            part(left, "Catégorie", &mut |ui| {
+                self.filters(ui, go, &mut filters);
             });
+            part(
+                right.with_min_x(right.left() + 14.0),
+                "Presets trouvés",
+                &mut |ui| {
+                    let found = self.results();
+                    if found.is_empty() {
+                        ui.weak(RichText::new("Aucun preset ne correspond.").size(15.0));
+                    }
+                    for pair in found.chunks(results.columns) {
+                        ui.columns(results.columns, |columns| {
+                            for (ui, &entry) in columns.iter_mut().zip(pair) {
+                                let selected = self.current.as_ref() == Some(entry);
+                                let category = RichText::new(entry.category()).size(13.0);
+                                let text = (entry.name.as_str(), Atom::grow(), category);
+                                if results.button(ui, 36.0, go, selected, text) {
+                                    chosen = Some(entry.clone());
+                                }
+                            }
+                        });
+                    }
+                },
+            );
             let arrows = [
                 Key::ArrowDown,
                 Key::ArrowUp,
@@ -402,71 +496,84 @@ impl Browser {
                 // egui donnerait le focus à la fenêtre cachée derrière.
                 ui.memory_mut(|m| m.move_focus(FocusDirection::None));
                 let focused = ui.memory(|m| m.focused());
-                self.go = focused.and_then(|id| arrow(key, id, search.inner, &filters, &rows));
+                self.go = focused.and_then(|id| arrow(key, id, search.inner, &filters, &results));
                 ui.ctx().request_repaint();
             }
-        });
-        self.open = !modal.should_close();
-        chosen
+            chosen
+        })
     }
 
-    fn filters(&mut self, ui: &mut Ui, go: Option<Id>, column: &mut Column) {
-        ScrollArea::vertical().id_salt("filtres").show(ui, |ui| {
-            let mut choice = |ui: &mut Ui, filter, name| {
-                if column.row(ui, go, self.filter == filter, name) {
-                    self.filter = filter;
-                }
-            };
-            ui.strong("Origine");
-            choice(ui, Filter::All, "Tous");
-            choice(ui, Filter::Factory, "D'origine");
-            choice(ui, Filter::User, "Mes presets");
-            ui.add_space(8.0);
-            ui.strong("Catégorie");
-            for group in FACTORY.chunk_by(|a, b| a.category == b.category) {
-                let name = group[0].category;
-                choice(ui, Filter::Category(name), name);
+    /// Origine, puis catégories.
+    fn filters(&mut self, ui: &mut Ui, go: Option<Id>, grid: &mut Grid) {
+        let origins = [
+            (Filter::All, "Tous"),
+            (Filter::Factory, "D’origine"),
+            (Filter::User, "Mes presets"),
+        ];
+        let categories = FACTORY
+            .chunk_by(|a, b| a.category == b.category)
+            .map(|group| (Filter::Category(group[0].category), group[0].category));
+        for (filter, name) in origins.into_iter().chain(categories) {
+            if grid.button(ui, 32.0, go, self.filter == filter, (name, Atom::grow())) {
+                self.filter = filter;
             }
-        });
+        }
     }
 
-    fn save_menu(
+    /// Enregistrement sous un nom. Rend vrai quand c'est fait.
+    fn save_as(
         &mut self,
-        ui: &mut Ui,
+        ctx: &Context,
+        opening: bool,
         params: &SynthParams,
         context: &GuiContext,
-        message: &mut String,
-    ) {
-        let label = ui.label("Nom du preset");
-        let field = ui
-            .add(TextEdit::singleline(&mut self.name).desired_width(260.0))
-            .labelled_by(label.id);
-        focus_ring(ui, &field);
-        if field.changed() {
-            self.confirm = false;
-            self.status.clear();
-        }
-        if !self.status.is_empty() {
-            ui.label(&self.status);
-        }
-        let saved = ui.horizontal(|ui| {
-            if !self.confirm {
-                return ui.button("Enregistrer").clicked() && self.save(params, context, false);
+    ) -> ModalResponse<bool> {
+        Dialog::show(ctx, "Enregistrer le preset", 384.0, |ui| {
+            heading(ui, "Enregistrer", 26.0);
+            let label = ui.label(RichText::new("Nom du preset").size(15.0));
+            let name = field(&mut self.name)
+                .char_limit(60)
+                .desired_width(f32::INFINITY);
+            let name = ui.add(name).labelled_by(label.id);
+            focus_ring(ui, &name);
+            if opening {
+                name.request_focus();
             }
-            if ui.button("Remplacer").clicked() {
-                return self.save(params, context, true);
-            }
-            if ui.button("Annuler").clicked() {
+            if name.changed() {
                 self.confirm = false;
                 self.status.clear();
             }
-            false
-        });
-        if saved.inner {
-            message.clone_from(&self.status);
-            self.status.clear();
-            ui.close();
-        }
+            let enter = name.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            // La place du message est gardée : les boutons ne bougent pas quand il apparaît.
+            let message = vec2(ui.available_width(), 18.0);
+            ui.allocate_ui(message, |ui| {
+                ui.set_min_height(message.y);
+                ui.weak(&self.status);
+            });
+            let mut save = enter;
+            ui.horizontal(|ui| {
+                at_right(ui, |ui| {
+                    let cancel = ui.button("Annuler");
+                    focus_ring(ui, &cancel);
+                    if cancel.clicked() {
+                        ui.close();
+                    }
+                    let theme = theme::current();
+                    let text = RichText::new("Enregistrer").color(theme.onk);
+                    let button = ui.add(Button::new(text).fill(theme.acc));
+                    focus_ring(ui, &button);
+                    save |= button.clicked();
+                });
+            });
+            // Garder la touche enfoncée ne doit pas confirmer un remplacement.
+            let held = |e: &Event| matches!(e, Event::Key { repeat: true, .. });
+            let held = ui.input(|i| i.events.iter().any(held));
+            let saved = save && !held && self.save(params, context, self.confirm);
+            if !saved && enter {
+                name.request_focus();
+            }
+            saved
+        })
     }
 
     /// Preset voisin, en boucle ; le premier ou le dernier si aucun n'est choisi.
@@ -511,6 +618,10 @@ impl Browser {
 
     /// Vrai quand le preset est enregistré.
     fn save(&mut self, params: &SynthParams, context: &GuiContext, replace: bool) -> bool {
+        if self.name.trim().is_empty() {
+            self.status = "Donne un nom au preset.".into();
+            return false;
+        }
         let dir = match self.dir() {
             Ok(dir) => dir,
             Err(e) => {
@@ -520,7 +631,10 @@ impl Browser {
         };
         self.confirm = !replace && presets::exists(&dir, &self.name);
         if self.confirm {
-            self.status = format!("« {} » existe déjà.", self.name.trim());
+            self.status = format!(
+                "« {} » existe déjà. Enregistre encore pour le remplacer.",
+                self.name.trim()
+            );
             return false;
         }
         match presets::save(&dir, &self.name, &context.get_state(), replace) {
@@ -756,15 +870,15 @@ mod tests {
         }
         b.press(&ctx, Some(Key::Enter));
         b.press(&ctx, None);
-        assert!(b.browser.open);
+        assert!(b.browser.dialog == Some(Dialog::Browse));
         b.frame(&ctx, vec![Event::Text("acid".into())]);
         assert_eq!(b.browser.search, "acid", "la recherche a le focus");
         let names: Vec<_> = b.browser.results().iter().map(|e| e.name.clone()).collect();
         b.press(&ctx, Some(Key::Enter));
         b.press(&ctx, None);
         assert_eq!(b.browser.current.as_ref().unwrap().name, names[0]);
-        for _ in 0..2 {
-            b.press(&ctx, Some(Key::ArrowDown));
+        for key in [Key::ArrowDown, Key::ArrowRight] {
+            b.press(&ctx, Some(key));
             b.press(&ctx, None);
         }
         b.press(&ctx, Some(Key::Enter));
@@ -781,6 +895,8 @@ mod tests {
             b.browser.current.as_ref().unwrap().name,
             names[names.len() - 1]
         );
+        // Le dernier est dans la colonne de gauche.
+        assert_eq!(names.len() % 2, 1);
         for key in [Key::ArrowLeft, Key::ArrowDown, Key::Enter] {
             b.press(&ctx, Some(key));
             b.press(&ctx, None);
@@ -792,11 +908,102 @@ mod tests {
         }
         b.frame(&ctx, vec![Event::Text("x".into())]);
         assert_eq!(b.browser.search, "acidx");
-        assert!(b.browser.open, "un choix ne ferme pas le navigateur");
+        assert!(
+            b.browser.dialog.is_some(),
+            "un choix ne ferme pas le navigateur"
+        );
         b.press(&ctx, Some(Key::Escape));
-        assert!(!b.browser.open);
+        assert!(b.browser.dialog.is_none());
         b.press(&ctx, None);
         b.press(&ctx, Some(Key::Enter));
-        assert!(b.browser.open, "le focus est revenu sur le bouton");
+        assert!(
+            b.browser.dialog.is_some(),
+            "le focus est revenu sur le bouton"
+        );
+    }
+
+    #[test]
+    fn les_fleches_suivent_les_deux_colonnes() {
+        let grid = |columns, names: &[&str]| Grid {
+            rows: names.iter().map(Id::unique).collect(),
+            ..Grid::new(columns)
+        };
+        let filters = grid(1, &["tous", "basses"]);
+        let results = grid(2, &["1", "2", "3", "4", "5"]);
+        let search = Id::unique("recherche");
+        for (from, key, to) in [
+            ("recherche", Key::ArrowDown, Some("1")),
+            ("2", Key::ArrowUp, Some("recherche")),
+            ("1", Key::ArrowRight, Some("2")),
+            ("2", Key::ArrowRight, None),
+            ("2", Key::ArrowDown, Some("4")),
+            ("4", Key::ArrowDown, Some("5")),
+            ("5", Key::ArrowDown, None),
+            ("5", Key::ArrowRight, None),
+            ("4", Key::ArrowLeft, Some("3")),
+            ("3", Key::ArrowLeft, Some("tous")),
+            ("basses", Key::ArrowRight, Some("1")),
+            ("basses", Key::ArrowDown, None),
+        ] {
+            let found = arrow(key, Id::unique(from), search, &filters, &results);
+            assert_eq!(found, to.map(Id::unique), "{from} {key:?}");
+        }
+    }
+
+    #[test]
+    fn enregistrer_au_clavier_demande_deux_fois_avant_de_remplacer() {
+        let mut b = Bench::new("enregistrer");
+        b.save("Basse", 0.25, false);
+        set_attack(&b.context, 0.5);
+        b.browser.name.clear();
+        let ctx = egui::Context::default();
+        b.press(&ctx, None);
+        for _ in 0..5 {
+            b.press(&ctx, Some(Key::Tab));
+        }
+        let enter = |b: &mut Bench| {
+            b.press(&ctx, Some(Key::Enter));
+            b.press(&ctx, None);
+        };
+        enter(&mut b);
+        assert!(b.browser.dialog == Some(Dialog::Save));
+        enter(&mut b);
+        assert_eq!(b.browser.status, "Donne un nom au preset.");
+        b.frame(&ctx, vec![Event::Text("Basse".into())]);
+        // Touche gardée enfoncée : une seule demande.
+        let down = |_| Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        for i in 0..5 {
+            b.frame(&ctx, vec![down(i)]);
+        }
+        let release = crate::ui::testing::key(Key::Enter).split_off(1);
+        b.frame(&ctx, release);
+        assert!(b.browser.confirm && b.browser.dialog.is_some());
+        let kept = |b: &Bench| match presets::load(&b.dir, "Basse").unwrap().params["attack"] {
+            ParamValue::F32(v) => v,
+            ref other => panic!("{other:?}"),
+        };
+        assert_eq!(kept(&b), 0.25);
+        // Un autre nom annule la demande.
+        b.frame(&ctx, vec![Event::Text("s".into())]);
+        assert!(!b.browser.confirm);
+        b.press(&ctx, Some(Key::Backspace));
+        enter(&mut b);
+        assert_eq!(kept(&b), 0.25);
+        enter(&mut b);
+        assert_eq!(kept(&b), 0.5);
+        assert!(b.browser.dialog.is_none());
+        enter(&mut b);
+        assert!(
+            b.browser.dialog == Some(Dialog::Save),
+            "le focus est revenu"
+        );
+        b.press(&ctx, Some(Key::Escape));
+        assert!(b.browser.dialog.is_none());
     }
 }
