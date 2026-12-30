@@ -905,17 +905,53 @@ mod tests {
         }
     }
 
-    /// Couleur unie dessinée en dernier sous le point `at`, avant la forme `before`.
+    /// Couleur unie, fond ou trait, dessinée en dernier sous le point `at`, avant la forme `before`.
     fn ground(shapes: &[egui::epaint::ClippedShape], before: usize, at: Pos2) -> egui::Color32 {
         let filled = shapes[..before].iter().rev().find_map(|s| match &s.shape {
-            egui::Shape::Rect(r) if r.fill.a() == 255 && r.rect.contains(at) => Some(r.fill),
+            egui::Shape::Rect(r) => {
+                let out = match r.stroke_kind {
+                    StrokeKind::Inside => 0.0,
+                    StrokeKind::Middle => r.stroke.width / 2.0,
+                    StrokeKind::Outside => r.stroke.width,
+                };
+                let outer = r.rect.expand(out);
+                let on_stroke = outer.contains(at) && !outer.shrink(r.stroke.width).contains(at);
+                if on_stroke && r.stroke.color.a() == 255 {
+                    return Some(r.stroke.color);
+                }
+                (r.fill.a() == 255 && r.rect.contains(at)).then_some(r.fill)
+            }
             _ => None,
         });
         filled.unwrap_or(theme::current().bg)
     }
 
+    /// Les couleurs du contour et de ses voisins changent avec le thème.
     #[test]
     fn tout_s_atteint_au_clavier_avec_un_nom_et_un_contour_visible() {
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let work = || {
+            let mut faults = Vec::new();
+            loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(tried) = theme::THEMES.get(i) else {
+                    return faults;
+                };
+                theme::TRIED.set(Some(i));
+                let found = keyboard_faults();
+                faults.extend(found.iter().map(|f| format!("{}, {f}", tried.key)));
+            }
+        };
+        let faults: Vec<String> = std::thread::scope(|scope| {
+            let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+            let workers: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
+            let found = workers.into_iter().flat_map(|w| w.join().unwrap());
+            found.collect()
+        });
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
+    }
+
+    fn keyboard_faults() -> Vec<String> {
         let context = GuiContext::new(Arc::new(Host::default()));
         let setter = &context.param_setter();
         let p = SynthParams::default();
@@ -924,6 +960,9 @@ mod tests {
         }
         for kind in crate::effects::Kind::ALL {
             crate::effects_edit::add(&p.effects, setter, 1, kind);
+        }
+        for _ in 0..2 {
+            crate::effects_edit::add_chain(&p, setter).unwrap();
         }
         for dest in crate::modulation::links::dests([true; FILTERS], [true; crate::effects::COPIES])
             .take(16)
@@ -952,7 +991,7 @@ mod tests {
             let mut time = 0.0;
             let mut frame = |events| {
                 // Le défilement est animé.
-                time += 0.1;
+                time += 0.4;
                 let input = RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, HEIGHT))),
                     time: Some(time),
@@ -967,7 +1006,7 @@ mod tests {
             let mut seen = Vec::new();
             loop {
                 frame(key(Key::Tab));
-                for _ in 0..8 {
+                for _ in 0..2 {
                     frame(vec![]);
                 }
                 let output = frame(vec![]);
@@ -1048,6 +1087,6 @@ mod tests {
                 behind.extend(seen);
             }
         }
-        assert!(faults.is_empty(), "{}", faults.join("\n"));
+        faults
     }
 }
