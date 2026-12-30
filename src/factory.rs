@@ -56,18 +56,18 @@ pub const FACTORY: &[Preset] = &[
     preset!("Effets", "Vent", "vent"),
     preset!("Effets", "Sirène", "sirene"),
     preset!("Effets", "Robot", "robot"),
-    preset!("Techno", "Kick techno", "kick_techno"),
-    preset!("Techno", "Grondement techno", "grondement_techno"),
-    preset!("Techno", "Basse contretemps", "basse_contretemps"),
-    preset!("Techno", "Accord dub (mineur)", "accord_dub"),
-    preset!("Techno", "Lead hypnotique", "boucle_hypnotique"),
-    preset!("Techno", "Percussion métallique", "percussion_metal"),
-    preset!("Hard tech", "Kick hard tech", "kick_hard_tech"),
-    preset!("Hard tech", "Basse hard tech", "basse_hard_tech"),
-    preset!("Hard tech", "Accord rave (mineur)", "accord_rave"),
-    preset!("Hard tech", "Lead hard tech", "lead_hard_tech"),
-    preset!("Hard tech", "Caisse hard tech", "caisse_hard_tech"),
-    preset!("Hard tech", "Montée hard tech", "montee_hard_tech"),
+    preset!("Tekno", "Kick tekno", "kick_techno"),
+    preset!("Tekno", "Grondement tekno", "grondement_techno"),
+    preset!("Tekno", "Basse contretemps", "basse_contretemps"),
+    preset!("Tekno", "Accord dub (mineur)", "accord_dub"),
+    preset!("Tekno", "Lead hypnotique", "boucle_hypnotique"),
+    preset!("Tekno", "Percussion métallique", "percussion_metal"),
+    preset!("Hardtek", "Kick hardtek", "kick_hard_tech"),
+    preset!("Hardtek", "Basse hardtek", "basse_hard_tech"),
+    preset!("Hardtek", "Accord rave (mineur)", "accord_rave"),
+    preset!("Hardtek", "Lead hardtek", "lead_hard_tech"),
+    preset!("Hardtek", "Caisse hardtek", "caisse_hard_tech"),
+    preset!("Hardtek", "Montée hardtek", "montee_hard_tech"),
     preset!("Frenchcore", "Kick frenchcore", "kick_frenchcore"),
     preset!("Frenchcore", "Basse frenchcore", "basse_frenchcore"),
     preset!("Frenchcore", "Screech frenchcore", "screech_frenchcore"),
@@ -259,13 +259,13 @@ mod tests {
     }
 
     #[test]
-    fn la_techno_sonne() {
-        check("Techno", 1.0);
+    fn la_tekno_sonne() {
+        check("Tekno", 1.0);
     }
 
     #[test]
-    fn la_hard_tech_sonne() {
-        check("Hard tech", 4.5);
+    fn la_hardtek_sonne() {
+        check("Hardtek", 4.5);
     }
 
     #[test]
@@ -316,7 +316,7 @@ mod tests {
     #[test]
     fn les_effets_saturent_les_styles_durs() {
         const CHAIN: [&str; 4] = ["dist", "fxfilter", "eq", "comp"];
-        let styles = ["Frenchcore", "Hard tech", "Acidcore"];
+        let styles = ["Frenchcore", "Hardtek", "Acidcore"];
         for preset in FACTORY.iter().filter(|p| styles.contains(&p.category)) {
             let mut state = presets::parse(preset.json.as_bytes()).unwrap();
             for kind in CHAIN {
