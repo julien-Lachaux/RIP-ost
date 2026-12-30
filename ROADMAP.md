@@ -11,9 +11,11 @@ Quatre versions d'essai validées par Julien dans Lemon Studio, la dernière le 
 - [ ] Essai : modulation par note dans un hôte CLAP qui la gère
 - [x] Logo : signe validé
 - [x] Police du logo choisie
-- [ ] Logo intégré au plugin et à GitHub, charte de l'application (en cours)
+- [x] Logo dans le plugin et sur GitHub, [charte de l'application](CHARTE.md)
+- [x] Identifiants et format d'état figés, vérifiés par un test
 - [x] Licence : GPLv3 ou ultérieure, choisie par Julien le 30 décembre 2026
-- [ ] Archive Linux publiée
+- [ ] Versions Windows et Mac (en cours)
+- [ ] Version 1.0.0 publiée, avec une archive par système
 
 ## Jalon 0 : squelette (fait)
 
