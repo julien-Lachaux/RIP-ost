@@ -182,7 +182,7 @@ pub fn segments(
 }
 
 /// Fond et contour d'un bouton à état.
-fn outlined(selected: bool, button: Button) -> Button {
+pub fn outlined(selected: bool, button: Button) -> Button {
     let theme = theme::current();
     let (fill, border) = if selected {
         (theme.acc, theme.acc)

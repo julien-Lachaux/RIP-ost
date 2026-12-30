@@ -45,8 +45,6 @@ pub struct Theme {
     /// Fond de ce qui est choisi ou en marche, puis texte et creux posés dessus.
     pub acc: Color32,
     pub onk: Color32,
-    // À retirer quand la vue Voix dessinera les barres de niveau.
-    #[allow(dead_code)]
     pub dim: Color32,
     /// Néon et voyants.
     pub lit: Color32,

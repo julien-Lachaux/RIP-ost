@@ -122,7 +122,7 @@ Les retouches s'entendent tout de suite, mais ni le projet ni les presets ne les
 
 ## Samples
 
-Chaque bruit peut jouer un fichier WAV : le bouton au dossier de la vue « Voix » ouvre le sélecteur du bureau et copie le fichier dans `~/.local/share/rip-ost/samples`. Tu peux aussi l'y déposer toi-même, puis le choisir dans le menu du bruit.
+Chaque bruit peut jouer un fichier WAV : le bouton « Charger un WAV » de la vue « Voix » ouvre le sélecteur du bureau et copie le fichier dans `~/.local/share/rip-ost/samples`. Tu peux aussi l'y déposer toi-même, puis le choisir dans le menu du bruit.
 
 - Mêmes formats que les wavetables, mais en mono ou en stéréo, de 1 à 768 kHz et de 20 Mo au plus.
 - Avec le suivi du clavier, le sample garde sa hauteur d'origine sur la touche MIDI 60.
@@ -144,7 +144,9 @@ Le coin en bas à droite change la taille de la fenêtre, de 1280 × 720 à 2880
 
 Chaque réglage a un curseur et un champ de saisie. Au clavier : Tab pour changer de réglage, flèches gauche et droite pour bouger le curseur, ou saisie d'une valeur puis Entrée.
 
-Les oscillateurs ont des boutons rotatifs. À la souris : glisser vers le haut ou le bas (Maj pour affiner), double-cliquer pour la valeur par défaut, cliquer sur la valeur pour la saisir. Au clavier : flèches, Page préc. et Page suiv., Début, Fin, Suppr pour la valeur par défaut, Entrée pour saisir, Échap pour annuler. L'arc extérieur montre la somme des modulations.
+La vue « Voix » règle une source à la fois, choisie à gauche : trois oscillateurs, un sub et deux bruits.
+
+Les réglages du son ont des boutons rotatifs. À la souris : glisser vers le haut ou le bas (Maj pour affiner), double-cliquer pour la valeur par défaut, cliquer sur la valeur pour la saisir. Au clavier : flèches, Page préc. et Page suiv., Début, Fin, Suppr pour la valeur par défaut, Entrée pour saisir, Échap pour annuler. L'arc extérieur montre la somme des modulations.
 
 La vue « Réglages » propose 36 thèmes : Antifa, celui de départ, et un par drapeau d'orientation, de genre ou de lutte LGBT. Le petit drapeau du logo prend les couleurs choisies. Un bouton coupe l'animation des réglages modulés. Le choix vaut pour toutes les fenêtres RIP-ost du même hôte et reste d'une session à l'autre. C'est une préférence, enregistrée dans `~/.config/rip-ost/theme` (ou `$XDG_CONFIG_HOME/rip-ost/theme`), jamais dans un preset ni dans le projet. Si ce fichier est absent ou abîmé, le thème Antifa revient.
 
@@ -219,7 +221,7 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/dsp.rs` | Moteur audio (wavetable, voix, jeu des notes), sans dépendance directe au framework |
 | `src/noise.rs` | Bruits et lecture des samples |
 | `src/envelope.rs` | Enveloppe ADSR |
-| `src/curves.rs` | Tracés de la vue Voix : filtre, enveloppe, sub, bruits |
+| `src/curves.rs` | Tracés de la vue Voix : filtre, sub, bruits |
 | `src/file_dialog.rs` | Choix d'un fichier WAV avec le sélecteur du bureau, puis import |
 | `src/filter.rs` | Filtre d'état variable stéréo |
 | `src/wav.rs` | Lecture, contrôle et écriture des fichiers WAV, sans dépendance |
