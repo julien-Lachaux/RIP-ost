@@ -19,6 +19,8 @@ Nouveautés de chaque version : [CHANGELOG.md](CHANGELOG.md). Suite prévue : [R
 
 ### Linux
 
+Il faut un système x86-64 avec glibc 2.39 ou plus récente : Fedora 40, Ubuntu 24.04, Debian 13 ou une version suivante. Sur un système plus ancien, [compile le plugin](#compiler).
+
 Télécharge `rip-ost-1.0.0-linux-x86_64.tar.gz` et `SHA256SUMS` sur la [page des versions](https://github.com/julien-Lachaux/RIP-ost/releases), puis, dans le même dossier :
 
 ```sh

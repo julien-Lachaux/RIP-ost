@@ -20,7 +20,7 @@ Première version de RIP-ost, synthétiseur wavetable en VST3 et CLAP. Elle est 
 
 **Les systèmes**
 
-- Linux et Windows 10 ou 11 en x86-64, macOS sur processeurs Apple et Intel.
+- Linux en x86-64 avec glibc 2.39 ou plus récente (Fedora 40, Ubuntu 24.04), Windows 10 ou 11 en x86-64, macOS sur processeurs Apple et Intel.
 - Sous Windows et macOS, le plugin passe les tests et les validateurs, mais n'a pas encore été essayé dans un vrai logiciel de musique.
 - Il n'est ni signé sous Windows, ni notarisé par Apple : voir l'installation dans le README.
 - Pas de version Audio Unit, donc pas de Logic Pro ni de GarageBand. Pas de version native pour Windows sur ARM.
