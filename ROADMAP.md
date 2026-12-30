@@ -14,8 +14,20 @@ Quatre versions d'essai validées par Julien dans Lemon Studio, la dernière le 
 - [x] Logo dans le plugin et sur GitHub, [charte de l'application](CHARTE.md)
 - [x] Identifiants et format d'état figés, vérifiés par un test
 - [x] Licence : GPLv3 ou ultérieure, choisie par Julien le 30 décembre 2026
-- [ ] Pas encore vérifié : le delay au tempo dans un hôte (le calcul de la durée est testé)
+- [x] Essai : delay au tempo dans un hôte, en CLAP et en VST3, à 120 puis 170 BPM : les dix divisions sont justes à 0,05 ms près
 - [x] Versions Windows et Mac (Apple et Intel), testées et validées par la CI. Pas encore essayées dans un vrai logiciel de musique
+- [x] Maquette du nouveau design (noir et rouge), validée par Julien
+- [x] Nouveau design : base commune (thèmes, contrôles, en-tête)
+- [x] Nouveau design : vue Voix
+- [x] Nouveau design : vue Tables
+- [ ] Nouveau design : vue Effets
+- [x] Thèmes Anarchiste, Écologie, Féministe et Palestine
+- [x] Nouveau design : vue Modulation
+- [x] Nouveau design : vue Réglages et thèmes
+- [x] Nouveau design : navigateur de presets
+- [x] Contrôle final avec le nouveau design, sauf la vue Effets
+- [ ] Contrôle de la vue Effets
+- [ ] Essai du nouveau design dans Lemon Studio
 - [ ] Version 1.0.0 publiée, avec une archive par système
 
 ## Jalon 0 : squelette (fait)
@@ -78,7 +90,7 @@ Vue Modulation :
 
 Vue Tables :
 
-- [x] Navigateur des banques, avec les tables de l'utilisateur, aperçus et licences
+- [x] Navigateur des banques, avec tes tables, aperçus et licences
 - [x] Éditeur : dessin, miniatures des trames, harmoniques, outils ; une table de banque retouchée devient une copie
 
 Vue Réglages :
@@ -120,7 +132,7 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 - [x] Éditeur de wavetables : dessin, trames, normaliser, lisser, annulation, enregistrement en WAV
 - [x] Outils de l'éditeur : 16 harmoniques réglables, Fondre de la première à la dernière trame, nouvelle table, annulation sur 50 étapes, écoute avant enregistrement
 
-Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taille et nombre de trames bornés avant toute allocation, valeurs non finies refusées, chemins limités au dossier de l'utilisateur, fuzzing des lecteurs avec `cargo-fuzz`. Lecture hors du thread audio.
+Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taille et nombre de trames bornés avant toute allocation, valeurs non finies refusées, chemins limités au dossier personnel, fuzzing des lecteurs avec `cargo-fuzz`. Lecture hors du thread audio.
 
 ## Jalon 5 : effets et version 1.0
 
@@ -143,6 +155,7 @@ Idées, rien n'est décidé :
 - LFO aléatoire
 - Séquenceur acide
 - Déformation d'onde modulable
+- Petit plugin à part, « Filtre passe-gauche » : il envoie tout le son à gauche, et le bouton refuse d'aller à droite
 
 ## Machine physique
 

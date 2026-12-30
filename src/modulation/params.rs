@@ -5,6 +5,7 @@ use std::sync::Arc;
 use nice_plug::prelude::*;
 
 use super::lfo::{Drawings, Lfo, Shape, Sync};
+use super::live::Live;
 use super::{Dest, HostTarget, LFOS, MACROS, ModPatch, ROUTES, Route, Source};
 use crate::envelope::Adsr;
 use crate::params::{percent, seconds};
@@ -24,6 +25,8 @@ pub struct ModParams {
     pub routes: [RouteParams; ROUTES],
     #[persist = "lfo_drawings"]
     pub drawings: Drawings,
+    /// Pour la fenêtre seulement : ni réglé ni enregistré.
+    pub live: Live,
 }
 
 #[derive(Params)]
@@ -135,6 +138,7 @@ impl Default for ModParams {
                 })),
             }),
             drawings: Drawings::default(),
+            live: Live::default(),
         }
     }
 }

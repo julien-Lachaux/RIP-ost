@@ -9,8 +9,9 @@ use egui::{
 use nice_plug::prelude::*;
 
 use super::Cx;
-use super::controls::{at_right, control, menu_item, panel_at, set, subtitle};
-use super::knob::{Knob, LABEL};
+use super::controls::LABEL;
+use super::controls::{Edge, at_right, control, menu_item, panel_at, set, subtitle};
+use super::knob::Knob;
 use super::modulation::menu;
 use crate::dsp::SOURCES;
 use crate::effects::{CHAINS, COPIES, Kind};
@@ -64,7 +65,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         .unwrap_or(used[0]);
     let list = edit::in_chain(&cx.params.effects, chain);
 
-    let inner = panel_at(ui, menu, |ui| ui.max_rect());
+    let inner = panel_at(ui, menu, Edge::Plain, |ui| ui.max_rect());
     group(ui, inner, "Chaîne d'effets", |ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         chain_tabs(ui, cx, &used, chain);
@@ -355,7 +356,7 @@ fn add_buttons(ui: &mut Ui, cx: &mut Cx, chain: i32) {
 fn cards(ui: &mut Ui, cx: &mut Cx, list: &[Copy]) {
     if list.is_empty() {
         let rect = ui.max_rect();
-        panel_at(ui, rect, |ui| {
+        panel_at(ui, rect, Edge::Accent, |ui| {
             ui.centered_and_justified(|ui| {
                 ui.weak(
                     "Aucun effet : le son sort tel quel. Ajoute un effet dans le menu de gauche.",
@@ -390,7 +391,7 @@ fn card(ui: &mut Ui, cx: &mut Cx, list: &[Copy], copy: Copy, name: &str) {
         state.reveal = None;
         ui.scroll_to_rect(rect, Some(Align::TOP));
     }
-    let inner = panel_at(ui, rect, |ui| ui.max_rect());
+    let inner = panel_at(ui, rect, Edge::Accent, |ui| ui.max_rect());
     if selected(state, list) == Some(copy) {
         let stroke = Stroke::new(2.0, t.mut_);
         ui.painter()

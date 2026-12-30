@@ -1,27 +1,33 @@
-//! Vue Voix : trois oscillateurs, sub, deux bruits et filtres partagés.
+//! Vue Voix : les six sources à gauche, celle qui est choisie au milieu, puis le filtre, le LFO et l'enveloppe affichés.
 
 use std::sync::LazyLock;
 use std::time::Duration;
 
 use egui::{
-    Align, Button, Color32, ComboBox, CursorIcon, Layout, Mesh, Painter, Pos2, Rect, Response,
-    RichText, Role, ScrollArea, Sense, Shape, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, vec2,
+    Button, Color32, ComboBox, CursorIcon, FontFamily, FontId, Label, Painter, Pos2, Rect,
+    Response, RichText, Role, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, vec2,
 };
 use nice_plug::prelude::*;
 
 use super::Cx;
-use super::controls::{at_right, focus_ring, menu_item, panel_at, send, set, subtitle};
-use super::knob::Knob;
+use super::controls::{
+    CELL, Card, Edge, STRONG, at_right, cell, focus_ring, heading, lit, menu_item, outlined,
+    panel_at, power, screen, segments, send, set, text,
+};
+use super::knob::{Knob, live};
+use super::{footer, screens, waves};
 use crate::banks::{self, BANKS};
-use crate::curves::{self, Envelope, Handle, Point};
+use crate::curves::{self, Point};
 use crate::dsp::{FILTERS, NOISES, OSCS, SOURCES, Wavetable};
+use crate::effects_edit;
 use crate::file_dialog::FileDialog;
 use crate::filter::FilterType;
-use crate::modulation::Dest;
+use crate::modulation::lfo::Sync;
+use crate::modulation::{Dest, LFOS, Source, links};
 use crate::noise::{NoiseKind, Sample};
 use crate::params::{FilterChoice, NoiseParams, SynthParams, VolumeParams};
 use crate::theme;
-use crate::warp::Warp;
+use crate::warp::WarpMode;
 use crate::wavetables::{self, UserFile};
 
 pub const SOURCE_NAMES: [&str; SOURCES] = ["Osc 1", "Osc 2", "Osc 3", "Sub", "Bruit 1", "Bruit 2"];
@@ -29,31 +35,24 @@ pub const SOURCE_NAMES: [&str; SOURCES] = ["Osc 1", "Osc 2", "Osc 3", "Sub", "Br
 const SUB: usize = OSCS;
 const NOISE: usize = OSCS + 1;
 
-const GAP: f32 = 12.0;
-const COLUMN: f32 = 316.0;
-const FILTER_COLUMN: f32 = 264.0;
-const ROWS: [f32; 2] = [380.0, 206.0];
 const LINE: f32 = 32.0;
-/// Largeur du bouton « Env ».
-const ENV: f32 = 40.0;
-const KNOB: Vec2 = vec2(58.0, 73.0);
-const WIDE_KNOB: Vec2 = vec2(74.0, 73.0);
+/// Case d'un réglage de la source, puis d'un des trois panneaux de droite.
+const WIDE: f32 = 100.0;
+const NARROW: f32 = 80.0;
+/// Menus de la table, puis de la chaîne et du filtre.
+const LONG_MENU: f32 = 286.0;
+const SHORT_MENU: f32 = 92.0;
 
 #[derive(Default)]
 pub struct State {
+    /// Source réglée, dans l'ordre de `SOURCE_NAMES`.
+    pub source: usize,
     /// Fichiers WAV de l'utilisateur, relus à chaque ouverture d'un menu.
     wavetables: Vec<String>,
     samples: Vec<String>,
     dialogs: [FileDialog; NOISES],
-    /// Sources qui montrent leur enveloppe : le sub, puis les bruits.
-    envelope: [bool; 1 + NOISES],
-    /// Point d'enveloppe en cours de déplacement.
-    handle: Option<Handle>,
     /// Filtre affiché.
     filter: usize,
-    /// Filtre dont le numéro a déjà été amené à l'écran.
-    revealed: usize,
-    filter_message: String,
 }
 
 impl State {
@@ -68,48 +67,72 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     for n in 0..NOISES {
         receive(cx, n);
     }
-    let origin = ui.available_rect_before_wrap().min;
-    let at = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(origin + vec2(x, y), vec2(w, h));
-    let column = |i: usize| i as f32 * (COLUMN + GAP);
-    let below = ROWS[0] + GAP;
-    for o in 0..OSCS {
-        panel(ui, at(column(o), 0.0, COLUMN, ROWS[0]), |ui| {
-            oscillator(ui, cx, o);
+    // L'enveloppe des filtres se règle avec le filtre : cette vue montre les trois autres.
+    if cx.state.modulation.env == 1 {
+        cx.state.modulation.env = 0;
+    }
+    let view = ui.available_rect_before_wrap();
+    let at =
+        |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(view.min + vec2(x, y), vec2(w, h));
+    for s in 0..SOURCES {
+        card(ui, cx, s, Card::place(view, s));
+    }
+    let s = cx.state.voix.source;
+    let f = shown_filter(cx);
+
+    screen(ui, at(184.0, 0.0, 1100.0, 204.0));
+    source_screen(ui, cx, s, at(184.0, 0.0, 524.0, 204.0));
+    for x in [710.0, 902.0, 1094.0] {
+        let gap = at(x, 0.0, 4.0, 204.0);
+        ui.painter().rect_filled(gap, 0.0, theme::current().bg);
+    }
+    filter_screen(ui, cx, f, at(718.0, 0.0, 180.0, 198.0));
+    let titles = [
+        format!("LFO {}", cx.state.modulation.lfo + 1),
+        format!("Enveloppe {}", number(cx.state.modulation.env)),
+    ];
+    for (title, x) in titles.iter().zip([918.0, 1110.0]) {
+        inside(ui, at(x, 8.0, 172.0, LINE), |ui| {
+            heading(ui, title, 23.0);
         });
     }
-    panel(ui, at(0.0, below, COLUMN, ROWS[1]), |ui| sub(ui, cx));
-    for n in 0..NOISES {
-        panel(ui, at(column(1 + n), below, COLUMN, ROWS[1]), |ui| {
-            noise(ui, cx, n);
-        });
-    }
-    let height = below + ROWS[1];
-    panel(ui, at(column(OSCS), 0.0, FILTER_COLUMN, height), |ui| {
-        filter(ui, cx);
+    screens::lfo(ui, cx, at(910.0, 58.0, 180.0, 140.0));
+    screens::envelope(ui, cx, at(1102.0, 58.0, 178.0, 140.0));
+
+    panel(ui, at(184.0, 212.0, 524.0, 378.0), |ui| match s {
+        SUB => sub(ui, cx),
+        s if s < OSCS => oscillator(ui, cx, s),
+        s => noise(ui, cx, s - NOISE),
     });
+    panel(ui, at(716.0, 212.0, 184.0, 378.0), |ui| filter(ui, cx, f));
+    panel(ui, at(908.0, 212.0, 184.0, 378.0), |ui| lfo(ui, cx));
+    panel(ui, at(1100.0, 212.0, 184.0, 378.0), |ui| envelope(ui, cx));
     // Un fichier finit de se charger hors de la fenêtre, et l'hôte peut appliquer un réglage après l'image en cours.
     ui.ctx().request_repaint_after(Duration::from_millis(250));
 }
 
 fn panel(ui: &mut Ui, rect: Rect, content: impl FnOnce(&mut Ui)) {
-    panel_at(ui, rect, |ui| {
-        ui.spacing_mut().item_spacing = Vec2::splat(8.0);
+    panel_at(ui, rect, Edge::Accent, |ui| {
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
         ui.spacing_mut().interact_size.y = LINE;
         content(ui);
     });
 }
 
-/// Ligne de contrôles, de gauche à droite.
-fn line(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
-    let size = vec2(ui.available_width(), LINE);
-    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
-        ui.set_min_height(LINE);
-        content(ui);
-    });
+/// Contrôles sur une ligne, dans `rect`.
+fn inside(ui: &mut Ui, rect: Rect, content: impl FnOnce(&mut Ui)) {
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let builder = UiBuilder::new().max_rect(rect).layout(layout);
+    content(&mut ui.new_child(builder));
 }
 
-fn title(ui: &mut Ui, text: &str, color: Color32) {
-    ui.label(RichText::new(text).heading().color(color));
+/// Rangée de cases hautes de `CELL`.
+fn row(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    let size = vec2(ui.available_width(), CELL);
+    let (_, rect) = ui.allocate_space(size);
+    let layout = egui::Layout::left_to_right(egui::Align::Min);
+    let builder = UiBuilder::new().max_rect(rect).layout(layout);
+    content(&mut ui.new_child(builder));
 }
 
 /// Une source coupée s'estompe, mais reste réglable.
@@ -120,76 +143,80 @@ fn dimmed(ui: &mut Ui, on: bool, content: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// `count` cases de même taille, réparties sur la largeur.
-fn cells(ui: &mut Ui, count: usize, size: Vec2, mut content: impl FnMut(&mut Ui, usize)) {
-    let (_, row) = ui.allocate_space(vec2(ui.available_width(), size.y));
-    let step = (row.width() - size.x) / (count - 1) as f32;
-    for i in 0..count {
-        let rect = Rect::from_min_size(row.min + vec2(i as f32 * step, 0.0), size);
-        ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| content(ui, i));
-    }
-}
-
 /// Bouton de 32 de côté dont le dessin est donné dans un carré de 16.
-fn icon_button(
-    ui: &mut Ui,
-    name: &str,
-    enabled: bool,
-    on: bool,
-    strokes: &[&[[f32; 2]]],
-) -> Response {
+fn icon_button(ui: &mut Ui, name: &str, enabled: bool, strokes: &[&[[f32; 2]]]) -> Response {
     let button = Button::new("")
         .min_size(Vec2::splat(LINE))
-        .corner_radius(6.0)
-        .fill(fill(on));
+        .fill(theme::current().ctl);
     let response = ui.add_enabled(enabled, button).on_hover_text(name);
-    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, name));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
     focus_ring(ui, &response);
-    let mut color = ink(on);
+    let mut color = theme::current().ink;
     if !enabled {
         color = color.gamma_multiply(0.4);
     }
-    let corner = response.rect.center() - Vec2::splat(8.0);
-    for stroke in strokes {
-        let points = stroke.iter().map(|&[x, y]| corner + vec2(x, y)).collect();
-        ui.painter().line(points, Stroke::new(1.8, color));
-    }
+    picture(ui.painter(), response.rect.center(), color, strokes);
     response
 }
 
-fn toggle(ui: &mut Ui, text: &str, name: &str, on: bool, width: f32) -> bool {
-    let button = Button::new(RichText::new(text).color(ink(on)))
-        .corner_radius(6.0)
-        .fill(fill(on));
-    let response = ui.add_sized([width, LINE], button);
+/// Bouton avec un dessin suivi d'un texte. `name` est lu à voix haute.
+fn labelled_button(
+    ui: &mut Ui,
+    text: &str,
+    name: &str,
+    enabled: bool,
+    stroke: &[[f32; 2]],
+) -> bool {
+    let color = theme::current().ink;
+    let font = FontId::proportional(14.0);
+    let galley = ui.painter().layout_no_wrap(text.into(), font, color);
+    let button = Button::new("").fill(theme::current().ctl);
+    let size = vec2(galley.size().x + 46.0, LINE);
+    let response = ui.add_enabled(enabled, button.min_size(size));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
+    focus_ring(ui, &response);
+    let color = if enabled {
+        color
+    } else {
+        color.gamma_multiply(0.4)
+    };
+    let left = response.rect.left_center();
+    picture(ui.painter(), left + vec2(20.0, 0.0), color, &[stroke]);
+    let at = left + vec2(34.0, -galley.size().y / 2.0);
+    ui.painter()
+        .galley_with_override_text_color(at, galley, color);
+    response.clicked()
+}
+
+fn picture(painter: &Painter, center: Pos2, color: Color32, strokes: &[&[[f32; 2]]]) {
+    let corner = center - Vec2::splat(8.0);
+    for stroke in strokes {
+        let points = stroke.iter().map(|&[x, y]| corner + vec2(x, y)).collect();
+        painter.line(points, Stroke::new(1.8, color));
+    }
+}
+
+/// Petit bouton à état. `name` est lu à voix haute.
+fn small(ui: &mut Ui, size: Vec2, text: &str, name: &str, on: bool) -> bool {
+    let response = ui
+        .scope(|ui| {
+            ui.spacing_mut().button_padding = Vec2::ZERO;
+            ui.spacing_mut().interact_size.y = size.y;
+            let button = outlined(on, Button::selectable(on, text));
+            lit(ui, on, |ui| ui.add_sized(size, button))
+        })
+        .inner;
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name));
     focus_ring(ui, &response);
     response.clicked()
 }
 
-fn fill(on: bool) -> Color32 {
-    let theme = theme::current();
-    if on { theme.ink } else { theme.ctl }
-}
-
-/// Couleur du texte posé sur `fill`.
-fn ink(on: bool) -> Color32 {
-    let theme = theme::current();
-    if on { theme.pan } else { theme.ink }
-}
-
-/// Anneau ouvert en haut, traversé par une barre.
-fn power(ui: &mut Ui, setter: &ParamSetter, name: &str, param: &BoolParam) {
-    let ring: Vec<_> = (0..=20)
-        .map(|i| {
-            let angle = (-50.0 + 14.0 * i as f32).to_radians();
-            [8.0 + 5.5 * angle.cos(), 8.0 + 5.5 * angle.sin()]
-        })
-        .collect();
-    let bar = [[8.0, 1.5], [8.0, 7.5]];
-    let label = format!("{name}, actif");
-    if icon_button(ui, &label, true, param.value(), &[&ring, &bar]).clicked() {
-        set(setter, param, !param.value());
+/// Réglage Oui ou Non.
+fn yes_no(ui: &mut Ui, setter: &ParamSetter, name: &str, param: &BoolParam) {
+    let on = param.value();
+    let text = if on { "Oui" } else { "Non" };
+    if small(ui, vec2(72.0, LINE), text, name, on) {
+        set(setter, param, !on);
     }
 }
 
@@ -224,11 +251,7 @@ fn enum_menu<T: Enum + PartialEq + Copy + 'static>(
     param: &EnumParam<T>,
     width: f32,
 ) {
-    // Sans titre à côté du menu, « Aucune » ne suffit pas.
-    let text = |i: usize| match T::variants()[i] {
-        "Aucune" => "Aucune déf.",
-        text => text,
-    };
+    let text = |i: usize| T::variants()[i];
     let current = param.value().to_index();
     menu(ui, name, width, text(current), |ui| {
         for i in 0..T::variants().len() {
@@ -239,45 +262,27 @@ fn enum_menu<T: Enum + PartialEq + Copy + 'static>(
     });
 }
 
-/// Afficheur sombre. Le glisser double toujours un bouton rotatif, qui sert au clavier.
-fn display(ui: &mut Ui, height: f32, label: &str, sense: Sense) -> (Response, Painter) {
-    let size = vec2(ui.available_width(), height);
-    let (rect, response) = ui.allocate_exact_size(size, sense);
-    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, label));
-    ui.painter().rect_filled(rect, 6.0, theme::current().dsp);
-    (response, ui.painter().with_clip_rect(rect))
+/// Le même, serré pour les trois panneaux de droite.
+fn small_menu<T: Enum + PartialEq + Copy + 'static>(
+    ui: &mut Ui,
+    setter: &ParamSetter,
+    name: &str,
+    param: &EnumParam<T>,
+    width: f32,
+) {
+    ui.scope(|ui| {
+        let spacing = ui.spacing_mut();
+        spacing.button_padding.x = 5.0;
+        spacing.icon_width = 9.0;
+        spacing.icon_spacing = 2.0;
+        let font = FontId::proportional(13.0);
+        ui.style_mut().override_font_id = Some(font);
+        enum_menu(ui, setter, name, param, width);
+    });
 }
 
 fn place(rect: Rect, [x, y]: Point) -> Pos2 {
     rect.min + rect.size() * vec2(x, y)
-}
-
-fn trace(painter: &Painter, rect: Rect, points: &[Point], stroke: impl Into<Stroke>) {
-    painter.line(
-        points.iter().map(|&p| place(rect, p)).collect(),
-        stroke.into(),
-    );
-}
-
-/// Aplat léger entre la courbe et le bas du cadre.
-fn shade(painter: &Painter, rect: Rect, points: &[Point], bottom: f32) {
-    let color = theme::current().line.gamma_multiply(0.12);
-    let mut mesh = Mesh::default();
-    for (i, &[x, y]) in points.iter().enumerate() {
-        mesh.colored_vertex(place(rect, [x, y]), color);
-        mesh.colored_vertex(place(rect, [x, bottom.max(y)]), color);
-        if i > 0 {
-            let v = 2 * i as u32;
-            mesh.add_triangle(v - 2, v - 1, v);
-            mesh.add_triangle(v - 1, v, v + 1);
-        }
-    }
-    painter.add(Shape::mesh(mesh));
-}
-
-fn dot(painter: &Painter, center: Pos2, radius: f32) {
-    let theme = theme::current();
-    painter.circle(center, radius, theme.dsp, Stroke::new(2.5, theme.line));
 }
 
 /// Place du pointeur dans l'afficheur pendant un glisser, chaque coordonnée allant de 0 à 1 dans le cadre.
@@ -286,146 +291,346 @@ fn pointer(response: &Response) -> Option<Point> {
     Some([p.x / response.rect.width(), p.y / response.rect.height()])
 }
 
+fn table_name(params: &SynthParams, o: usize) -> String {
+    match params.osc[o].wavetable.name() {
+        Some(file) => banks::find(&file).map_or(file, |(table, _)| table.name.into()),
+        None => "Intégrée".into(),
+    }
+}
+
+fn sample_name(noise: &NoiseParams) -> String {
+    let kind = noise.kind.value();
+    if kind != NoiseKind::Sample {
+        return NoiseKind::variants()[kind.to_index()].into();
+    }
+    match noise.sample.name() {
+        Some(file) => file.strip_suffix(".wav").unwrap_or(&file).into(),
+        None => "Aucun sample".into(),
+    }
+}
+
+fn level_dest(s: usize) -> Dest {
+    match s {
+        SUB => Dest::SubLevel,
+        s if s < OSCS => Dest::Osc1Level.nth(s),
+        s => Dest::Noise1Level.nth(s - NOISE),
+    }
+}
+
+/// Carte d'une source : son nom, sa forme et son niveau.
+fn card(ui: &mut Ui, cx: &mut Cx, s: usize, rect: Rect) {
+    let theme = theme::current();
+    let source = &cx.params.sources()[s];
+    let selected = cx.state.voix.source == s;
+    let level = source.level.unmodulated_normalized_value();
+    let card = Card {
+        name: SOURCE_NAMES[s],
+        on: source.on.value(),
+        selected: Some(selected),
+        detail: &format!("niveau {}", text(source.level, level)),
+    };
+    let response = card.show(ui, rect, |ui| {
+        let inner = ui.max_rect();
+        let corner = inner.right_top() + vec2(-64.0, 5.0);
+        let shape = Rect::from_min_size(corner, vec2(64.0, 48.0));
+        source_shape(&screen(ui, shape), shape, cx, s, false);
+        let bar = inner
+            .with_min_y(inner.bottom() - 8.0)
+            .with_max_y(inner.bottom() - 2.0);
+        let rail = if selected { theme.dim } else { theme.trk };
+        ui.painter().rect_filled(bar, 1.0, rail);
+        let shown = live(cx, source.level, level_dest(s));
+        let full = bar.with_max_x(bar.left() + shown * bar.width());
+        ui.painter().rect_filled(full, 1.0, card.ink());
+    });
+    if response.clicked() {
+        cx.state.voix.source = s;
+        cx.state.message.clear();
+    }
+}
+
+/// Forme de la source `s` : tranches de la table, onde du sub ou barres du bruit. `large` sur l'écran, fine sur sa carte.
+fn source_shape(painter: &Painter, rect: Rect, cx: &Cx, s: usize, large: bool) {
+    let (p, theme) = (cx.params, theme::current());
+    let on = p.sources()[s].on.value();
+    let color = if on { theme.line } else { theme.mut_ };
+    let failure = |error: &str| {
+        if large {
+            failure(painter, rect, error);
+        }
+    };
+    if s < OSCS {
+        let osc = &p.osc[s];
+        if let Some(error) = osc.wavetable.error() {
+            return failure(&error);
+        }
+        let position = live(cx, &osc.position, Dest::Osc1Position.nth(s));
+        let (slices, widths) = if large {
+            (18, [1.6, 4.5])
+        } else {
+            (7, [1.0, 2.0])
+        };
+        waves::stack(painter, rect, p, s, position, slices, widths);
+    } else if s == SUB {
+        let points = if large { 292 } else { 64 };
+        let wave = curves::sub(p.sub.wave.value(), p.sub.phase.value(), points);
+        let line: Vec<_> = wave.into_iter().map(|at| place(rect, at)).collect();
+        if large && on {
+            waves::fill(painter, &line, rect.center().y, theme.acc);
+        }
+        let width = if large { 4.5 } else { 2.0 };
+        painter.line(line, Stroke::new(width, color));
+    } else {
+        let noise = &p.noise[s - NOISE];
+        if noise.kind.value() == NoiseKind::Sample
+            && let Some(error) = noise.sample.error()
+        {
+            return failure(&error);
+        }
+        bars(painter, rect, noise, on);
+    }
+}
+
+/// Barres du bruit ou du sample, aux couleurs du drapeau.
+fn bars(painter: &Painter, rect: Rect, noise: &NoiseParams, on: bool) {
+    static BUILT_IN: LazyLock<[[f32; curves::BARS]; 3]> =
+        LazyLock::new(|| [NoiseKind::White, NoiseKind::Pink, NoiseKind::Brown].map(curves::noise));
+    let kind = noise.kind.value();
+    let sample;
+    let heights: Vec<f32> = if kind != NoiseKind::Sample {
+        BUILT_IN[kind.to_index()].to_vec()
+    } else {
+        sample = noise.sample.bars();
+        let frames = sample.iter().flat_map(|s| s.frames.iter());
+        frames.map(|&[b, _]| b).collect()
+    };
+    let theme = theme::current();
+    // Sur une carte, une barre sur quatre.
+    let step = if rect.width() < 100.0 { 4 } else { 1 };
+    let count = curves::BARS / step;
+    for (i, &height) in heights.iter().step_by(step).enumerate() {
+        let x = (i as f32 + 0.5) / count as f32;
+        let y = (height * 0.44).max(0.011);
+        let points = [[x, 0.5 - y], [x, 0.5 + y]].map(|p| place(rect, p));
+        let color = if on {
+            theme.stripe(i, count)
+        } else {
+            theme.trk
+        };
+        let width = 0.6 * rect.width() / count as f32;
+        painter.line_segment(points, Stroke::new(width, color));
+    }
+}
+
 /// Message d'erreur à la place d'une courbe.
 fn failure(painter: &Painter, rect: Rect, error: &str) {
     let text = format!("Échec : {error}");
-    let font = egui::FontId::proportional(13.0);
-    let galley = painter.layout(text, font, theme::current().line, rect.width() - 16.0);
-    let at = rect.center() - galley.size() / 2.0;
-    painter.galley(at, galley, theme::current().line);
+    let color = theme::current().line;
+    let galley = painter.layout(text, FontId::proportional(14.0), color, rect.width() - 32.0);
+    painter.galley(rect.center() - galley.size() / 2.0, galley, color);
+}
+
+/// Écran de la source choisie. Le glisser double toujours un bouton rotatif, qui sert au clavier.
+fn source_screen(ui: &mut Ui, cx: &mut Cx, s: usize, rect: Rect) {
+    let (p, setter, theme) = (cx.params, cx.setter, theme::current());
+    let shape = rect
+        .with_min_y(rect.top() + 28.0)
+        .with_max_y(rect.bottom() - 2.0);
+    let painter = ui.painter().with_clip_rect(shape.intersect(ui.clip_rect()));
+    let name = SOURCE_NAMES[s];
+    let what = match s {
+        SUB => p.sub.wave.to_string(),
+        s if s < OSCS => table_name(p, s),
+        s => sample_name(&p.noise[s - NOISE]),
+    };
+    // Une place différente par source : un geste ne passe pas de l'une à l'autre.
+    let id = ui.scope_id().with(("écran", s));
+    if s < OSCS {
+        let position = &p.osc[s].position;
+        let response = ui.interact(shape, id, Sense::DRAG);
+        let label = format!("{name}, trames de la table, position {position}");
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &label));
+        source_shape(&painter, shape, cx, s, true);
+        // La trame suit le pointeur : elle monte avec la position.
+        let current = position.unmodulated_normalized_value();
+        let y = pointer(&response).map_or(current, |[_, y]| 1.0 - (y - 0.1) / 0.8);
+        send(setter, position, &response, Some(y.clamp(0.0, 1.0)));
+        response.on_hover_cursor(CursorIcon::ResizeVertical);
+    } else if s == SUB {
+        painter.hline(shape.x_range(), shape.center().y, (1.0, theme.grid));
+        source_shape(&painter, shape.shrink2(vec2(0.0, 8.0)), cx, s, true);
+    } else {
+        let start = &p.noise[s - NOISE].start;
+        let bars = Rect::from_min_max(shape.min + vec2(16.0, 20.0), shape.max - vec2(16.0, 12.0));
+        let response = ui.interact(bars, id, Sense::DRAG);
+        let label = format!("{name}, aperçu, début à {start}");
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &label));
+        source_shape(&painter, bars, cx, s, true);
+        let current = start.unmodulated_normalized_value();
+        let x = place(bars, [current, 0.0]).x;
+        painter.vline(x, bars.y_range(), Stroke::new(3.5, theme.line));
+        let to = pointer(&response).map_or(current, |[x, _]| x);
+        send(setter, start, &response, Some(to.clamp(0.0, 1.0)));
+        response.on_hover_cursor(CursorIcon::ResizeHorizontal);
+    }
+
+    let line = Rect::from_min_size(rect.min + vec2(14.0, 8.0), vec2(rect.width() - 28.0, 36.0));
+    inside(ui, line, |ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        heading(ui, name, 32.0);
+        let button = if s == SUB { 0.0 } else { 160.0 };
+        let font = FontId::new(17.0, FontFamily::Name(STRONG.into()));
+        let label = Label::new(RichText::new(what).font(font).color(theme.ink)).truncate();
+        ui.scope(|ui| {
+            ui.set_max_width(ui.available_width() - button);
+            ui.add(label);
+        });
+        if s < OSCS {
+            const PENCIL: [[f32; 2]; 6] = [
+                [2.5, 13.5],
+                [3.3, 10.2],
+                [10.8, 2.7],
+                [13.3, 5.2],
+                [5.8, 12.7],
+                [2.5, 13.5],
+            ];
+            let label = format!("Modifier la table de l'{}", name.to_lowercase());
+            at_right(ui, |ui| {
+                if labelled_button(ui, "Modifier la table", &label, true, &PENCIL) {
+                    cx.open_tables(s);
+                }
+            });
+        } else if s >= NOISE {
+            const FOLDER: [[f32; 2]; 7] = [
+                [1.5, 13.0],
+                [1.5, 3.0],
+                [6.0, 3.0],
+                [7.5, 5.0],
+                [14.5, 5.0],
+                [14.5, 13.0],
+                [1.5, 13.0],
+            ];
+            let label = format!("Charger un fichier WAV dans {}", name.to_lowercase());
+            let dialog = &mut cx.state.voix.dialogs[s - NOISE];
+            at_right(ui, |ui| {
+                if labelled_button(ui, "Charger un WAV", &label, !dialog.is_open(), &FOLDER) {
+                    dialog.open::<Sample>();
+                }
+            });
+        }
+    });
+}
+
+/// Marche ou arrêt de la source `s`.
+fn power_cell(ui: &mut Ui, cx: &Cx, s: usize) {
+    let param = cx.params.sources()[s].on;
+    let on = param.value();
+    let label = if on { "Marche" } else { "Arrêt" };
+    cell(ui, WIDE, label, |ui| {
+        if power(ui, on, SOURCE_NAMES[s]).clicked() {
+            set(cx.setter, param, !on);
+        }
+    });
+}
+
+/// Chaîne d'effets de la source `s`.
+fn chain_cell(ui: &mut Ui, cx: &Cx, s: usize) {
+    let param = cx.params.sources()[s].chain;
+    let current = param.value();
+    let label = format!("Chaîne d'effets, {}", SOURCE_NAMES[s]);
+    cell(ui, WIDE, "Effets", |ui| {
+        menu(ui, &label, SHORT_MENU, &format!("Chaîne {current}"), |ui| {
+            for c in effects_edit::chains(cx.params) {
+                if menu_item(ui, c == current, &format!("Chaîne {c}")) {
+                    set(cx.setter, param, c);
+                }
+            }
+        });
+    });
+}
+
+fn filter_cell(ui: &mut Ui, cx: &Cx, s: usize) {
+    let choice = cx.params.sources()[s].filter;
+    let label = format!("Filtre de {}", SOURCE_NAMES[s]);
+    cell(ui, WIDE, "Va vers", |ui| {
+        filter_menu(ui, cx.setter, &label, cx.params, choice);
+    });
+}
+
+/// Bouton rotatif d'une case.
+fn dial<P: Param>(
+    ui: &mut Ui,
+    cx: &mut Cx,
+    width: f32,
+    label: &str,
+    param: &P,
+    dest: Option<Dest>,
+) {
+    let mut knob = Knob::new(label, param).dial(46.0).width(width);
+    if let Some(dest) = dest {
+        knob = knob.dest(dest);
+    }
+    knob.show(ui, cx);
 }
 
 fn oscillator(ui: &mut Ui, cx: &mut Cx, o: usize) {
-    let (p, setter) = (cx.params, cx.setter);
-    let (theme, name, osc) = (theme::current(), SOURCE_NAMES[o], &p.osc[o]);
-    let color = [theme.a, theme.b, theme.c][o];
-    let bright = [theme.da, theme.db, theme.dc][o];
-    line(ui, |ui| {
-        power(ui, setter, name, &osc.on);
-        title(ui, name, color);
-        at_right(ui, |ui| {
-            enum_menu(
-                ui,
-                setter,
-                &format!("Déformation, {name}"),
-                &osc.warp,
-                124.0,
-            )
+    let (osc, name) = (&cx.params.osc[o], SOURCE_NAMES[o]);
+    let on = osc.on.value();
+    dimmed(ui, on, |ui| {
+        row(ui, |ui| {
+            cell(ui, 300.0, "Table", |ui| table_menu(ui, cx, o));
+            chain_cell(ui, cx, o);
+            dial(ui, cx, WIDE, "Désaccord", &osc.detune, None);
         });
     });
-    line(ui, |ui| {
-        let width = ui.available_width() - LINE - 8.0;
-        table_menu(ui, cx, &format!("Table d'ondes, {name}"), o, width);
-        const PENCIL: [[f32; 2]; 6] = [
-            [2.5, 13.5],
-            [3.3, 10.2],
-            [10.8, 2.7],
-            [13.3, 5.2],
-            [5.8, 12.7],
-            [2.5, 13.5],
-        ];
-        let label = format!("Modifier la table de l'{}", name.to_lowercase());
-        if icon_button(ui, &label, true, false, &[&PENCIL]).clicked() {
-            cx.open_tables(o);
-        }
-    });
-    dimmed(ui, osc.on.value(), |ui| {
-        let position = osc.position.unmodulated_normalized_value();
-        let label = format!("{name}, trames de la table, position {}", osc.position);
-        let (response, painter) = display(ui, 118.0, &label, Sense::DRAG);
-        let rect = response.rect;
-        let slot = &osc.wavetable;
-        if let Some(error) = slot.error() {
-            failure(&painter, rect, &error);
-        } else {
-            let table = slot.shown();
-            let warp = Warp::new(osc.warp.value(), osc.warp_amount.value());
-            // La FM vient de l'oscillateur suivant, dessiné à la même hauteur.
-            let next = &p.osc[(o + 1) % OSCS];
-            let modulator = warp.is_fm().then(|| next.wavetable.shown());
-            let frame = |position: f32| {
-                curves::frame(position, |phase| {
-                    let m = modulator
-                        .as_ref()
-                        .map_or(0.0, |t| t.sample(next.position.value(), 0, phase));
-                    table.sample(position, 0, warp.phase(phase, m))
-                })
-            };
-            for i in 0..curves::STACKED {
-                let points = frame(i as f32 / (curves::STACKED - 1) as f32);
-                trace(&painter, rect, &points, (1.0, bright.gamma_multiply(0.38)));
-            }
-            trace(&painter, rect, &frame(position), (2.5, bright));
-        }
-        // La trame suit le pointeur : elle monte avec la position.
-        let y = pointer(&response).map_or(position, |[_, y]| 1.0 - (y - 0.1) / 0.8);
-        send(setter, &osc.position, &response, Some(y.clamp(0.0, 1.0)));
-        response.on_hover_cursor(CursorIcon::ResizeVertical);
-
-        cells(ui, 5, KNOB, |ui, i| {
-            match i {
-                0 => Knob::new("Position", &osc.position)
-                    .dest(Dest::Osc1Position.nth(o))
-                    .color(color)
-                    .width(KNOB.x)
-                    .show(ui, cx),
-                1 => Knob::new("Déformer", &osc.warp_amount)
-                    .color(color)
-                    .width(KNOB.x)
-                    .show(ui, cx),
-                2 => Knob::new("Niveau", &osc.level)
-                    .dest(Dest::Osc1Level.nth(o))
-                    .color(color)
-                    .width(KNOB.x)
-                    .show(ui, cx),
-                3 => Knob::new("Panoram.", &osc.pan)
-                    .color(color)
-                    .width(KNOB.x)
-                    .show(ui, cx),
-                _ => Knob::new("Phase", &osc.phase)
-                    .color(color)
-                    .width(KNOB.x)
-                    .show(ui, cx),
-            };
+    row(ui, |ui| {
+        power_cell(ui, cx, o);
+        dimmed(ui, on, |ui| {
+            let position = Some(Dest::Osc1Position.nth(o));
+            dial(ui, cx, WIDE, "Position", &osc.position, position);
+            dial(ui, cx, WIDE, "Niveau", &osc.level, Some(level_dest(o)));
+            dial(ui, cx, WIDE, "Panoram.", &osc.pan, None);
+            dial(ui, cx, WIDE, "Largeur", &osc.width, None);
         });
-        ui.add_space(-2.0);
-        cells(ui, 5, KNOB, |ui, i| {
-            match i {
-                0 => Knob::new("Demi-tons", &osc.semis)
-                    .dest(Dest::Osc1Pitch.nth(o))
-                    .color(color)
-                    .width(KNOB.x)
-                    .show(ui, cx),
-                1 => Knob::new("Accord fin", &osc.fine)
-                    .color(color)
-                    .width(KNOB.x)
-                    .show(ui, cx),
-                2 => Knob::new("Unisson", &osc.unison)
-                    .color(color)
-                    .width(KNOB.x)
-                    .show(ui, cx),
-                3 => Knob::new("Désaccord", &osc.detune)
-                    .color(color)
-                    .width(KNOB.x)
-                    .show(ui, cx),
-                _ => Knob::new("Largeur", &osc.width)
-                    .color(color)
-                    .width(KNOB.x)
-                    .show(ui, cx),
-            };
+    });
+    dimmed(ui, on, |ui| {
+        row(ui, |ui| {
+            dial(ui, cx, WIDE, "Phase", &osc.phase, None);
+            let pitch = Some(Dest::Osc1Pitch.nth(o));
+            dial(ui, cx, WIDE, "Demi-tons", &osc.semis, pitch);
+            dial(ui, cx, WIDE, "Accord fin", &osc.fine, None);
+            dial(ui, cx, WIDE, "Unisson", &osc.unison, None);
+            filter_cell(ui, cx, o);
+        });
+        row(ui, |ui| {
+            dial(ui, cx, WIDE, "Déformer", &osc.warp_amount, None);
+            cell(ui, 400.0, "Déformation", |ui| {
+                let texts = WarpMode::variants();
+                let names: Vec<_> = texts
+                    .iter()
+                    .map(|text| format!("Déformation, {name} : {text}"))
+                    .collect();
+                let names: Vec<_> = names.iter().map(String::as_str).collect();
+                let current = osc.warp.value().to_index();
+                ui.horizontal(|ui| {
+                    ui.add_space(12.0);
+                    if let Some(i) = segments(ui, 76.0, texts, &names, current) {
+                        set(cx.setter, &osc.warp, WarpMode::from_index(i));
+                    }
+                });
+            });
         });
     });
 }
 
 /// Table intégrée, banques, puis fichiers de l'utilisateur.
-fn table_menu(ui: &mut Ui, cx: &mut Cx, name: &str, o: usize, width: f32) {
+fn table_menu(ui: &mut Ui, cx: &mut Cx, o: usize) {
     let slot = &cx.params.osc[o].wavetable;
     let current = slot.name();
-    let shown = current.as_deref().map_or("Intégrée", |name| {
-        banks::find(name).map_or(name, |(table, _)| table.name)
-    });
+    let name = format!("Table d'ondes, {}", SOURCE_NAMES[o]);
     let files = &cx.state.voix.wavetables;
-    let response = menu(ui, name, width, shown, |ui| {
+    let shown = table_name(cx.params, o);
+    let response = menu(ui, &name, LONG_MENU, &shown, |ui| {
         if menu_item(ui, current.is_none(), "Intégrée") {
             slot.select(None);
         }
@@ -464,233 +669,91 @@ fn user_files<T: UserFile>(ui: &mut Ui, current: Option<&str>, files: &[String])
 }
 
 fn sub(ui: &mut Ui, cx: &mut Cx) {
-    let (p, setter) = (cx.params, cx.setter);
-    let sub = &p.sub;
-    let envelope = cx.state.voix.envelope[0];
-    line(ui, |ui| {
-        power(ui, setter, "Sub", &sub.on);
-        title(ui, "Sub", theme::current().ink);
-        at_right(ui, |ui| {
-            if !envelope {
-                enum_menu(ui, setter, "Forme du sub", &sub.wave, 132.0);
-            }
-            envelope_button(ui, cx, 0);
+    let sub = &cx.params.sub;
+    let on = sub.on.value();
+    dimmed(ui, on, |ui| {
+        row(ui, |ui| {
+            cell(ui, 300.0, "Forme", |ui| {
+                enum_menu(ui, cx.setter, "Forme du sub", &sub.wave, LONG_MENU);
+            });
+            chain_cell(ui, cx, SUB);
+            filter_cell(ui, cx, SUB);
         });
     });
-    dimmed(ui, sub.on.value(), |ui| {
-        if envelope {
-            return volume(ui, cx, "Sub", &sub.volume);
-        }
-        let label = format!("Sub, forme {}", sub.wave);
-        let (response, painter) = display(ui, 62.0, &label, Sense::HOVER);
-        let (theme, rect) = (theme::current(), response.rect);
-        painter.hline(rect.x_range(), rect.center().y, (1.0, theme.grid));
-        let wave = curves::sub(sub.wave.value(), sub.phase.value(), 292);
-        trace(&painter, rect, &wave, (2.5, theme.line));
-        cells(ui, 5, KNOB, |ui, i| {
-            match i {
-                0 => Knob::new("Niveau", &sub.level)
-                    .dest(Dest::SubLevel)
-                    .width(KNOB.x)
-                    .show(ui, cx),
-                1 => Knob::new("Octave", &sub.octave)
-                    .dest(Dest::SubPitch)
-                    .width(KNOB.x)
-                    .show(ui, cx),
-                2 => Knob::new("Accord fin", &sub.fine)
-                    .width(KNOB.x)
-                    .show(ui, cx),
-                3 => Knob::new("Phase", &sub.phase).width(KNOB.x).show(ui, cx),
-                _ => Knob::new("Panoram.", &sub.pan).width(KNOB.x).show(ui, cx),
-            };
+    row(ui, |ui| {
+        power_cell(ui, cx, SUB);
+        dimmed(ui, on, |ui| {
+            dial(ui, cx, WIDE, "Niveau", &sub.level, Some(level_dest(SUB)));
+            dial(ui, cx, WIDE, "Octave", &sub.octave, Some(Dest::SubPitch));
+            dial(ui, cx, WIDE, "Accord fin", &sub.fine, None);
+            dial(ui, cx, WIDE, "Panoram.", &sub.pan, None);
         });
+    });
+    dimmed(ui, on, |ui| {
+        volume(ui, cx, &sub.volume);
+        row(ui, |ui| dial(ui, cx, WIDE, "Phase", &sub.phase, None));
     });
 }
 
-fn envelope_button(ui: &mut Ui, cx: &mut Cx, i: usize) {
-    let name = format!("Enveloppe de {}", SOURCE_NAMES[SUB + i]);
-    let on = &mut cx.state.voix.envelope[i];
-    if toggle(ui, "Env", &name, *on, ENV) {
-        *on = !*on;
-    }
-}
-
-/// Courbe et boutons d'une enveloppe avec délai.
-fn volume(ui: &mut Ui, cx: &mut Cx, name: &str, volume: &VolumeParams) {
+/// Enveloppe avec délai, propre au sub et à chaque bruit.
+fn volume(ui: &mut Ui, cx: &mut Cx, volume: &VolumeParams) {
     let env = &volume.env;
-    let label = format!(
-        "Enveloppe de {name} : délai {}, attaque {}, déclin {}, maintien {}, relâche {}",
-        volume.delay, env.attack, env.decay, env.sustain, env.release
-    );
-    let (response, painter) = display(ui, 62.0, &label, Sense::DRAG);
-    let rect = response.rect;
-    let [delay, attack, decay, sustain, release] = [
-        &volume.delay,
-        &env.attack,
-        &env.decay,
-        &env.sustain,
-        &env.release,
-    ]
-    .map(|p| p.unmodulated_normalized_value());
-    let shape = Envelope {
-        delay,
-        attack,
-        decay,
-        sustain,
-        release,
-    };
-    let curve = shape.curve();
-    shade(&painter, rect, &curve, curve[0][1]);
-    trace(&painter, rect, &curve, (2.5, theme::current().line));
-    for (_, point) in shape.handles() {
-        dot(&painter, place(rect, point), 4.5);
-    }
-
-    let held = &mut cx.state.voix.handle;
-    let at = pointer(&response);
-    if response.drag_started() {
-        *held = at.map(|at| shape.nearest(at));
-    }
-    if let Some(handle) = *held {
-        let to = at.map_or(shape, |at| shape.drag(handle, at));
-        let targets: &[_] = match handle {
-            Handle::Delay => &[(&volume.delay, to.delay)],
-            Handle::Attack => &[(&env.attack, to.attack)],
-            Handle::Decay => &[(&env.decay, to.decay), (&env.sustain, to.sustain)],
-            Handle::Release => &[(&env.release, to.release)],
-        };
-        for &(param, value) in targets {
-            send(cx.setter, param, &response, Some(value));
+    row(ui, |ui| {
+        for (label, param) in [
+            ("Délai", &volume.delay),
+            ("Attaque", &env.attack),
+            ("Déclin", &env.decay),
+            ("Maintien", &env.sustain),
+            ("Relâche", &env.release),
+        ] {
+            dial(ui, cx, WIDE, label, param, None);
         }
-    }
-    if response.drag_stopped() {
-        *held = None;
-    }
-    response.on_hover_cursor(CursorIcon::Grab);
-
-    let knobs = [
-        ("Délai", &volume.delay),
-        ("Attaque", &env.attack),
-        ("Déclin", &env.decay),
-        ("Maintien", &env.sustain),
-        ("Relâche", &env.release),
-    ];
-    cells(ui, knobs.len(), KNOB, |ui, i| {
-        Knob::new(knobs[i].0, knobs[i].1).width(KNOB.x).show(ui, cx);
     });
 }
 
 fn noise(ui: &mut Ui, cx: &mut Cx, n: usize) {
-    let (p, setter) = (cx.params, cx.setter);
-    let (name, noise) = (SOURCE_NAMES[NOISE + n], &p.noise[n]);
-    let envelope = cx.state.voix.envelope[1 + n];
-    line(ui, |ui| {
-        power(ui, setter, name, &noise.on);
-        title(ui, name, theme::current().ink);
-        if envelope {
-            at_right(ui, |ui| envelope_button(ui, cx, 1 + n));
-            return;
-        }
-        let width = ui.available_width() - LINE - ENV - 2.0 * 8.0;
-        sample_menu(ui, cx, &format!("Sample, {name}"), n, width);
-        const FOLDER: [[f32; 2]; 7] = [
-            [1.5, 13.0],
-            [1.5, 3.0],
-            [6.0, 3.0],
-            [7.5, 5.0],
-            [14.5, 5.0],
-            [14.5, 13.0],
-            [1.5, 13.0],
-        ];
-        let label = format!("Charger un fichier WAV dans {}", name.to_lowercase());
-        let dialog = &mut cx.state.voix.dialogs[n];
-        if icon_button(ui, &label, !dialog.is_open(), false, &[&FOLDER]).clicked() {
-            dialog.open::<Sample>();
-        }
-        at_right(ui, |ui| envelope_button(ui, cx, 1 + n));
-    });
-    dimmed(ui, noise.on.value(), |ui| {
-        if envelope {
-            return volume(ui, cx, name, &noise.volume);
-        }
-        noise_display(ui, setter, name, noise);
-        let (_, row) = ui.allocate_space(vec2(ui.available_width(), KNOB.y));
-        let (knobs, switches) = row.split_left_right_at_x(row.right() - 68.0);
-        ui.scope_builder(UiBuilder::new().max_rect(knobs), |ui| {
-            // Les cases débordent un peu l'une sur l'autre : quatre boutons et deux interrupteurs par ligne.
-            cells(ui, 4, KNOB, |ui, i| {
-                match i {
-                    0 => Knob::new("Niveau", &noise.level)
-                        .dest(Dest::Noise1Level.nth(n))
-                        .width(KNOB.x)
-                        .show(ui, cx),
-                    1 => Knob::new("Hauteur", &noise.semis)
-                        .dest(Dest::Noise1Pitch.nth(n))
-                        .width(KNOB.x)
-                        .show(ui, cx),
-                    2 => Knob::new("Début", &noise.start).width(KNOB.x).show(ui, cx),
-                    _ => Knob::new("Panoram.", &noise.pan).width(KNOB.x).show(ui, cx),
-                };
-            });
+    let (s, noise) = (NOISE + n, &cx.params.noise[n]);
+    let (on, name) = (noise.on.value(), SOURCE_NAMES[s]);
+    dimmed(ui, on, |ui| {
+        row(ui, |ui| {
+            cell(ui, 300.0, "Sample", |ui| sample_menu(ui, cx, n));
+            chain_cell(ui, cx, s);
+            filter_cell(ui, cx, s);
         });
-        ui.scope_builder(UiBuilder::new().max_rect(switches), |ui| {
-            for (text, help, param) in [
+    });
+    row(ui, |ui| {
+        power_cell(ui, cx, s);
+        dimmed(ui, on, |ui| {
+            dial(ui, cx, WIDE, "Niveau", &noise.level, Some(level_dest(s)));
+            let pitch = Some(Dest::Noise1Pitch.nth(n));
+            dial(ui, cx, WIDE, "Hauteur", &noise.semis, pitch);
+            dial(ui, cx, WIDE, "Début", &noise.start, None);
+            dial(ui, cx, WIDE, "Panoram.", &noise.pan, None);
+        });
+    });
+    dimmed(ui, on, |ui| {
+        volume(ui, cx, &noise.volume);
+        row(ui, |ui| {
+            for (label, help, param) in [
                 ("Boucle", "Lire en boucle", &noise.repeat),
                 ("Clavier", "La hauteur suit le clavier", &noise.track),
             ] {
-                if toggle(ui, text, &format!("{help}, {name}"), param.value(), 68.0) {
-                    set(setter, param, !param.value());
-                }
+                cell(ui, WIDE, label, |ui| {
+                    yes_no(ui, cx.setter, &format!("{help}, {name}"), param);
+                });
             }
         });
     });
 }
 
-/// Barres du bruit ou du sample, et repère de début à glisser.
-fn noise_display(ui: &mut Ui, setter: &ParamSetter, name: &str, noise: &NoiseParams) {
-    static BUILT_IN: LazyLock<[[f32; curves::BARS]; 3]> =
-        LazyLock::new(|| [NoiseKind::White, NoiseKind::Pink, NoiseKind::Brown].map(curves::noise));
-    let label = format!("{name}, aperçu, début à {}", noise.start);
-    let (response, painter) = display(ui, 62.0, &label, Sense::DRAG);
-    let (theme, rect) = (theme::current(), response.rect);
-    let margin = 2.0 / rect.width();
-    let span = 1.0 - 2.0 * margin;
-    let bar = |i: usize, height: f32| {
-        let x = margin + (i as f32 + 0.5) / curves::BARS as f32 * span;
-        let y = (height * 0.44).max(0.011);
-        let points = [[x, 0.5 - y], [x, 0.5 + y]].map(|p| place(rect, p));
-        painter.line_segment(points, (1.7, theme.line));
-    };
-    let kind = noise.kind.value();
-    if kind != NoiseKind::Sample {
-        let bars = &BUILT_IN[kind.to_index()];
-        bars.iter().enumerate().for_each(|(i, &b)| bar(i, b));
-    } else if let Some(error) = noise.sample.error() {
-        failure(&painter, rect, &error);
-    } else if let Some(sample) = noise.sample.bars() {
-        let bars = sample.frames.iter().enumerate();
-        bars.for_each(|(i, &[b, _])| bar(i, b));
-    }
-    let start = noise.start.unmodulated_normalized_value();
-    let x = place(rect, [margin + start * span, 0.0]).x;
-    painter.vline(x, rect.y_range(), (2.5, theme.da));
-    let to = pointer(&response).map_or(start, |[x, _]| (x - margin) / span);
-    send(setter, &noise.start, &response, Some(to.clamp(0.0, 1.0)));
-    response.on_hover_cursor(CursorIcon::ResizeHorizontal);
-}
-
 /// Bruits calculés, puis samples de l'utilisateur, communs aux deux bruits.
-fn sample_menu(ui: &mut Ui, cx: &mut Cx, name: &str, n: usize, width: f32) {
+fn sample_menu(ui: &mut Ui, cx: &mut Cx, n: usize) {
     let (setter, noise) = (cx.setter, &cx.params.noise[n]);
     let kind = noise.kind.value();
     let file = noise.sample.name().filter(|_| kind == NoiseKind::Sample);
-    let shown = match (&file, kind) {
-        (Some(file), _) => file.strip_suffix(".wav").unwrap_or(file),
-        (None, NoiseKind::Sample) => "Aucun sample",
-        (None, kind) => NoiseKind::variants()[kind.to_index()],
-    };
+    let name = format!("Sample, {}", SOURCE_NAMES[NOISE + n]);
     let files = &cx.state.voix.samples;
-    let response = menu(ui, name, width, shown, |ui| {
+    let response = menu(ui, &name, LONG_MENU, &sample_name(noise), |ui| {
         ui.strong("Intégrés");
         for built_in in [NoiseKind::White, NoiseKind::Pink, NoiseKind::Brown] {
             let text = NoiseKind::variants()[built_in.to_index()];
@@ -733,82 +796,38 @@ fn receive(cx: &mut Cx, n: usize) {
     }
 }
 
-fn filter(ui: &mut Ui, cx: &mut Cx) {
+/// Filtre affiché. L'hôte ou un preset peut l'avoir retiré, ou ne pas encore avoir appliqué un ajout.
+fn shown_filter(cx: &Cx) -> usize {
+    let present = |f: &usize| cx.params.filters[*f].present.value();
+    let wanted = cx.state.voix.filter;
+    let mut all = [wanted].into_iter().chain(0..FILTERS);
+    all.find(present).unwrap_or(0)
+}
+
+fn filter_screen(ui: &mut Ui, cx: &mut Cx, f: usize, rect: Rect) {
     let (p, setter, theme) = (cx.params, cx.setter, theme::current());
     let present = |f: usize| p.filters[f].present.value();
     let all: Vec<usize> = (0..FILTERS).filter(|&f| present(f)).collect();
-    // L'hôte ou un preset peut avoir retiré le filtre affiché, ou ne pas encore avoir appliqué un ajout.
-    let wanted = cx.state.voix.filter;
-    let f = if present(wanted) {
-        wanted
-    } else {
-        all.first().copied().unwrap_or(0)
-    };
-    line(ui, |ui| {
-        title(ui, "Filtre", theme.ink);
-        // Au-delà de trois numéros, il faut la place des pointes.
-        let margin = if all.len() > 3 { 6.0 } else { 0.0 };
-        ui.add_space(margin);
-        let width = ui.available_width() - 2.0 * (LINE + 8.0) - margin;
-        // La molette suffit, sans Maj.
-        ui.style_mut().always_scroll_the_only_direction = true;
-        let tabs = ScrollArea::horizontal().max_width(width);
-        let shown = tabs.show(ui, |ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            for &i in &all {
-                let label = format!("Filtre {}", i + 1);
-                let left = ui.cursor().min;
-                if toggle(ui, &(i + 1).to_string(), &label, i == f, LINE) {
-                    cx.state.voix.filter = i;
-                    cx.state.voix.filter_message.clear();
-                }
-                // Les six numéros ne tiennent pas ensemble.
-                if i == f && cx.state.voix.revealed != f {
-                    // Un bout des voisins reste visible, à portée de clic.
-                    let tab = Rect::from_min_size(left, Vec2::splat(LINE));
-                    ui.scroll_to_rect(tab.expand2(vec2(LINE / 2.0, 0.0)), None);
-                    cx.state.voix.revealed = f;
-                }
-            }
-        });
-        // Une pointe de chaque côté où des numéros sont cachés.
-        let (view, offset) = (shown.inner_rect, shown.state.clamped_offset().x);
-        let hidden = shown.content_size.x - view.width() - offset;
-        for (more, x, out) in [
-            (offset > 1.0, view.left() - 5.0, -4.0),
-            (hidden > 1.0, view.right() + 5.0, 4.0),
-        ] {
-            if more {
-                let tip = Pos2::new(x + out, view.center().y);
-                let points = [-5.0, 0.0, 5.0].map(|y: f32| {
-                    let back = if y == 0.0 { 0.0 } else { out };
-                    tip + vec2(-back, y)
-                });
-                let stroke = Stroke::new(1.8, theme.ink);
-                ui.painter().line(points.to_vec(), stroke);
-            }
-        }
+    let line = Rect::from_min_size(rect.min + vec2(8.0, 8.0), vec2(172.0, LINE));
+    inside(ui, line, |ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        heading(ui, &format!("Filtre {}", f + 1), 23.0);
         at_right(ui, |ui| {
             const CROSS: [[[f32; 2]; 2]; 2] =
                 [[[3.5, 3.5], [12.5, 12.5]], [[12.5, 3.5], [3.5, 12.5]]];
             const PLUS: [[[f32; 2]; 2]; 2] = [[[8.0, 3.0], [8.0, 13.0]], [[3.0, 8.0], [13.0, 8.0]]];
             let free = (0..FILTERS).find(|&f| !present(f));
-            let add = icon_button(
-                ui,
-                "Nouveau filtre",
-                free.is_some(),
-                false,
-                &[&PLUS[0], &PLUS[1]],
-            );
+            let plus: &[&[_]] = &[&PLUS[0], &PLUS[1]];
+            let add = icon_button(ui, "Nouveau filtre", free.is_some(), plus);
             if add.clicked()
                 && let Some(new) = free
             {
                 add_filter(p, setter, new);
                 cx.state.voix.filter = new;
-                cx.state.voix.filter_message.clear();
+                cx.state.message.clear();
             }
             let label = format!("Supprimer le filtre {}", f + 1);
-            let remove = icon_button(ui, &label, all.len() > 1, false, &[&CROSS[0], &CROSS[1]]);
+            let remove = icon_button(ui, &label, all.len() > 1, &[&CROSS[0], &CROSS[1]]);
             if remove.clicked()
                 && let Some((next, moved)) = remove_filter(p, setter, f)
             {
@@ -817,94 +836,201 @@ fn filter(ui: &mut Ui, cx: &mut Cx) {
                     message += &format!(" {} : filtre {}.", moved.join(", "), next + 1);
                 }
                 cx.state.voix.filter = next;
-                cx.state.voix.filter_message = message;
+                cx.state.message = message;
             }
         });
     });
 
     let filter = &p.filters[f];
     let kind = filter.kind.value();
-    let width = ui.available_width();
-    enum_menu(
-        ui,
-        setter,
-        &format!("Type du filtre {}", f + 1),
-        &filter.kind,
-        width,
+    let graph = rect.with_min_y(rect.top() + if all.len() > 1 { 72.0 } else { 58.0 });
+    let response = ui.interact(graph, ui.scope_id().with(("filtre", f)), Sense::DRAG);
+    let label = format!("Réponse du filtre {}, coupure {}", f + 1, filter.cutoff);
+    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &label));
+    let mut painter = ui.painter().with_clip_rect(graph.intersect(ui.clip_rect()));
+    painter.multiply_opacity(if kind == FilterType::Off { 0.7 } else { 1.0 });
+    let grid = Stroke::new(1.0, theme.grid);
+    for x in [0.25, 0.5, 0.75] {
+        painter.vline(place(graph, [x, 0.0]).x, graph.y_range(), grid);
+    }
+    painter.hline(graph.x_range(), graph.center().y, grid);
+    // La courbe bouge avec la modulation, le point reste sur le réglage.
+    let cutoff = live(cx, &filter.cutoff, Dest::Filter1Cutoff.nth(f));
+    let resonance = live(cx, &filter.resonance, Dest::Filter1Resonance.nth(f));
+    let curve = curves::filter(kind, filter.cutoff.preview_plain(cutoff), resonance, 180);
+    let curve: Vec<_> = curve.into_iter().map(|at| place(graph, at)).collect();
+    waves::fill(&painter, &curve, graph.bottom(), theme.acc);
+    painter.line(curve, Stroke::new(3.0, theme.line));
+    let hz = filter.cutoff.unmodulated_plain_value();
+    let resonance = filter.resonance.unmodulated_normalized_value();
+    let peak = curves::filter_y(kind, hz, resonance, hz).clamp(0.05, 0.95);
+    let dot = place(graph, [curves::hz_to_x(hz).clamp(0.04, 0.96), peak]);
+    painter.circle(dot, 6.0, theme.dsp, Stroke::new(2.5, theme.line));
+
+    let (cutoff, resonance) = pointer(&response).map_or(
+        (filter.cutoff.unmodulated_normalized_value(), resonance),
+        |[x, y]| {
+            (
+                filter.cutoff.preview_normalized(curves::x_to_hz(x)),
+                1.0 - y,
+            )
+        },
     );
-    dimmed(ui, kind != FilterType::Off, |ui| {
-        let label = format!("Réponse du filtre {}, coupure {}", f + 1, filter.cutoff);
-        let (response, painter) = display(ui, 148.0, &label, Sense::DRAG);
-        let rect = response.rect;
-        let grid = Stroke::new(1.0, theme.grid);
-        for x in [0.25, 0.5, 0.75] {
-            painter.vline(place(rect, [x, 0.0]).x, rect.y_range(), grid);
-        }
-        painter.hline(rect.x_range(), rect.center().y, grid);
-        let hz = filter.cutoff.unmodulated_plain_value();
-        let resonance = filter.resonance.unmodulated_normalized_value();
-        let curve = curves::filter(kind, hz, resonance, 240);
-        shade(&painter, rect, &curve, 1.03);
-        trace(&painter, rect, &curve, (2.5, theme.line));
-        let peak = curves::filter_y(kind, hz, resonance, hz).clamp(0.05, 0.95);
-        dot(&painter, place(rect, [curves::hz_to_x(hz), peak]), 6.0);
+    send(setter, &filter.cutoff, &response, Some(cutoff));
+    let resonance = Some(resonance.clamp(0.0, 1.0));
+    send(setter, &filter.resonance, &response, resonance);
+    let response = response.on_hover_cursor(CursorIcon::Crosshair);
+    let used = p
+        .sources()
+        .iter()
+        .any(|s| s.filter.value() == FilterChoice::of(f));
+    if !used {
+        response.on_hover_text("Aucune source dans ce filtre.");
+    }
 
-        let (cutoff, resonance) = pointer(&response).map_or(
-            (filter.cutoff.unmodulated_normalized_value(), resonance),
-            |[x, y]| {
-                let hz = curves::x_to_hz(x);
-                (filter.cutoff.preview_normalized(hz), 1.0 - y)
-            },
-        );
-        send(setter, &filter.cutoff, &response, Some(cutoff));
-        send(
-            setter,
-            &filter.resonance,
-            &response,
-            Some(resonance.clamp(0.0, 1.0)),
-        );
-        response.on_hover_cursor(CursorIcon::Crosshair);
+    if all.len() > 1 {
+        let line = Rect::from_min_size(rect.min + vec2(4.0, 44.0), vec2(176.0, 24.0));
+        inside(ui, line, |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for &i in &all {
+                let (text, label) = ((i + 1).to_string(), format!("Filtre {}", i + 1));
+                if small(ui, vec2(25.0, 24.0), &text, &label, i == f) {
+                    cx.state.voix.filter = i;
+                    cx.state.message.clear();
+                }
+            }
+        });
+    }
+}
 
-        cells(ui, 3, WIDE_KNOB, |ui, i| {
-            match i {
-                0 => Knob::new("Coupure", &filter.cutoff)
-                    .dest(Dest::Filter1Cutoff.nth(f))
-                    .show(ui, cx),
-                1 => Knob::new("Résonance", &filter.resonance)
-                    .dest(Dest::Filter1Resonance.nth(f))
-                    .show(ui, cx),
-                _ => Knob::new("Enveloppe", &filter.amount).show(ui, cx),
-            };
+fn filter(ui: &mut Ui, cx: &mut Cx, f: usize) {
+    let (filter, env) = (&cx.params.filters[f], &cx.params.filter_env);
+    let on = filter.kind.value() != FilterType::Off;
+    row(ui, |ui| {
+        cell(ui, 90.0, "Type", |ui| {
+            let label = format!("Type du filtre {}", f + 1);
+            small_menu(ui, cx.setter, &label, &filter.kind, 86.0);
+        });
+        dimmed(ui, on, |ui| {
+            let dest = Some(Dest::Filter1Cutoff.nth(f));
+            dial(ui, cx, 70.0, "Coupure", &filter.cutoff, dest);
         });
     });
+    dimmed(ui, on, |ui| {
+        row(ui, |ui| {
+            let dest = Some(Dest::Filter1Resonance.nth(f));
+            dial(ui, cx, NARROW, "Résonance", &filter.resonance, dest);
+            dial(ui, cx, NARROW, "Enveloppe", &filter.amount, None);
+        });
+        row(ui, |ui| {
+            dial(ui, cx, NARROW, "Attaque", &env.attack, None);
+            dial(ui, cx, NARROW, "Déclin", &env.decay, None);
+        });
+        row(ui, |ui| {
+            dial(ui, cx, NARROW, "Maintien", &env.sustain, None);
+            dial(ui, cx, NARROW, "Relâche", &env.release, None);
+        });
+    });
+}
 
-    subtitle(ui, "Filtre de chaque source");
-    ui.spacing_mut().interact_size.y = 28.0;
-    ui.spacing_mut().item_spacing.y = 4.0;
-    let mut used = false;
-    for (source, name) in p.sources().iter().zip(SOURCE_NAMES) {
-        let here = source.filter.value() == FilterChoice::of(f);
-        used |= here;
-        let color = if here { theme.ink } else { theme.mut_ };
-        let (_, row) = ui.allocate_space(vec2(ui.available_width(), 28.0));
-        ui.scope_builder(
-            UiBuilder::new()
-                .max_rect(row)
-                .layout(Layout::left_to_right(Align::Center)),
-            |ui| {
-                ui.colored_label(color, name);
-                ui.add_space((row.left() + 68.0 - ui.next_widget_position().x).max(0.0));
-                if filter_menu(ui, setter, &format!("Filtre de {name}"), p, source.filter) {
-                    cx.state.voix.filter_message.clear();
-                }
-            },
-        );
+fn lfo(ui: &mut Ui, cx: &mut Cx) {
+    let i = cx.state.modulation.lfo;
+    let lfo = &cx.params.modulation.lfos[i];
+    row(ui, |ui| {
+        cell(ui, NARROW, "LFO", |ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(4.0);
+            ui.spacing_mut().interact_size.y = 26.0;
+            for pair in 0..LFOS / 2 {
+                ui.horizontal(|ui| {
+                    ui.add_space(6.0);
+                    for i in [2 * pair, 2 * pair + 1] {
+                        let on = cx.state.modulation.lfo == i;
+                        let (text, name) = ((i + 1).to_string(), format!("LFO {}", i + 1));
+                        if small(ui, vec2(32.0, 26.0), &text, &name, on) {
+                            cx.state.modulation.lfo = i;
+                        }
+                    }
+                });
+            }
+        });
+        cell(ui, NARROW, "Forme", |ui| {
+            let label = format!("Forme du LFO {}", i + 1);
+            small_menu(ui, cx.setter, &label, &lfo.shape, 78.0);
+        });
+    });
+    row(ui, |ui| {
+        // Calé sur le tempo, le LFO n'écoute plus sa vitesse.
+        dimmed(ui, lfo.sync.value() == Sync::Free, |ui| {
+            dial(ui, cx, NARROW, "Vitesse", &lfo.hz, None);
+        });
+        cell(ui, NARROW, "Synchro", |ui| {
+            let label = format!("Synchro du LFO {}", i + 1);
+            small_menu(ui, cx.setter, &label, &lfo.sync, 78.0);
+        });
+    });
+    row(ui, |ui| {
+        cell(ui, 160.0, "Relié à", |ui| {
+            linked(ui, cx, Source::from_index(Source::Lfo1.to_index() + i), 3);
+        });
+    });
+    row(ui, |ui| {
+        cell(ui, 160.0, "Relance par note", |ui| {
+            let name = format!("Relance par note, LFO {}", i + 1);
+            yes_no(ui, cx.setter, &name, &lfo.retrigger);
+        });
+    });
+}
+
+/// Numéro affiché de l'enveloppe `env`, dans l'ordre de `screens::adsr` : la deuxième est celle des filtres.
+fn number(env: usize) -> usize {
+    env.max(1)
+}
+
+fn envelope(ui: &mut Ui, cx: &mut Cx) {
+    let shown = number(cx.state.modulation.env);
+    let [attack, decay, sustain, release] = screens::adsr(cx.params, cx.state.modulation.env);
+    row(ui, |ui| {
+        cell(ui, NARROW, "Enveloppe", |ui| {
+            let names = ["Enveloppe 1", "Enveloppe 2", "Enveloppe 3"];
+            if let Some(i) = segments(ui, 26.0, &["1", "2", "3"], &names, shown - 1) {
+                cx.state.modulation.env = [0, 2, 3][i];
+            }
+        });
+        dial(ui, cx, NARROW, "Attaque", attack, None);
+    });
+    row(ui, |ui| {
+        dial(ui, cx, NARROW, "Déclin", decay, None);
+        dial(ui, cx, NARROW, "Maintien", sustain, None);
+    });
+    row(ui, |ui| dial(ui, cx, NARROW, "Relâche", release, None));
+    row(ui, |ui| {
+        cell(ui, 160.0, "Reliée à", |ui| {
+            // La première règle toujours le volume, en plus de ses liaisons.
+            if shown == 1 {
+                ui.label("Volume des oscillateurs");
+            }
+            let source = Source::from_index(Source::Env1.to_index() + shown - 1);
+            linked(ui, cx, source, if shown == 1 { 2 } else { 3 });
+        });
+    });
+}
+
+/// Liaisons d'une source, sur `max` lignes au plus.
+fn linked(ui: &mut Ui, cx: &Cx, source: Source, max: usize) {
+    let links = links::used(&cx.params.modulation.routes);
+    let links: Vec<_> = links.filter(|(_, r)| r.source.value() == source).collect();
+    if links.is_empty() {
+        ui.weak("Aucune liaison");
     }
-    let message = match cx.state.voix.filter_message.as_str() {
-        "" if !used => "Aucune source dans ce filtre.",
-        message => message,
-    };
-    ui.label(RichText::new(message).size(13.0).color(theme.mut_));
+    let shown = if links.len() > max { max - 1 } else { max };
+    for (_, route) in links.iter().take(shown) {
+        let dest = Dest::variants()[route.dest.value().to_index()];
+        let amount = footer::signed_percent(route.amount.value());
+        ui.add(Label::new(format!("{dest} {amount}")).truncate());
+    }
+    if links.len() > max {
+        ui.weak(format!("et {} autres", links.len() - shown));
+    }
 }
 
 /// Un filtre ajouté démarre en passe-bas, sans reprendre les réglages d'un filtre supprimé.
@@ -947,14 +1073,14 @@ fn remove_filter(
     Some((next, moved))
 }
 
-/// Choix du filtre d'une source parmi ceux qui existent. Vrai quand il change.
+/// Choix du filtre d'une source parmi ceux qui existent.
 fn filter_menu(
     ui: &mut Ui,
     setter: &ParamSetter,
     label: &str,
     params: &SynthParams,
     choice: &EnumParam<FilterChoice>,
-) -> bool {
+) {
     let options = || {
         (0..FILTERS)
             .filter(|&f| params.filters[f].present.value())
@@ -966,16 +1092,13 @@ fn filter_menu(
         .find(|o| *o == choice.value())
         .unwrap_or(FilterChoice::None);
     let name = |o: FilterChoice| FilterChoice::variants()[o.to_index()];
-    let mut changed = false;
-    menu(ui, label, ui.available_width(), name(current), |ui| {
+    menu(ui, label, SHORT_MENU, name(current), |ui| {
         for option in options() {
             if menu_item(ui, option == current, name(option)) {
                 set(setter, choice, option);
-                changed = true;
             }
         }
     });
-    changed
 }
 
 #[cfg(test)]
@@ -1058,7 +1181,7 @@ mod tests {
 
     const SCREEN: Rect = Rect {
         min: Pos2::ZERO,
-        max: Pos2::new(1248.0, 610.0),
+        max: Pos2::new(1284.0, 590.0),
     };
 
     /// Une image de la vue, et ce qu'elle dessine.
@@ -1121,29 +1244,20 @@ mod tests {
     #[test]
     fn glisser_sur_un_affichage_regle_ses_boutons_en_un_geste() {
         let (p, mut state) = (SynthParams::default(), ui::State::new(Browser::new(None)));
-        // Position de l'oscillateur 2 : tout en haut du cadre.
-        let calls = slide(&p, &mut state, [400.0, 150.0], [400.0, 95.0]);
+        // Position de l'oscillateur 2 : tout en haut de l'écran.
+        state.voix.source = 1;
+        let calls = slide(&p, &mut state, [400.0, 150.0], [400.0, 30.0]);
         assert_eq!(p.osc[1].position.value(), 1.0);
         assert_eq!((calls[0], calls[calls.len() - 1]), ("begin", "end"));
         assert_eq!(calls.iter().filter(|c| **c == "begin").count(), 1);
 
-        // Début du bruit 1, au milieu du cadre.
-        slide(
-            &p,
-            &mut state,
-            [360.0, 470.0],
-            [328.0 + 12.0 + 146.0, 470.0],
-        );
+        // Début du bruit 1, au milieu de l'écran.
+        state.voix.source = NOISE;
+        slide(&p, &mut state, [250.0, 100.0], [184.0 + 262.0, 100.0]);
         assert!((p.noise[0].start.value() - 0.5).abs() < 0.01);
 
         // Filtre : au milieu, 632 Hz, et la résonance à moitié.
-        let left = 984.0 + 12.0;
-        slide(
-            &p,
-            &mut state,
-            [left + 20.0, 120.0],
-            [left + 120.0, 92.0 + 74.0],
-        );
+        slide(&p, &mut state, [740.0, 80.0], [718.0 + 90.0, 58.0 + 70.0]);
         let filter = &p.filters[0];
         assert!(
             (filter.cutoff.value() - 632.0).abs() < 8.0,
@@ -1151,26 +1265,37 @@ mod tests {
             filter.cutoff.value()
         );
         assert!((filter.resonance.value() - 0.5).abs() < 0.01);
+    }
 
-        // Point du déclin et du maintien du sub : il part de là où il est dessiné.
-        state.voix.envelope[0] = true;
-        let volume = &p.sub.volume;
-        let shape = Envelope {
-            delay: volume.delay.unmodulated_normalized_value(),
-            attack: volume.env.attack.unmodulated_normalized_value(),
-            decay: volume.env.decay.unmodulated_normalized_value(),
-            sustain: volume.env.sustain.unmodulated_normalized_value(),
-            release: volume.env.release.unmodulated_normalized_value(),
+    #[test]
+    fn une_carte_choisit_la_source_reglee() {
+        let (p, mut state) = (SynthParams::default(), ui::State::new(Browser::new(None)));
+        for s in (0..SOURCES).rev() {
+            let at = Card::place(Rect::from_min_size(Pos2::ZERO, Vec2::ZERO), s).center();
+            let calls = slide(&p, &mut state, at.into(), at.into());
+            assert_eq!(state.voix.source, s);
+            assert!(calls.is_empty(), "choisir une source ne change pas le son");
+        }
+    }
+
+    #[test]
+    fn le_filtre_affiche_existe_toujours() {
+        let (p, host) = (SynthParams::default(), Host::default());
+        let setter = &ParamSetter::new(&host);
+        let mut state = ui::State::new(Browser::new(None));
+        add_filter(&p, setter, 3);
+        state.voix.filter = 3;
+        let shown = |state: &mut ui::State| {
+            let params = &p;
+            shown_filter(&Cx {
+                params,
+                setter,
+                state,
+            })
         };
-        let at = |[x, y]: Point| [12.0 + 292.0 * x, 392.0 + 12.0 + 40.0 + 62.0 * y];
-        let (_, from) = shape.handles()[2];
-        let attack = volume.env.attack.value();
-        let calls = slide(&p, &mut state, at(from), at([from[0] + 0.05, 1.0]));
-        assert_eq!(volume.env.sustain.value(), 0.0);
-        assert!(volume.env.decay.unmodulated_normalized_value() > shape.decay);
-        assert_eq!(volume.env.attack.value(), attack);
-        assert_eq!(calls.iter().filter(|c| **c == "end").count(), 2);
-        assert!(state.voix.handle.is_none());
+        assert_eq!(shown(&mut state), 3);
+        remove_filter(&p, setter, 3);
+        assert_eq!(shown(&mut state), 0);
     }
 
     #[test]
@@ -1182,11 +1307,9 @@ mod tests {
         for f in 1..FILTERS {
             add_filter(&p, &setter, f);
         }
-        for envelope in [false, true] {
+        for source in 0..SOURCES {
             let (ctx, mut state) = (egui::Context::default(), ui::State::new(Browser::new(None)));
-            state.voix.envelope = [envelope; 1 + NOISES];
-            state.voix.filter_message =
-                "Filtre 2 supprimé. Osc 1, Osc 2, Osc 3, Sub : filtre 1.".into();
+            state.voix.source = source;
             for round in 0..4 {
                 if round == 2 {
                     // Refusés sans accès disque : le message d'erreur s'affiche.
@@ -1197,15 +1320,12 @@ mod tests {
                     p.noise[0].sample.load();
                 }
                 for shape in draw(&ctx, &p, &host, &mut state, vec![]) {
-                    if let Shape::Text(text) = shape.shape {
+                    if let egui::Shape::Text(text) = shape.shape {
                         let content = text.galley.text();
                         assert!(!content.contains("use of widget ID"), "{content}");
                         let rect = text.visual_bounding_rect();
                         if !content.is_empty() {
-                            assert!(
-                                rect.right() <= 1248.0 && rect.bottom() <= 598.0,
-                                "{content} {rect}"
-                            );
+                            assert!(SCREEN.contains_rect(rect), "{content} {rect}");
                         }
                     }
                 }
@@ -1231,11 +1351,11 @@ mod tests {
                     setter,
                     state,
                 };
-                table_menu(ui, cx, "Table", 0, 200.0);
+                table_menu(ui, cx, 0);
             });
             output.textures_delta.clear();
             output.shapes.iter().any(|s| {
-                matches!(&s.shape, Shape::Text(t) if t.galley.text() == last
+                matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == last
                     && s.clip_rect.contains_rect(t.visual_bounding_rect()))
             })
         };
