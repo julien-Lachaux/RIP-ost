@@ -776,6 +776,7 @@ impl Effects {
     fn set(&mut self, slot: usize, s: &Settings) {
         let sr = self.sample_rate;
         let (kind, n) = Kind::of(slot);
+        let silent = !self.is_ringing();
         match kind {
             Kind::Distortion => {
                 let drive = 10f64.powf(f64::from(s.distortion[n].drive_db) / 20.0);
@@ -788,6 +789,10 @@ impl Effects {
             Kind::Delay => {
                 let samples = f64::from(s.delay[n].seconds) * sr;
                 self.delay[n].samples.set(samples);
+                // L'hôte peut cesser d'appeler le plugin en silence : la durée glisserait sinon pendant les échos suivants.
+                if silent {
+                    self.delay[n].samples.value = samples;
+                }
                 self.delay[n].feedback.set(s.delay[n].feedback.into());
             }
             Kind::Reverb => {
@@ -1050,6 +1055,25 @@ mod tests {
             };
             assert!((s[0] - expected).abs() < 1e-3, "{i} : {}", s[0]);
         }
+    }
+
+    #[test]
+    fn la_duree_du_delay_change_d_un_coup_en_silence_et_glisse_sinon() {
+        let (mut short, mut long) = (one(Kind::Delay, 1.0), one(Kind::Delay, 1.0));
+        short.delay[0].seconds = 0.05;
+        long.delay[0].seconds = 0.4;
+        let mut click = vec![0.0; 9600];
+        click[0] = 1.0;
+
+        let mut fx = effects(&long);
+        fx.prepare(&short);
+        let out = run(&mut fx, &click);
+        assert!(out[2400][0] > 0.99 && out[4800][0] > 0.49);
+
+        // Un écho attend encore : le saut claquerait.
+        fx.prepare(&long);
+        let duration = fx.delay[0].samples;
+        assert!(duration.value < 2401.0 && duration.target > 19_199.0);
     }
 
     #[test]
