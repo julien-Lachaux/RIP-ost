@@ -144,6 +144,7 @@ Idées, rien n'est décidé :
 - LFO aléatoire
 - Séquenceur acide
 - Déformation d'onde modulable
+- Petit plugin à part, « Filtre passe-gauche » : il envoie tout le son à gauche, et le bouton refuse d'aller à droite
 
 ## Machine physique
 
