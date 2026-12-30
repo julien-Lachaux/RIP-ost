@@ -1,12 +1,12 @@
-//! Thèmes : l'Antifa et 35 drapeaux.
+//! Thèmes : l'Antifa et 39 drapeaux.
 //!
-//! Couleurs des drapeaux : `presets.json` de HyFetch, sous licence MIT (HYFETCH-LICENSE.md), éclaircies ou assombries
+//! Couleurs des drapeaux LGBT : `presets.json` de HyFetch, sous licence MIT (HYFETCH-LICENSE.md), éclaircies ou assombries
 //! pour le contraste.
 
 use super::Shape::{Band, Cut, Ring};
 use super::{Colors, Group, Theme, theme};
 
-pub static THEMES: [Theme; 36] = [
+pub static THEMES: [Theme; 40] = [
     theme(
         "antifa",
         "Antifa",
@@ -20,6 +20,104 @@ pub static THEMES: [Theme; 36] = [
         },
         &[0xd90d1e],
         &[],
+    ),
+    theme(
+        "anarchie",
+        "Anarchiste",
+        Group::Struggles,
+        Colors {
+            acc: 0xffffff,
+            onk: 0x111111,
+            dim: 0x949494,
+            lit: 0xffffff,
+            bd: 0xffffff,
+        },
+        &[0xffffff],
+        &[
+            Band(0.0, 60.0, 0x000000),
+            Ring(35.0, 19.5, 13.0, 5.0, 0xff5fa2),
+            Ring(61.0, 19.5, 13.0, 5.0, 0xff5fa2),
+            Cut(
+                &[
+                    (35.0, 19.5),
+                    (61.0, 19.5),
+                    (72.5, 29.9),
+                    (48.0, 57.0),
+                    (23.5, 29.9),
+                ],
+                0xff5fa2,
+            ),
+            Cut(
+                &[
+                    (35.0, 19.5),
+                    (48.0, 11.0),
+                    (61.0, 19.5),
+                    (68.8, 26.5),
+                    (48.0, 49.5),
+                    (27.2, 26.5),
+                ],
+                0x000000,
+            ),
+            Cut(
+                &[(45.0, 2.0), (51.0, 2.0), (32.0, 58.0), (26.0, 58.0)],
+                0xffffff,
+            ),
+            Cut(
+                &[(45.0, 2.0), (51.0, 2.0), (70.0, 58.0), (64.0, 58.0)],
+                0xffffff,
+            ),
+            Cut(
+                &[(24.0, 36.0), (72.0, 36.0), (72.0, 41.5), (24.0, 41.5)],
+                0xffffff,
+            ),
+        ],
+    ),
+    theme(
+        "ecologie",
+        "Écologie",
+        Group::Struggles,
+        Colors {
+            acc: 0x1e873a,
+            onk: 0xffffff,
+            dim: 0x104a20,
+            lit: 0x35964f,
+            bd: 0x1e873a,
+        },
+        &[0x1f8a3b],
+        &[Band(0.0, 60.0, 0x1f8a3b)],
+    ),
+    theme(
+        "feministe",
+        "Féministe",
+        Group::Struggles,
+        Colors {
+            acc: 0x8b2fc9,
+            onk: 0xffffff,
+            dim: 0x4c1a6f,
+            lit: 0xaa67d8,
+            bd: 0x923bcc,
+        },
+        &[0x8b2fc9],
+        &[Band(0.0, 60.0, 0x8b2fc9)],
+    ),
+    theme(
+        "palestine",
+        "Palestine",
+        Group::Struggles,
+        Colors {
+            acc: 0x009736,
+            onk: 0x111111,
+            dim: 0x085b25,
+            lit: 0x009736,
+            bd: 0x009736,
+        },
+        &[0x5e5e5e, 0xffffff, 0x009736, 0xee2a35],
+        &[
+            Band(0.0, 20.0, 0x000000),
+            Band(20.0, 40.0, 0xffffff),
+            Band(40.0, 60.0, 0x009736),
+            Cut(&[(0.0, 0.0), (32.0, 30.0), (0.0, 60.0)], 0xee2a35),
+        ],
     ),
     theme(
         "arc",

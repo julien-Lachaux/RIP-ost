@@ -148,8 +148,11 @@ impl Theme {
         rgb(self.stripes[(i * self.stripes.len() / n.max(1)).min(self.stripes.len() - 1)])
     }
 
-    /// Dessine le drapeau, ou rend `false` pour l'Antifa, dont le drapeau est le signe du logo.
+    /// Dessine le drapeau, ou rend `false` s'il n'a qu'une couleur, comme l'Antifa : c'est alors le signe du logo.
     pub fn flag(&self, painter: &Painter, rect: Rect) -> bool {
+        if self.shapes.len() < 2 {
+            return false;
+        }
         let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
         let at = |x: f32, y: f32| rect.min + rect.size() * vec2(x / 96.0, y / 60.0);
         for shape in self.shapes {
@@ -170,7 +173,7 @@ impl Theme {
                 }
             }
         }
-        !self.shapes.is_empty()
+        true
     }
 
     /// Couleur du drapeau en un point du cadre de 96 × 60, ou `None` pour l'Antifa, dont le logo garde son drapeau rouge.
@@ -394,6 +397,14 @@ mod tests {
         let demi = find("demi");
         assert_eq!(demi.flag_color(5.0, 30.0), Some(Color32::BLACK));
         assert_eq!(demi.flag_color(90.0, 5.0), Some(Color32::WHITE));
+        let anarchie = find("anarchie");
+        for (x, y, color) in [
+            (48.0, 38.0, 0xffffff),
+            (22.0, 19.5, 0xff5fa2),
+            (35.0, 19.0, 0),
+        ] {
+            assert_eq!(anarchie.flag_color(x, y), Some(rgb(color)), "{x}, {y}");
+        }
     }
 
     #[test]
@@ -425,7 +436,7 @@ mod tests {
             (b"../../magma", 0),
             (&[0xff; 8], 0),
             (&long, 0),
-            (b" arc\r\n", 1),
+            (b" arc\r\n", 5),
             // Un des douze thèmes d'avant la 1.0.
             (b"magma", 0),
         ] {

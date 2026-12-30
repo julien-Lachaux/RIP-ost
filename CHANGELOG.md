@@ -15,7 +15,7 @@ Première version de RIP-ost, synthétiseur wavetable en VST3 et CLAP. Elle est 
 
 **La fenêtre**
 
-- Cinq vues : Voix, Tables, Effets, Modulation, Réglages. 36 thèmes : Antifa et un par drapeau LGBT. Taille de 1280 × 720 à 2880 × 1620.
+- Cinq vues : Voix, Tables, Effets, Modulation, Réglages. 40 thèmes : Antifa, Anarchiste, Écologie, Féministe, Palestine et un par drapeau LGBT. Taille de 1280 × 720 à 2880 × 1620.
 - Les réglages modulés bougent avec la note. L'animation se coupe dans les réglages.
 - Tout s'utilise au clavier, avec un focus visible et des textes contrastés.
 
