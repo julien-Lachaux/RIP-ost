@@ -10,8 +10,9 @@ use egui::{
 use nice_plug::prelude::*;
 
 use super::Cx;
-use super::controls::{at_right, focus_ring, menu_item, panel_at, send, set, subtitle};
-use super::knob::Knob;
+use super::controls::{Edge, at_right, focus_ring, menu_item, panel_at, send, set, subtitle};
+use super::knob::{Knob, live};
+use super::waves;
 use crate::banks::{self, BANKS};
 use crate::curves::{self, Envelope, Handle, Point};
 use crate::dsp::{FILTERS, NOISES, OSCS, SOURCES, Wavetable};
@@ -21,7 +22,6 @@ use crate::modulation::Dest;
 use crate::noise::{NoiseKind, Sample};
 use crate::params::{FilterChoice, NoiseParams, SynthParams, VolumeParams};
 use crate::theme;
-use crate::warp::Warp;
 use crate::wavetables::{self, UserFile};
 
 pub const SOURCE_NAMES: [&str; SOURCES] = ["Osc 1", "Osc 2", "Osc 3", "Sub", "Bruit 1", "Bruit 2"];
@@ -32,7 +32,7 @@ const NOISE: usize = OSCS + 1;
 const GAP: f32 = 12.0;
 const COLUMN: f32 = 316.0;
 const FILTER_COLUMN: f32 = 264.0;
-const ROWS: [f32; 2] = [380.0, 206.0];
+const ROWS: [f32; 2] = [376.0, 202.0];
 const LINE: f32 = 32.0;
 /// Largeur du bouton « Env ».
 const ENV: f32 = 40.0;
@@ -92,7 +92,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
 }
 
 fn panel(ui: &mut Ui, rect: Rect, content: impl FnOnce(&mut Ui)) {
-    panel_at(ui, rect, |ui| {
+    panel_at(ui, rect, Edge::Accent, |ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(8.0);
         ui.spacing_mut().interact_size.y = LINE;
         content(ui);
@@ -298,8 +298,7 @@ fn failure(painter: &Painter, rect: Rect, error: &str) {
 fn oscillator(ui: &mut Ui, cx: &mut Cx, o: usize) {
     let (p, setter) = (cx.params, cx.setter);
     let (theme, name, osc) = (theme::current(), SOURCE_NAMES[o], &p.osc[o]);
-    let color = [theme.a, theme.b, theme.c][o];
-    let bright = [theme.da, theme.db, theme.dc][o];
+    let color = theme.ink;
     line(ui, |ui| {
         power(ui, setter, name, &osc.on);
         title(ui, name, color);
@@ -338,24 +337,8 @@ fn oscillator(ui: &mut Ui, cx: &mut Cx, o: usize) {
         if let Some(error) = slot.error() {
             failure(&painter, rect, &error);
         } else {
-            let table = slot.shown();
-            let warp = Warp::new(osc.warp.value(), osc.warp_amount.value());
-            // La FM vient de l'oscillateur suivant, dessiné à la même hauteur.
-            let next = &p.osc[(o + 1) % OSCS];
-            let modulator = warp.is_fm().then(|| next.wavetable.shown());
-            let frame = |position: f32| {
-                curves::frame(position, |phase| {
-                    let m = modulator
-                        .as_ref()
-                        .map_or(0.0, |t| t.sample(next.position.value(), 0, phase));
-                    table.sample(position, 0, warp.phase(phase, m))
-                })
-            };
-            for i in 0..curves::STACKED {
-                let points = frame(i as f32 / (curves::STACKED - 1) as f32);
-                trace(&painter, rect, &points, (1.0, bright.gamma_multiply(0.38)));
-            }
-            trace(&painter, rect, &frame(position), (2.5, bright));
+            let position = live(cx, &osc.position, Dest::Osc1Position.nth(o));
+            waves::stack(&painter, rect, p, o, position, 18, [1.6, 4.0]);
         }
         // La trame suit le pointeur : elle monte avec la position.
         let y = pointer(&response).map_or(position, |[_, y]| 1.0 - (y - 0.1) / 0.8);
@@ -366,26 +349,17 @@ fn oscillator(ui: &mut Ui, cx: &mut Cx, o: usize) {
             match i {
                 0 => Knob::new("Position", &osc.position)
                     .dest(Dest::Osc1Position.nth(o))
-                    .color(color)
                     .width(KNOB.x)
                     .show(ui, cx),
                 1 => Knob::new("Déformer", &osc.warp_amount)
-                    .color(color)
                     .width(KNOB.x)
                     .show(ui, cx),
                 2 => Knob::new("Niveau", &osc.level)
                     .dest(Dest::Osc1Level.nth(o))
-                    .color(color)
                     .width(KNOB.x)
                     .show(ui, cx),
-                3 => Knob::new("Panoram.", &osc.pan)
-                    .color(color)
-                    .width(KNOB.x)
-                    .show(ui, cx),
-                _ => Knob::new("Phase", &osc.phase)
-                    .color(color)
-                    .width(KNOB.x)
-                    .show(ui, cx),
+                3 => Knob::new("Panoram.", &osc.pan).width(KNOB.x).show(ui, cx),
+                _ => Knob::new("Phase", &osc.phase).width(KNOB.x).show(ui, cx),
             };
         });
         ui.add_space(-2.0);
@@ -393,25 +367,16 @@ fn oscillator(ui: &mut Ui, cx: &mut Cx, o: usize) {
             match i {
                 0 => Knob::new("Demi-tons", &osc.semis)
                     .dest(Dest::Osc1Pitch.nth(o))
-                    .color(color)
                     .width(KNOB.x)
                     .show(ui, cx),
                 1 => Knob::new("Accord fin", &osc.fine)
-                    .color(color)
                     .width(KNOB.x)
                     .show(ui, cx),
-                2 => Knob::new("Unisson", &osc.unison)
-                    .color(color)
-                    .width(KNOB.x)
-                    .show(ui, cx),
+                2 => Knob::new("Unisson", &osc.unison).width(KNOB.x).show(ui, cx),
                 3 => Knob::new("Désaccord", &osc.detune)
-                    .color(color)
                     .width(KNOB.x)
                     .show(ui, cx),
-                _ => Knob::new("Largeur", &osc.width)
-                    .color(color)
-                    .width(KNOB.x)
-                    .show(ui, cx),
+                _ => Knob::new("Largeur", &osc.width).width(KNOB.x).show(ui, cx),
             };
         });
     });
@@ -673,7 +638,7 @@ fn noise_display(ui: &mut Ui, setter: &ParamSetter, name: &str, noise: &NoisePar
     }
     let start = noise.start.unmodulated_normalized_value();
     let x = place(rect, [margin + start * span, 0.0]).x;
-    painter.vline(x, rect.y_range(), (2.5, theme.da));
+    painter.vline(x, rect.y_range(), (2.5, theme.lit));
     let to = pointer(&response).map_or(start, |[x, _]| (x - margin) / span);
     send(setter, &noise.start, &response, Some(to.clamp(0.0, 1.0)));
     response.on_hover_cursor(CursorIcon::ResizeHorizontal);
@@ -1142,7 +1107,7 @@ mod tests {
             &p,
             &mut state,
             [left + 20.0, 120.0],
-            [left + 120.0, 92.0 + 74.0],
+            [left + 120.0, 90.0 + 74.0],
         );
         let filter = &p.filters[0];
         assert!(
@@ -1162,7 +1127,7 @@ mod tests {
             sustain: volume.env.sustain.unmodulated_normalized_value(),
             release: volume.env.release.unmodulated_normalized_value(),
         };
-        let at = |[x, y]: Point| [12.0 + 292.0 * x, 392.0 + 12.0 + 40.0 + 62.0 * y];
+        let at = |[x, y]: Point| [12.0 + 292.0 * x, 388.0 + 10.0 + 40.0 + 62.0 * y];
         let (_, from) = shape.handles()[2];
         let attack = volume.env.attack.value();
         let calls = slide(&p, &mut state, at(from), at([from[0] + 0.05, 1.0]));

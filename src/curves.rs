@@ -52,27 +52,6 @@ pub fn sub(wave: SubWave, phase: f32, points: usize) -> Vec<Point> {
         .collect()
 }
 
-/// Cadre de l'affichage des trames, en points de la maquette.
-const STACK: Point = [292.0, 118.0];
-/// Trames dessinées en perspective, quelle que soit la longueur de la table.
-pub const STACKED: usize = 18;
-
-/// Une période à `position` de la table, à sa place dans la perspective : la première trame en bas à gauche.
-/// `read` rend l'onde à une phase de 0 à 1.
-pub fn frame(position: f32, read: impl Fn(f32) -> f32) -> Vec<Point> {
-    const POINTS: usize = 96;
-    (0..=POINTS)
-        .map(|i| {
-            let phase = i as f32 / POINTS as f32;
-            let y = read(phase.min(0.9999)).clamp(-1.2, 1.2);
-            [
-                (12.0 + 78.0 * position + 190.0 * phase) / STACK[0],
-                (92.0 - 66.0 * position - 20.0 * y) / STACK[1],
-            ]
-        })
-        .collect()
-}
-
 /// Barres d'aperçu d'un bruit ou d'un sample.
 pub const BARS: usize = 96;
 
@@ -266,17 +245,6 @@ mod tests {
                 "{wave:?}"
             );
         }
-    }
-
-    #[test]
-    fn les_trames_tiennent_dans_leur_cadre() {
-        for position in [0.0, 0.5, 1.0] {
-            for level in [-1.0, 1.0] {
-                let points = frame(position, |_| level);
-                assert!(points.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
-            }
-        }
-        assert!(frame(1.0, |_| 0.0)[0][1] < frame(0.0, |_| 0.0)[0][1]);
     }
 
     #[test]

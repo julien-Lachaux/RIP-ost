@@ -197,7 +197,7 @@ impl Browser {
         });
     }
 
-    /// Barre de presets. `message` reçoit le résultat d'un chargement ou d'un enregistrement.
+    /// Choix du preset, en colonne sur toute la largeur. `message` reçoit le résultat d'un chargement ou d'un enregistrement.
     pub fn ui(
         &mut self,
         ui: &mut Ui,
@@ -207,24 +207,29 @@ impl Browser {
     ) {
         self.follow(&params.preset);
         let mut chosen = None;
-        let step = |ui: &mut Ui, text: &str, name: &str| {
-            let response = ui.button(text).on_hover_text(name);
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
-            response.clicked()
-        };
-        if step(ui, "‹", "Preset précédent") {
-            chosen = self.neighbour(-1);
-        }
-        let size = vec2(180.0, ui.spacing().interact_size.y);
+        let width = ui.available_width();
+        ui.vertical_centered(|ui| ui.weak("Preset"));
+        let size = vec2(width, ui.spacing().interact_size.y);
         ui.allocate_ui(size, |ui| {
             if let Some(entry) = self.menu(ui, size) {
                 chosen = Some(entry);
             }
         });
-        if step(ui, "›", "Preset suivant") {
-            chosen = self.neighbour(1);
-        }
-        let browse = ui.button("Parcourir…");
+        ui.horizontal(|ui| {
+            let half = vec2((width - ui.spacing().item_spacing.x) / 2.0, size.y);
+            for (text, name, step) in [("‹", "Preset précédent", -1), ("›", "Preset suivant", 1)]
+            {
+                let response = ui
+                    .add_sized(half, Button::new(RichText::new(text).size(20.0)))
+                    .on_hover_text(name);
+                response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+                focus_ring(ui, &response);
+                if response.clicked() {
+                    chosen = self.neighbour(step);
+                }
+            }
+        });
+        let browse = ui.add_sized(size, Button::new("Parcourir…"));
         focus_ring(ui, &browse);
         let opening = browse.clicked();
         if opening {
@@ -247,7 +252,7 @@ impl Browser {
             }
         }
         let stay = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
-        MenuButton::new("Enregistrer…")
+        MenuButton::from_button(Button::new("Enregistrer…").min_size(size))
             .config(stay)
             .ui(ui, |ui| self.save_menu(ui, params, context, message));
         if let Some(entry) = chosen {
@@ -360,7 +365,7 @@ impl Browser {
                 field.id
             });
             let (mut filters, mut rows) = (Column::default(), Column::default());
-            ui.label(RichText::new(&self.status).color(theme.modulation));
+            ui.label(&self.status);
             let columns = Layout::left_to_right(Align::Min);
             ui.allocate_ui_with_layout(vec2(760.0, HEIGHT), columns, |ui| {
                 let list = Layout::top_down_justified(Align::Min);
@@ -683,8 +688,6 @@ mod tests {
         let ctx = egui::Context::default();
         let mut press = |key| b.press(&ctx, key);
         press(None);
-        // Après le bouton « Preset précédent ».
-        press(Some(Key::Tab));
         press(Some(Key::Tab));
         press(Some(Key::Enter));
         for _ in 0..3 {

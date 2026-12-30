@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use nice_plug::midi::{Channel, Key, VoiceID};
 use nice_plug::prelude::*;
-use nice_plug_egui::EguiEditor;
+use nice_plug_egui::{EguiEditor, RepaintNotifier};
 
 use dsp::{
     Engine, FilterMix, MAX_VOICES, Mix, OscMix, OscPatch, Patch, SourceMix, SubPatch, Volume,
@@ -55,6 +55,8 @@ struct RipOst {
     engine: Engine,
     effects: Effects,
     bend_semis: f32,
+    /// Réveille la fenêtre quand une note commence ou finit.
+    repaint: RepaintNotifier,
 }
 
 impl Default for RipOst {
@@ -67,6 +69,7 @@ impl Default for RipOst {
             engine,
             effects: Effects::new(44_100.0),
             bend_semis: 0.0,
+            repaint: RepaintNotifier::new(),
         }
     }
 }
@@ -302,7 +305,7 @@ impl Plugin for RipOst {
     }
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
-        ui::create(self.params.clone())
+        ui::create(self.params.clone(), self.repaint.clone())
     }
 
     fn activate(
@@ -329,6 +332,7 @@ impl Plugin for RipOst {
 
     fn reset(&mut self) {
         self.engine.reset();
+        self.params.modulation.live.publish(None);
         self.effects.reset();
         self.bend_semis = 0.0;
         self.engine.modulation.wheel = 0.0;
@@ -383,6 +387,10 @@ impl Plugin for RipOst {
                 *sample = effects::flush(out);
             }
         }
+        let amounts = self.params.filters.each_ref().map(|f| f.amount.value());
+        let shown = self.engine.shown_modulation(amounts);
+        let changed = self.params.modulation.live.publish(shown.as_ref());
+        self.repaint.request_repaint_with(changed);
         if self.engine.active_voices() > 0 || self.effects.is_ringing() {
             ProcessStatus::KeepAlive
         } else {

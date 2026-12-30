@@ -7,7 +7,8 @@ use nice_plug::prelude::Enum;
 use crate::effects::{CHAINS, COPIES};
 use crate::envelope::{Adsr, Envelope, Rates};
 use crate::filter::{Coeffs, Filter, FilterType};
-use crate::modulation::{Modulator, VoiceMod};
+use crate::modulation::live::Offsets;
+use crate::modulation::{Dest, Modulator, VoiceMod};
 use crate::noise::{Generator, NoiseKind, NoisePatch, NoiseVoice, Sample};
 use crate::warp::Warp;
 
@@ -781,6 +782,18 @@ impl Engine {
         }
     }
 
+    /// Modulation de la dernière note, enveloppe des filtres comprise dans les coupures. `amounts` est la course de
+    /// cette enveloppe pour chaque filtre, en demi-tons.
+    pub fn shown_modulation(&self, amounts: [f32; FILTERS]) -> Option<Offsets> {
+        let voices = self.voices.iter().flatten().filter(|v| !v.dying);
+        let voice = voices.max_by_key(|v| v.age)?;
+        let mut offsets = voice.modulation.offsets();
+        for (f, amount) in amounts.into_iter().enumerate() {
+            offsets[Dest::Filter1Cutoff as usize + f] += amount * voice.filter_env.level;
+        }
+        Some(offsets)
+    }
+
     /// Modulation d'un réglage par l'hôte pour une seule note, voir `HostTarget`.
     pub fn host_modulation(&mut self, host_id: i32, target: u32, offset: f32) {
         for v in self.playing() {
@@ -957,7 +970,7 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::modulation::params::ModParams;
-    use crate::modulation::{Dest, HostTarget, Route as ModRoute, Source};
+    use crate::modulation::{HostTarget, Route as ModRoute, Source};
     use crate::warp::WarpMode;
 
     const SR: f32 = 48_000.0;

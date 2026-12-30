@@ -7,7 +7,7 @@ use egui::{
 use nice_plug::prelude::*;
 
 use super::Cx;
-use super::controls::{at_right, focus_ring, menu_item, panel_at, set, slider, tab};
+use super::controls::{Edge, at_right, focus_ring, menu_item, panel_at, set, slider, tab};
 use super::knob::Knob;
 use crate::modulation::lfo::{Drawings, GRID, Shape, Sync};
 use crate::modulation::params::EnvParams;
@@ -60,7 +60,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
 }
 
 fn panel(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui)) {
-    panel_at(ui, rect, |ui| {
+    panel_at(ui, rect, Edge::Accent, |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         add(ui);
     });
@@ -147,7 +147,6 @@ fn matrix(ui: &mut Ui, cx: &mut Cx) {
             });
             inside(ui, quantity, |ui| {
                 ui.spacing_mut().slider_width = ui.available_width() - VALUE_WIDTH;
-                ui.visuals_mut().selection.bg_fill = theme::current().modulation;
                 // De -100 à 100 %, par pas de 1 %.
                 let response = ui
                     .horizontal_centered(|ui| slider(ui, setter, &route.amount, Some(1.0 / 200.0)))
@@ -455,7 +454,7 @@ fn drawing(
             drawings.paint(lfo, [x, y], [x, y]);
         }
         let x = to_screen([x * DISPLAY[0], 0.0]).x;
-        let stroke = Stroke::new(3.0, colors.modulation);
+        let stroke = Stroke::new(3.0, colors.lit);
         painter.vline(x, response.rect.y_range(), stroke);
         let stroke = Stroke::new(2.0, colors.ink);
         painter.rect_stroke(response.rect, 6.0, stroke, StrokeKind::Inside);

@@ -10,7 +10,7 @@ use egui::{
 };
 
 use super::Cx;
-use super::controls::{at_right, focus_ring, panel_at, tab};
+use super::controls::{Edge, at_right, focus_ring, panel_at, tab};
 use crate::banks::{self, BANKS};
 use crate::dsp::{TABLE_LEN, Wavetable};
 use crate::file_dialog::FileDialog;
@@ -129,7 +129,7 @@ fn view(ui: &mut Ui, slots: &[&WavetableSlot], state: &mut State) -> bool {
 }
 
 fn panel(ui: &mut Ui, rect: Rect, content: impl FnOnce(&mut Ui)) {
-    panel_at(ui, rect, |ui| {
+    panel_at(ui, rect, Edge::Accent, |ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         ui.spacing_mut().interact_size.y = ROW;
         content(ui);
@@ -341,7 +341,7 @@ impl State {
                     "{n} tables non enregistrées. Elles seront perdues à la fermeture du projet."
                 ),
             };
-            let text = RichText::new(text).size(13.0).color(theme.modulation);
+            let text = RichText::new(text).size(13.0);
             ui.add_sized(
                 vec2(ui.available_width(), WARNING_HEIGHT),
                 egui::Label::new(text).wrap(),
@@ -782,7 +782,6 @@ impl Editor {
             let response = ui
                 .scope_builder(UiBuilder::new().max_rect(track), |ui| {
                     ui.spacing_mut().slider_width = track.height() - 8.0;
-                    ui.visuals_mut().selection.bg_fill = theme.a;
                     ui.vertical_centered(|ui| {
                         let slider = Slider::new(&mut amplitude, 0.0..=1.0)
                             .vertical()

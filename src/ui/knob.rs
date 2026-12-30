@@ -5,22 +5,23 @@ use std::f32::consts::TAU;
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
 use egui::{
-    Align2, Color32, CursorIcon, EventFilter, FontId, Frame, Id, Key, Margin, Painter, Pos2, Rect,
-    Response, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, WidgetInfo, pos2, vec2,
+    Align2, CursorIcon, EventFilter, FontId, Frame, Id, Key, Margin, Painter, Pos2, Rect, Response,
+    Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, WidgetInfo, pos2, vec2,
 };
 use nice_plug::prelude::*;
 
 use super::Cx;
-use super::controls::{parse, send, text};
+use super::controls::{LABEL, neon, parse, send, text};
 use super::footer::{Look, name, signed_percent};
 use crate::modulation::{Dest, Source, links};
 use crate::theme::{self, Theme};
 
-/// Taille du texte des étiquettes, puis hauteur de leur ligne.
-pub const LABEL: f32 = 13.0;
+/// Hauteur de l'étiquette, puis de la valeur.
 const ROW: f32 = 16.0;
-const DIAL: f32 = 40.0;
-const VALUE: f32 = 17.0;
+const VALUE: f32 = 18.0;
+/// Cadran pour lequel les cotes du dessin sont données, et celui par défaut.
+pub const DIAL: f32 = 46.0;
+const SMALL: f32 = 36.0;
 /// Course de la souris pour toute la plage, en points, puis avec Maj.
 const TRAVEL: f32 = 180.0;
 const FINE_TRAVEL: f32 = 1600.0;
@@ -35,7 +36,7 @@ pub struct Knob<'a, P: Param> {
     label: &'a str,
     param: &'a P,
     width: f32,
-    color: Color32,
+    dial: f32,
     dest: Option<Dest>,
     group: Option<&'a str>,
 }
@@ -65,7 +66,7 @@ impl<'a, P: Param> Knob<'a, P> {
             label,
             param,
             width: 74.0,
-            color: theme::current().ink,
+            dial: SMALL,
             dest: None,
             group: group(param.name()),
         }
@@ -83,8 +84,9 @@ impl<'a, P: Param> Knob<'a, P> {
         group.unwrap_or_default() + self.label
     }
 
-    pub fn color(mut self, color: Color32) -> Self {
-        self.color = color;
+    /// Diamètre du cadran : 36 par défaut, 46 dans une case haute de `CELL`, plus pour un réglage principal.
+    pub fn dial(mut self, dial: f32) -> Self {
+        self.dial = dial;
         self
     }
 
@@ -107,7 +109,10 @@ impl<'a, P: Param> Knob<'a, P> {
         let label = ui
             .painter()
             .layout_no_wrap(self.label.into(), font, theme.mut_);
-        let size = vec2(self.width.max(label.size().x + 4.0), ROW + DIAL + VALUE);
+        // Le cadran respire un peu quand il est grand.
+        let gap = if self.dial >= DIAL { 6.0 } else { 1.0 };
+        let height = ROW + gap + self.dial + 2.0 + VALUE;
+        let size = vec2(self.width.max(label.size().x + 4.0), height);
         let (_, rect) = ui.allocate_space(size);
         let id = ui.scope_id().with(param.name());
         let response = ui.interact(rect, id, Sense::click_and_drag());
@@ -152,7 +157,7 @@ impl<'a, P: Param> Knob<'a, P> {
                 painter.multiply_opacity(0.45);
             }
             if response.hovered() || receives {
-                painter.rect_filled(rect, 6.0, theme.ctl);
+                painter.rect_filled(rect, 4.0, theme.ctl);
             }
             if response.has_focus() || receives {
                 let stroke = Stroke::new(2.0, theme.ink);
@@ -160,12 +165,12 @@ impl<'a, P: Param> Knob<'a, P> {
             }
             let x = rect.center().x - label.size().x / 2.0;
             painter.galley(pos2(x, rect.top()), label, theme.mut_);
-            let center = pos2(rect.center().x, rect.top() + ROW + 22.0);
+            let center = pos2(rect.center().x, rect.top() + ROW + gap + self.dial / 2.0);
             let shown = value.unwrap_or(current);
-            self.dial(&painter, center, theme, shown, amount, cx);
+            self.paint(&painter, center, theme, shown, amount, cx);
             if edit.is_none() {
                 let (text, color) = match amount.filter(|a| *a != 0.0) {
-                    Some(amount) => (signed_percent(amount), theme.modulation),
+                    Some(amount) => (signed_percent(amount), theme.lit),
                     None => (text(param, shown), theme.ink),
                 };
                 let font = FontId::proportional(14.0);
@@ -324,7 +329,7 @@ impl<'a, P: Param> Knob<'a, P> {
             .flatten()
     }
 
-    fn dial(
+    fn paint(
         &self,
         painter: &Painter,
         center: Pos2,
@@ -333,15 +338,24 @@ impl<'a, P: Param> Knob<'a, P> {
         dosed: Option<f32>,
         cx: &Cx,
     ) {
-        arc(painter, center, 15.0, 0.0..=1.0, 3.5, theme.trk);
-        arc(
-            painter,
-            center,
-            15.0,
-            origin(self.param)..=value,
-            3.5,
-            self.color,
-        );
+        let size = self.dial / DIAL;
+        let at = |radius: f32, value: f32| polar(center, radius * size, value);
+        let arc = |radius: f32, from: f32, to: f32| -> Vec<Pos2> {
+            let steps = (0..=48).map(|i| egui::lerp(from..=to, i as f32 / 48.0));
+            steps.map(|v| at(radius, v)).collect()
+        };
+        let rail = Stroke::new(1.4 * size, theme.trk);
+        painter.add(Shape::line(arc(20.5, 0.0, 1.0), rail));
+        // Le néon suit la valeur modulée, le repère reste sur la valeur réglée.
+        let zero = origin(self.param);
+        let lit = match self.dest {
+            Some(dest) if dosed.is_none() => moved(self.param, dest, value, cx.offset(dest)),
+            _ => value,
+        };
+        if (lit - zero).abs() >= 0.004 {
+            let strength = (lit - zero).abs() / zero.max(1.0 - zero);
+            neon(painter, arc(20.5, zero, lit), 3.0 * size, strength);
+        }
         if let Some(dest) = self.dest {
             let routes = &cx.params.modulation.routes;
             let sum = || {
@@ -349,14 +363,24 @@ impl<'a, P: Param> Knob<'a, P> {
                     .map(|(_, r)| r.amount.value())
                     .sum()
             };
-            let amount = dosed.unwrap_or_else(sum);
-            let end = modulated(self.param, dest, value, amount);
-            arc(painter, center, 19.0, value..=end, 2.5, theme.modulation);
+            let end = modulated(self.param, dest, value, dosed.unwrap_or_else(sum));
+            if (end - value).abs() >= 0.004 {
+                let stroke = Stroke::new(3.0 * size, theme.ink);
+                painter.add(Shape::line(arc(27.0, value, end), stroke));
+            }
         }
-        painter.circle_filled(center, 10.5, theme.cap);
-        let tick = [polar(center, 3.5, value), polar(center, 9.0, value)];
-        painter.line_segment(tick, Stroke::new(2.5, theme.ink));
+        painter.circle_filled(center + vec2(0.0, 2.0 * size), 16.0 * size, theme.bg);
+        painter.circle_filled(center, 16.0 * size, theme.cap);
+        painter.circle_filled(center, 11.8 * size, theme.ctl);
+        let hand = [at(3.0, value), at(15.5, value)];
+        painter.line_segment(hand, Stroke::new(2.2 * size, theme.ink));
     }
+}
+
+/// Valeur normalisée d'un réglage à cet instant, modulation de la dernière note comprise : pour animer une courbe.
+pub fn live<P: Param>(cx: &Cx, param: &P, dest: Dest) -> f32 {
+    let value = param.unmodulated_normalized_value();
+    moved(param, dest, value, cx.offset(dest))
 }
 
 /// Valeur demandée par la souris ou le clavier. `step` est le pas des flèches d'un réglage continu.
@@ -425,12 +449,24 @@ fn origin<P: Param>(param: &P) -> f32 {
     }
 }
 
-/// Position normalisée d'un réglage placé en `value`, une fois modulé.
+/// Position normalisée d'un réglage placé en `value`, une fois modulé de `amount`.
 fn modulated<P: Param>(param: &P, dest: Dest, value: f32, amount: f32) -> f32 {
+    shifted(param, value, |plain| dest.shifted(plain, amount))
+}
+
+/// La même pour un décalage déjà calculé par le moteur.
+fn moved<P: Param>(param: &P, dest: Dest, value: f32, offset: f32) -> f32 {
+    if offset == 0.0 {
+        return value;
+    }
+    shifted(param, value, |plain| dest.moved(plain, offset))
+}
+
+fn shifted<P: Param>(param: &P, value: f32, shift: impl Fn(f32) -> f32) -> f32 {
     let ptr = param.as_ptr();
     // SAFETY: `ptr` vient de `param`, emprunté pendant tout l'appel.
     let plain = unsafe { ptr.preview_plain(value) };
-    let shifted = dest.shifted(plain, amount);
+    let shifted = shift(plain);
     let end = match param.step_count() {
         // Le moteur module aussi entre les crans.
         Some(steps) => value + (shifted - plain) / steps as f32,
@@ -444,22 +480,6 @@ fn modulated<P: Param>(param: &P, dest: Dest, value: f32, amount: f32) -> f32 {
 fn polar(center: Pos2, radius: f32, value: f32) -> Pos2 {
     let angle = (value * 0.75 - 0.625) * TAU;
     center + radius * vec2(angle.cos(), angle.sin())
-}
-
-fn arc(
-    painter: &Painter,
-    center: Pos2,
-    radius: f32,
-    span: std::ops::RangeInclusive<f32>,
-    width: f32,
-    color: Color32,
-) {
-    let (from, to) = span.into_inner();
-    if (to - from).abs() < 0.004 {
-        return;
-    }
-    let points = (0..=32).map(|i| polar(center, radius, from + (to - from) * i as f32 / 32.0));
-    painter.add(Shape::line(points.collect(), Stroke::new(width, color)));
 }
 
 #[cfg(test)]
