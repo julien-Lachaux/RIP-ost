@@ -16,7 +16,15 @@ Quatre versions d'essai validées par Julien dans Lemon Studio, la dernière le 
 - [x] Licence : GPLv3 ou ultérieure, choisie par Julien le 30 décembre 2026
 - [x] Essai : delay au tempo dans un hôte, en CLAP et en VST3, à 120 puis 170 BPM : les dix divisions sont justes à 0,05 ms près
 - [x] Versions Windows et Mac (Apple et Intel), testées et validées par la CI. Pas encore essayées dans un vrai logiciel de musique
-- [ ] Nouveau design de l'interface (noir et rouge), à choisir par Julien
+- [x] Maquette du nouveau design (noir et rouge), validée par Julien
+- [ ] Nouveau design : base commune (thèmes, contrôles, en-tête)
+- [ ] Nouveau design : vue Voix
+- [ ] Nouveau design : vue Tables
+- [ ] Nouveau design : vue Effets
+- [ ] Nouveau design : vue Modulation
+- [ ] Nouveau design : vue Réglages et thèmes
+- [ ] Nouveau design : navigateur de presets
+- [ ] Contrôle final avec le nouveau design
 - [ ] Version 1.0.0 publiée, avec une archive par système
 
 ## Jalon 0 : squelette (fait)
