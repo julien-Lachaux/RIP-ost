@@ -1,0 +1,150 @@
+@font-face { font-family: Barlow; font-weight: 500; src: url(fonts/barlow-medium.woff2) format('woff2'); font-display: swap }
+@font-face { font-family: Barlow; font-weight: 600; src: url(fonts/barlow-semibold.woff2) format('woff2'); font-display: swap }
+@font-face { font-family: Barlow; font-weight: 800; font-style: italic; src: url(fonts/barlow-extrabolditalic.woff2) format('woff2'); font-display: swap }
+
+:root {
+  color-scheme: dark;
+  --rouge: #d90d1e; --clair: #ff4d4d; --noir: #111; --blanc: #fff; --gris: #c0c0c0;
+  --marge: max(5vw, 18px);
+}
+* { box-sizing: border-box; min-width: 0 }
+html { scroll-padding-top: 84px; scroll-behavior: smooth }
+body { margin: 0; background: #000; color: var(--blanc); font: 500 18px/1.55 Barlow, 'Barlow Semi Condensed', 'Arial Narrow', sans-serif; overflow-x: clip }
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0 }
+ul, ol { padding: 0; list-style: none }
+h1, h2, h3, .cri, .fin, .defilant { font-weight: 800; font-style: italic; line-height: 1.05; text-wrap: balance }
+h2 { font-size: clamp(38px, 6.4vw, 84px) }
+h3 { font-size: clamp(26px, 2.6vw, 36px) }
+p { max-width: 62ch; text-wrap: pretty }
+img, canvas { display: block; max-width: 100% }
+img { height: auto }
+a { color: inherit; text-underline-offset: .2em }
+a:hover { text-decoration-thickness: .14em }
+:focus-visible { outline: 3px solid var(--blanc); outline-offset: 3px; box-shadow: 0 0 0 3px #000 }
+main:focus { outline: 0 }
+.saut { position: absolute; left: -999px; z-index: 9; padding: 12px 18px; background: var(--blanc); color: var(--noir) }
+.saut:focus { left: 12px; top: 12px }
+.bouton { display: inline-block; padding: 13px 24px; background: var(--rouge); color: var(--blanc); font-weight: 600; line-height: 1.2; text-decoration: none; border-radius: 3px }
+.bouton:hover { background: var(--blanc); color: var(--noir) }
+
+header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 10px var(--marge); background: #000 }
+.marque { flex: none }
+nav { display: flex; align-items: center; gap: clamp(14px, 2.4vw, 34px) }
+nav a:not(.bouton) { padding: 11px 0; text-decoration: none }
+nav a:not(.bouton):hover { text-decoration: underline }
+nav .bouton { padding: 12px 18px }
+
+.heros { display: grid; grid-template-columns: minmax(0, 10fr) minmax(0, 11fr); align-items: center; gap: 3vw; min-height: calc(100svh - 65px); padding-left: var(--marge); padding-bottom: 4vh }
+.accroche { display: grid; gap: 22px }
+.tag { width: min(100%, 620px) }
+h1 { font-size: clamp(38px, 4.6vw, 66px) }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 26px }
+.actions a:not(.bouton) { padding: 10px 0 }
+.heros canvas { width: 100%; height: min(74svh, 48vw) }
+
+.son { padding: 14vh 0 0 }
+.son > h2 { padding: 0 var(--marge) }
+.atelier { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: 5vw; padding-right: var(--marge) }
+.atelier canvas { position: sticky; top: 14vh; width: 100%; height: 76vh }
+.etape { display: grid; align-content: center; gap: 14px; min-height: 86vh }
+
+.styles { overflow: clip; margin-top: 10vh; padding: 5vh 0 6vh; background: var(--rouge) }
+.defilant { width: max-content; max-width: none; padding: 0 var(--marge); font-size: clamp(70px, 14vw, 210px); white-space: nowrap; will-change: transform }
+.cadre { padding: 0 var(--marge) }
+.styles .cadre { max-width: calc(46ch + 2 * var(--marge)); margin-top: 24px; font-size: clamp(20px, 1.9vw, 27px); line-height: 1.35 }
+
+.ecrans { padding: 16vh var(--marge) 10vh }
+.intro { margin-top: 18px; font-size: 21px }
+.pile { display: grid; gap: 12vh; margin-top: 7vh }
+.ecran { position: sticky; top: 84px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 270px); gap: 3vw; align-items: end; padding: 14px 0; background: #000; perspective: 1400px }
+.ecran img { width: 100%; border: 2px solid var(--rouge); border-radius: 6px; transform: rotateX(calc(var(--e, 0) * 26deg)) scale(calc(1 - var(--e, 0) * .12)); transform-origin: 50% 100% }
+.ecran figcaption { display: grid; gap: 10px; padding-bottom: 8px }
+
+.themes { overflow: clip; padding: 12vh 0 16vh }
+.themes h2 + p { margin-top: 18px; font-size: 21px }
+.drapeaux { width: auto; max-width: none; height: clamp(150px, 20vw, 260px); margin: 6vh 0; will-change: transform }
+.themes figure img { width: min(100%, 1240px); margin: auto; border-radius: 6px }
+
+.scene { height: 260vh; background: var(--rouge) }
+.estrade { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: clip }
+.estrade h2 { position: absolute; z-index: 2; left: var(--marge); right: var(--marge); top: 96px; max-width: 13ch; font-size: clamp(44px, 7.6vw, 118px) }
+.estrade > img { position: absolute; bottom: -4%; width: auto; max-width: none; height: min(66%, 46vw); will-change: transform }
+.estrade > img:nth-of-type(1) { right: -1% }
+.estrade > img:nth-of-type(2) { left: -1% }
+.basses { position: absolute; inset: 0; width: 100%; height: 100% }
+.jet { position: absolute; left: 0; top: 0; width: clamp(84px, 9.5vw, 150px); overflow: visible; visibility: hidden; will-change: transform }
+
+.loi { padding: 14vh var(--marge); background: var(--blanc); color: var(--noir) }
+.loi :focus-visible { outline-color: var(--noir); box-shadow: 0 0 0 3px var(--blanc) }
+.deux { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6vw; margin-top: 7vh }
+.deux > div { display: grid; align-content: start; gap: 20px }
+dl { border-top: 3px solid var(--noir) }
+dl div { display: grid; grid-template-columns: 8.5em minmax(0, 1fr); gap: 18px; padding: 16px 0; border-bottom: 1px solid var(--noir) }
+dt { font-weight: 600 }
+dd strong { display: block; color: var(--rouge); font-size: 30px; font-weight: 800; font-style: italic; line-height: 1.1 }
+sup { line-height: 0 }
+sup a { display: inline-block; padding: 4px 6px; line-height: 1 }
+.sources { font-size: 16px; counter-reset: s }
+.sources li { counter-increment: s }
+.sources li::before { content: counter(s) '. ' }
+.avis { font-size: clamp(20px, 1.7vw, 24px); line-height: 1.45 }
+.cri { margin-top: 10px; color: var(--rouge); font-size: clamp(34px, 4vw, 58px) }
+
+.telecharger { padding: 14vh var(--marge) 12vh }
+.cartes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start; margin-top: 6vh }
+.carte { display: grid; gap: 16px; padding: 26px; background: #1a1a1a; border: 2px solid #4a4a4a; border-radius: 6px }
+.carte .bouton { text-align: center }
+.carte > p:first-of-type { min-height: 6.2em }
+.choisi { border-color: var(--clair) }
+.choisi h3::after { content: 'Ton système'; float: right; padding: 5px 10px; background: var(--blanc); color: var(--noir); font: 600 16px/1.2 Barlow, sans-serif; border-radius: 3px }
+.fichier { color: var(--gris); font-size: 16px; overflow-wrap: anywhere }
+summary { padding: 10px 0; font-weight: 600; cursor: pointer }
+details > * + * { margin-top: 12px }
+details ol { display: grid; gap: 10px; padding-left: 1.3em; list-style: decimal }
+pre { overflow-x: auto; padding: 14px; background: #000; font-size: 15px; line-height: 1.6 }
+code { font-family: ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace; font-size: .88em }
+li code { overflow-wrap: anywhere }
+.copie { min-height: 44px; padding: 8px 16px; background: #262626; color: var(--blanc); border: 1px solid #8a8a8a; border-radius: 3px; font: 600 16px/1.2 Barlow, sans-serif; cursor: pointer }
+.copie:hover { background: #3a3a3a }
+.savoir { margin-top: 8vh }
+.savoir ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 14px 5vw; margin-top: 18px }
+.savoir li { padding-left: 24px; text-indent: -24px }
+.savoir li::before { content: ''; display: inline-block; width: 12px; height: 12px; margin-right: 12px; background: var(--rouge) }
+
+footer { display: grid; justify-items: start; gap: 26px; padding: 10vh var(--marge) 6vh; border-top: 3px solid var(--rouge) }
+.fin { max-width: 20ch; font-size: clamp(34px, 4.6vw, 64px) }
+footer ul { display: flex; flex-wrap: wrap; gap: 6px 30px }
+footer li a { display: inline-block; padding: 10px 0 }
+.mentions { max-width: 90ch; color: var(--gris); font-size: 16px }
+
+@media (max-width: 900px) {
+  nav a:not(.bouton) { display: none }
+  .heros { grid-template-columns: minmax(0, 1fr); align-content: start; padding-top: 24px }
+  .accroche { padding-right: var(--marge) }
+  .heros canvas { height: 44svh }
+  .atelier { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 }
+  .atelier canvas { top: 64px; height: 42vh; background: #000 }
+  .etapes { padding: 0 var(--marge) }
+  .etape { min-height: 58vh; align-content: end }
+  .ecran { position: static; grid-template-columns: minmax(0, 1fr); gap: 16px }
+  .pile { gap: 8vh }
+  .deux, .cartes { grid-template-columns: minmax(0, 1fr) }
+  .deux { gap: 10vh }
+  .carte > p:first-of-type { min-height: 0 }
+  .estrade > img { height: 40vh; height: 40svh }
+  .estrade > img:nth-of-type(1) { right: -20vh }
+  .estrade > img:nth-of-type(2) { left: -18vh }
+}
+@media (max-width: 420px) { dl div { grid-template-columns: minmax(0, 1fr); gap: 4px } }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto }
+  .scene { height: 100vh; height: 100svh }
+  .ecran { position: static }
+  .etape { min-height: 60vh }
+}
+@media (scripting: none) {
+  .heros canvas, .atelier canvas { display: none }
+  .etape { min-height: 0; padding: 4vh 0 }
+  .scene { height: 100vh }
+}

@@ -1,0 +1,76 @@
+// @ts-check
+/** Fonctions sans page web, testées par lib.test.js. */
+
+/** @typedef {'linux' | 'windows' | 'macos'} Systeme */
+
+/**
+ * Système du visiteur, ou null si RIP-ost n'existe pas pour lui (téléphone, tablette) ou s'il est inconnu.
+ * @param {string} ua navigator.userAgent
+ * @param {number} doigts navigator.maxTouchPoints : un iPad se présente comme un Mac, mais tactile
+ * @returns {Systeme | null}
+ */
+export function systeme(ua, doigts = 0) {
+  if (/android|iphone|ipad|ipod|cros/i.test(ua)) return null;
+  if (/windows/i.test(ua)) return 'windows';
+  if (/macintosh|mac os x/i.test(ua)) return doigts > 1 ? null : 'macos';
+  return /linux|x11/i.test(ua) ? 'linux' : null;
+}
+
+/** @param {number} v @param {number} a @param {number} b */
+export const borne = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+
+/** Part de v entre a et b, de 0 à 1. @param {number} v @param {number} a @param {number} b */
+export const part = (v, a, b) => borne((v - a) / (b - a));
+
+const H = 28; // harmoniques
+export const P = 192; // points par cycle
+const SINUS = Float32Array.from({ length: P }, (_, i) => Math.sin((2 * Math.PI * i) / P));
+
+/** Niveau de l'harmonique h dans chaque forme : sinus, triangle, dent de scie, carré. @param {number} h */
+const formes = (h) => {
+  const impair = h % 2;
+  return [
+    h === 1 ? 1 : 0,
+    impair ? ((h % 4 === 1 ? 1 : -1) * 0.81) / (h * h) : 0,
+    0.6 * ((impair ? 1 : -1) / h),
+    impair ? 1.1 / h : 0,
+  ];
+};
+// Facteur de Lanczos : sans lui, les bords de la dent de scie et du carré ondulent.
+const NIVEAUX = Array.from({ length: H }, (_, i) => {
+  const a = (Math.PI * (i + 1)) / (H + 1);
+  return formes(i + 1).map((n) => (i ? (n * Math.sin(a)) / a : n));
+});
+
+/**
+ * Un cycle de l'onde, entre -1 et 1.
+ * @param {number} pos position dans la table, de 0 à 1
+ * @param {{ sync?: number, filtre?: number, gain?: number }} [r] sync et filtre de 0 à 1, gain d'au moins 1
+ */
+export function onde(pos, { sync = 0, filtre = 0, gain = 1 } = {}) {
+  const x = borne(pos) * 3;
+  const i = Math.min(2, Math.floor(x));
+  const coupure = H * (1 - filtre) + 1.6 * filtre;
+  const cycle = new Float32Array(P);
+  for (let h = 1; h <= H; h++) {
+    const n = NIVEAUX[h - 1];
+    const niveau = (n[i] + (n[i + 1] - n[i]) * (x - i)) / (filtre ? 1 + (h / coupure) ** 4 : 1);
+    if (niveau) for (let k = 0; k < P; k++) cycle[k] += niveau * SINUS[(h * k) % P];
+  }
+  const rapport = 1 + 1.6 * sync;
+  return Float32Array.from(cycle, (_, k) => {
+    const v = cycle[Math.floor(k * rapport) % P];
+    return borne(gain > 1 ? Math.tanh(v * gain) : v, -1, 1);
+  });
+}
+
+/**
+ * Trajet d'un objet lancé : arc jusqu'au bouclier (t de 0 à 1), puis chute (t au-delà de 1).
+ * Positions en parts de la scène, y vers le bas.
+ * @param {number} t @param {{ x0: number, y0: number, x1: number, y1: number, h: number }} o
+ */
+export function trajet(t, { x0, y0, x1, y1, h }) {
+  if (t <= 1) return { x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t - 4 * h * t * (1 - t) };
+  const u = t - 1;
+  return { x: x1 - 0.06 * u, y: y1 + 1.4 * u * u };
+}

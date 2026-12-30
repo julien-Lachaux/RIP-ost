@@ -1,0 +1,158 @@
+// @ts-check
+import { borne, onde, P, part, systeme, trajet } from './lib.js';
+
+/** @template {Element} T @param {string} s @returns {T[]} */
+const tous = (s) => /** @type {T[]} */ ([...document.querySelectorAll(s)]);
+const calme = matchMedia('(prefers-reduced-motion: reduce)');
+
+// Téléchargement : le système reconnu passe en avant, les autres restent visibles.
+const sys = systeme(navigator.userAgent, navigator.maxTouchPoints);
+if (sys) {
+  const carte = document.getElementById(sys);
+  const lien = /** @type {HTMLAnchorElement} */ (carte?.querySelector('a.bouton'));
+  const principal = /** @type {HTMLAnchorElement} */ (document.getElementById('principal'));
+  carte?.classList.add('choisi');
+  principal.href = lien.href;
+  principal.textContent = lien.textContent;
+}
+
+for (const b of tous('button[data-copie]')) {
+  b.addEventListener('click', async () => {
+    const texte = document.getElementById(/** @type {HTMLElement} */ (b).dataset.copie ?? '')?.textContent ?? '';
+    const avant = 'Copier les commandes';
+    try {
+      await navigator.clipboard.writeText(texte);
+      b.textContent = 'Copié';
+    } catch {
+      b.textContent = 'Copie refusée : sélectionne le texte';
+    }
+    setTimeout(() => (b.textContent = avant), 2500);
+  });
+}
+
+/**
+ * Table d'ondes en perspective, comme dans le plugin : trames en rouge, onde jouée en blanc.
+ * @param {HTMLCanvasElement} c @param {number} pos @param {Parameters<typeof onde>[1]} [r]
+ */
+function dessine(c, pos, r) {
+  const dpr = Math.min(devicePixelRatio, 2);
+  const l = c.clientWidth, h = c.clientHeight;
+  if (c.width !== Math.round(l * dpr) || c.height !== Math.round(h * dpr)) {
+    c.width = Math.round(l * dpr);
+    c.height = Math.round(h * dpr);
+  }
+  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, l, h);
+  g.lineJoin = 'round';
+  const K = 20;
+  /** @param {number} p @param {string} couleur @param {number} trait */
+  const ligne = (p, couleur, trait) => {
+    const o = onde(p, r);
+    const larg = l * (0.74 - 0.1 * p), x0 = l * (0.02 + 0.32 * p), y0 = h * (0.7 - 0.36 * p), amp = h * 0.24;
+    g.beginPath();
+    for (let k = 0; k <= P; k++) g.lineTo(x0 + (larg * k) / P, y0 - amp * o[k % P]);
+    g.strokeStyle = couleur;
+    g.lineWidth = trait;
+    g.stroke();
+  };
+  for (let k = K - 1; k >= 0; k--) ligne(k / (K - 1), k % 2 ? '#d90d1e' : '#ff4d4d', 1.5);
+  ligne(pos, '#ffffff', Math.max(3, l / 180));
+}
+
+const [heros, atelier] = /** @type {HTMLCanvasElement[]} */ (tous('canvas'));
+const etapes = tous('.etape');
+const scene = /** @type {HTMLElement} */ (document.querySelector('.scene'));
+const estrade = /** @type {HTMLElement} */ (scene.querySelector('.estrade'));
+const [teuf, crs] = /** @type {HTMLElement[]} */ (tous('.estrade > img'));
+const cercles = /** @type {SVGCircleElement[]} */ (tous('.basses circle'));
+const ecrans = /** @type {HTMLElement[]} */ (tous('.ecran'));
+const defilants = /** @type {HTMLElement[]} */ (tous('[data-sens]'));
+
+/** Qui lance, quand, et jusqu'où : parts de la scène. */
+const objets = /** @type {SVGElement[]} */ (tous('.jet')).map((el, i) => ({
+  el,
+  debut: 0.12 + i * 0.075,
+  tours: (i % 2 ? -1 : 1) * (1 + (i % 3) * 0.5),
+  x0: [0.2, 0.42, 0.3, 0.48, 0.24][i % 5],
+  y0: 0.62,
+  x1: 0.6 + (i % 4) * 0.07,
+  y1: 0.66 + (i % 3) * 0.05,
+  h: 0.26 + (i % 4) * 0.05,
+}));
+
+/** Avancée d'un bloc dans la fenêtre : 0 quand il entre par le bas, 1 quand il sort par le haut. @param {Element} el */
+const avancee = (el) => {
+  const r = el.getBoundingClientRect();
+  return { r, vu: r.bottom > 0 && r.top < innerHeight, p: part(innerHeight - r.top, 0, innerHeight + r.height) };
+};
+
+function peins(/** @type {number} */ intro) {
+  let a = avancee(heros);
+  const haut = part(scrollY, 0, innerHeight);
+  if (a.vu) dessine(heros, calme.matches ? 0.45 : borne(0.45 * intro + 0.55 * haut));
+
+  a = avancee(atelier);
+  if (a.vu) {
+    // Chaque étape agit quand son texte passe au milieu de la fenêtre, puis reste en place.
+    const [t, d, f, s] = etapes.map((e) => {
+      const r = e.getBoundingClientRect();
+      return part(innerHeight * 0.85 - r.top, 0, r.height * 0.8);
+    });
+    dessine(atelier, calme.matches ? 1 : t, { sync: d * (1 - f), filtre: f * 0.8 * (1 - s), gain: 1 + 5 * s });
+  }
+
+  for (const el of defilants) {
+    const v = avancee(el);
+    const course = Math.max(0, el.scrollWidth - innerWidth);
+    if (v.vu) el.style.transform = calme.matches ? '' : `translateX(${-course * (el.dataset.sens === '-' ? 1 - v.p : v.p)}px)`;
+  }
+  if (!calme.matches) {
+    for (const el of ecrans) {
+      const e = 1 - part(innerHeight - el.getBoundingClientRect().top, 0, innerHeight * 0.75);
+      el.style.setProperty('--e', e.toFixed(3));
+    }
+  }
+
+  const v = avancee(scene);
+  if (v.vu) {
+    const p = calme.matches ? 0.62 : part(-v.r.top, -innerHeight * 0.5, v.r.height - innerHeight);
+    const l = estrade.clientWidth, h = estrade.clientHeight;
+    teuf.style.transform = `translateX(${(p - 0.5) * l * 0.05}px)`;
+    crs.style.transform = `translateX(${(p - 0.4) * l * 0.1}px)`;
+    cercles.forEach((c, i) => {
+      const u = (p * 2.2 + i / cercles.length) % 1;
+      c.setAttribute('r', String(60 + u * 1100));
+      c.style.opacity = String((1 - u) * 0.8);
+    });
+    for (const o of objets) {
+      const t = (p - o.debut) / 0.24;
+      const { x, y } = trajet(borne(t, 0, 2), o);
+      o.el.style.transform = `translate(${x * l}px, ${y * h}px) translate(-50%, -50%) rotate(${t * o.tours}turn)`;
+      o.el.style.visibility = t > 0 && t < 1.7 ? 'visible' : 'hidden';
+    }
+  }
+}
+
+let prevu = false;
+const demande = () => {
+  if (prevu) return;
+  prevu = true;
+  requestAnimationFrame(() => {
+    prevu = false;
+    peins(1);
+  });
+};
+addEventListener('scroll', demande, { passive: true });
+addEventListener('resize', demande);
+calme.addEventListener('change', demande);
+
+if (calme.matches || scrollY > innerHeight) peins(1);
+else {
+  const debut = performance.now();
+  requestAnimationFrame(function entree(t) {
+    const u = borne((t - debut) / 1600);
+    peins(1 - (1 - u) ** 3);
+    if (u < 1) requestAnimationFrame(entree);
+  });
+}

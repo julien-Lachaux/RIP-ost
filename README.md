@@ -202,6 +202,17 @@ RUSTC_BOOTSTRAP=1 cargo fuzz run --target x86_64-unknown-linux-gnu wav fuzz/corp
 RUSTC_BOOTSTRAP=1 cargo fuzz run --target x86_64-unknown-linux-gnu preset fuzz/corpus/preset presets -- -max_total_time=60
 ```
 
+## Site
+
+Le site vitrine est dans `docs/` : du HTML, du CSS et des modules JavaScript, sans dépendance ni compilation. Rien ne vient d'un autre domaine, et la politique de sécurité de la page l'interdit. Pour le voir et le tester :
+
+```sh
+python3 -m http.server -d docs 8000
+node --test docs/lib.test.js
+```
+
+GitHub Pages le publie depuis `main`, dossier `/docs`, une fois activé dans les réglages du dépôt. À chaque version, change le numéro dans les liens et les commandes de `docs/index.html`. La scène au pochoir se redessine avec `python3 scripts/scene-site.py`.
+
 ## Préparer une archive
 
 `scripts/archive.sh` compile les plugins pour le système courant et range l'archive et `SHA256SUMS` dans `target/dist/`, avec les licences des dépendances. Sous Windows, lance-le depuis Git Bash. Il faut [cargo-about](https://github.com/EmbarkStudios/cargo-about). La CI le lance à chaque passage et garde le résultat 14 jours (`archive-linux`, `archive-windows`, `archive-macos`). Rien n'est publié automatiquement.
