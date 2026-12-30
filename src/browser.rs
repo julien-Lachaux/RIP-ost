@@ -852,6 +852,8 @@ mod tests {
         for (user, preset, category) in [
             (false, "Hoover", Some("Frenchcore")),
             (true, "Absent", None),
+            // Un preset d'origine renommé depuis : le projet garde le son et l'ancien nom.
+            (false, "Kick techno", None),
         ] {
             *b.params.preset.lock().unwrap() = (user, preset.into());
             b.press(&ctx, None);

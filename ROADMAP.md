@@ -25,10 +25,9 @@ Quatre versions d'essai validées par Julien dans Lemon Studio, la dernière le 
 - [x] Nouveau design : vue Modulation
 - [x] Nouveau design : vue Réglages et thèmes
 - [x] Nouveau design : navigateur de presets
-- [x] Contrôle final avec le nouveau design, sauf la vue Effets
-- [ ] Contrôle de la vue Effets
-- [ ] Essai du nouveau design dans Lemon Studio
-- [ ] Version 1.0.0 publiée, avec une archive par système
+- [x] Contrôle final avec le nouveau design
+- [x] Essai du nouveau design dans Lemon Studio, validé par Julien
+- [x] Version 1.0.0 publiée, avec une archive par système
 
 ## Jalon 0 : squelette (fait)
 
