@@ -13,6 +13,7 @@ rm -rf "$dist"
 mkdir -p "$dist/$name"
 cp -r target/bundled/RIP-ost.clap target/bundled/RIP-ost.vst3 LICENSE README.md "$dist/$name/"
 cp fonts/OFL.txt "$dist/$name/LICENCE-BARLOW.txt"
+cp fonts/OFL-Logo.txt "$dist/$name/LICENCE-LOGO.txt"
 cargo about generate --locked --fail about.hbs -o "$dist/$name/LICENCES-TIERCES.txt"
 
 # Ordre, dates et propriétaires fixes : les mêmes fichiers donnent la même archive.
