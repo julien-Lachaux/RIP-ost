@@ -32,7 +32,7 @@ jobs:
       - name: Trois passages, puis module fautif
         shell: pwsh
         run: |
-          foreach ($driver in 'd3d12','llvmpipe','softpipe') { $env:GALLIUM_DRIVER = $driver
+          foreach ($driver in 'd3d12','llvmpipe') { $env:GALLIUM_DRIVER = $driver
             foreach ($i in 1..2) {
               $p = Start-Process .\pluginval.exe -ArgumentList '--strictness-level','8','--validate',"$PWD\target\bundled\RIP-ost.vst3" -PassThru -Wait -RedirectStandardOutput pv.txt
               "$driver code : $($p.ExitCode)"; Get-Content pv.txt | Select-String 'Failed to create editor','^SUCCESS','FAILED'
@@ -44,7 +44,7 @@ jobs:
         shell: pwsh
         run: |
           $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"; Test-Path $cdb
-          $env:GALLIUM_DRIVER = 'llvmpipe'
+          $env:GALLIUM_DRIVER = 'd3d12'
           $env:_NT_SYMBOL_PATH = "$PWD\target\release;srv*C:\symboles*https://msdl.microsoft.com/download/symbols"
           & $cdb -g -G -lines -c ".lastevent; .ecxr; kn 60; ~*kn 12; lm; q" .\pluginval.exe --strictness-level 2 --validate "$PWD\target\bundled\RIP-ost.vst3" 2>&1 | Select-String -Pattern "Last event","code ","RIP_ost!","libgallium","dxgi!" | Select-Object -First 60
           exit 0
