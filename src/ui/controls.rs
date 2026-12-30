@@ -1,8 +1,13 @@
 //! Contrôles communs aux vues : curseur, menus et envoi des réglages à l'hôte.
 
+// À retirer quand toutes les vues utiliseront ces contrôles.
+#![allow(dead_code)]
+
+use egui::epaint::Shadow;
 use egui::{
-    Align, Button, IntoAtoms, Layout, Rect, Response, RichText, Slider, SliderClamping, Stroke,
-    StrokeKind, TextStyle, Ui, UiBuilder, vec2,
+    Align, Align2, Button, Color32, CornerRadius, FontFamily, FontId, IntoAtoms, Label, Layout,
+    Margin, Painter, Pos2, Rect, Response, RichText, Role, Sense, Shape, Slider, SliderClamping,
+    Stroke, StrokeKind, TextStyle, Ui, UiBuilder, WidgetInfo, vec2,
 };
 use nice_plug::prelude::*;
 
@@ -15,31 +20,252 @@ pub fn set<P: Param>(setter: &ParamSetter, param: &P, value: P::Plain) {
     setter.end_set_parameter(param);
 }
 
-const PANEL_RADIUS: f32 = 8.0;
-const PANEL_MARGIN: f32 = 12.0;
+const RADIUS: f32 = 4.0;
+/// Marge d'un panneau, contour compris.
+const MARGIN: Margin = Margin::symmetric(12, 10);
+/// Hauteur d'une case de réglage : étiquette, contrôle ou bouton rotatif, valeur.
+pub const CELL: f32 = 90.0;
 
-/// Panneau d'une vue, sur toute la largeur disponible et haut comme son contenu.
-pub fn panel<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    egui::Frame::new()
-        .fill(theme::current().pan)
-        .corner_radius(PANEL_RADIUS)
-        .inner_margin(PANEL_MARGIN)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            add(ui)
-        })
-        .inner
+/// Contour d'un panneau.
+#[derive(Clone, Copy)]
+pub enum Edge {
+    /// Couleur du drapeau, pour les réglages.
+    Accent,
+    /// Gris, pour le cadre commun et les panneaux secondaires.
+    Plain,
+}
+
+impl Edge {
+    fn stroke(self) -> Stroke {
+        let theme = theme::current();
+        let color = match self {
+            Self::Accent => theme.bd,
+            Self::Plain => theme.edge,
+        };
+        Stroke::new(2.0, color)
+    }
 }
 
 /// Panneau d'une vue, à une place donnée. Le curseur de `ui` ne bouge pas.
-pub fn panel_at<R>(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn panel_at<R>(ui: &mut Ui, rect: Rect, edge: Edge, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let fill = theme::current().pan;
     ui.painter()
-        .rect_filled(rect, PANEL_RADIUS, theme::current().pan);
-    let builder = UiBuilder::new().max_rect(rect.shrink(PANEL_MARGIN));
+        .rect(rect, RADIUS, fill, edge.stroke(), StrokeKind::Inside);
+    let builder = UiBuilder::new().max_rect(rect - MARGIN);
     add(&mut ui.new_child(builder))
 }
 
-/// Texte dans la graisse des titres, à 19 points.
+/// Écran noir, à une place donnée. Rend de quoi y dessiner sans déborder.
+pub fn screen(ui: &Ui, rect: Rect) -> Painter {
+    ui.painter().rect_filled(rect, RADIUS, theme::current().dsp);
+    ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()))
+}
+
+/// Titre italique d'un écran ou d'un panneau : 32 pour une source, 21 à 26 ailleurs.
+pub fn heading(ui: &mut Ui, text: &str, size: f32) -> Response {
+    let text = title(text, ui).size(size);
+    ui.add(Label::new(text).extend())
+}
+
+/// Case de réglage haute de `CELL` : étiquette centrée, contrôle dessous. Un bouton rotatif a déjà les siennes.
+pub fn cell<R>(ui: &mut Ui, width: f32, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let (_, rect) = ui.allocate_space(vec2(width, CELL));
+    let font = FontId::proportional(LABEL);
+    let color = theme::current().mut_;
+    let painter = ui.painter();
+    painter.text(rect.center_top(), Align2::CENTER_TOP, label, font, color);
+    let builder = UiBuilder::new()
+        .max_rect(rect.with_min_y(rect.top() + 28.0))
+        .layout(Layout::top_down(Align::Center));
+    ui.scope_builder(builder, add).inner
+}
+
+/// Ligne au néon, faite de quatre traits superposés, sans flou. `strength` va de 0 (éteint) à 1.
+pub fn neon(painter: &Painter, points: Vec<Pos2>, width: f32, strength: f32) {
+    let lit = theme::current().lit;
+    let g = strength.clamp(0.0, 1.0);
+    let hot = lit.lerp_to_gamma(Color32::WHITE, 0.55);
+    for (scale, color, opacity) in [
+        (3.4, lit, 0.24 * g),
+        (2.0, lit, 0.06 + 0.36 * g),
+        (1.0, lit, 0.5 + 0.5 * g),
+        (0.36, hot, g),
+    ] {
+        let stroke = Stroke::new(width * scale, color.gamma_multiply(opacity));
+        painter.add(Shape::line(points.clone(), stroke));
+    }
+}
+
+/// Bouton marche/arrêt : contour et symbole au néon en marche, gris à l'arrêt. `name` est celui de la source ou de
+/// l'effet. L'étiquette « Marche » ou « Arrêt » se met au-dessus, avec `cell`.
+pub fn power(ui: &mut Ui, on: bool, name: &str) -> Response {
+    let theme = theme::current();
+    let (rect, response) = ui.allocate_exact_size(vec2(56.0, 32.0), Sense::click());
+    let label = format!("{name}, en marche");
+    response.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), on, &label));
+    let painter = ui.painter();
+    if on {
+        let halo = Shadow {
+            offset: [0, 0],
+            blur: 12,
+            spread: 1,
+            color: theme.lit.gamma_multiply(0.6),
+        };
+        painter.add(halo.as_shape(rect, 3.0));
+        let border = Stroke::new(2.0, theme.lit);
+        painter.rect(rect, 3.0, theme.dsp, border, StrokeKind::Inside);
+        // Halo intérieur, de plus en plus faible vers le centre.
+        for i in 0..4 {
+            let inside = rect.shrink(2.0 + i as f32);
+            let color = theme.lit.gamma_multiply(0.28 - 0.07 * i as f32);
+            painter.rect_stroke(inside, 2.0, Stroke::new(1.0, color), StrokeKind::Inside);
+        }
+    } else {
+        let fill = if response.hovered() {
+            theme.cap
+        } else {
+            theme.ctl
+        };
+        let border = Stroke::new(1.0, theme.trk);
+        painter.rect(rect, 3.0, fill, border, StrokeKind::Inside);
+    }
+    // Anneau ouvert en haut, traversé par une barre, dans un carré de 18.
+    let corner = rect.center() - vec2(9.0, 9.0);
+    let at = |x: f32, y: f32| corner + 1.125 * vec2(x, y);
+    let ring = (0..=24).map(|i| {
+        let (sin, cos) = (-51.3 + 282.6 * i as f32 / 24.0).to_radians().sin_cos();
+        at(8.0 + 5.6 * cos, 8.0 + 5.6 * sin)
+    });
+    for line in [ring.collect::<Vec<_>>(), vec![at(8.0, 1.5), at(8.0, 7.0)]] {
+        if on {
+            neon(painter, line, 2.0, 1.0);
+        } else {
+            painter.add(Shape::line(line, Stroke::new(1.8, theme.mut_)));
+        }
+    }
+    focus_ring(ui, &response);
+    response
+}
+
+/// Choix collés les uns aux autres, de même largeur. `names` sont les noms lus à voix haute. Rend celui qui vient d'être
+/// choisi.
+pub fn segments(
+    ui: &mut Ui,
+    width: f32,
+    texts: &[&str],
+    names: &[&str],
+    chosen: usize,
+) -> Option<usize> {
+    let mut clicked = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = -1.0;
+        ui.spacing_mut().button_padding.x = 2.0;
+        for (i, (&text, &name)) in texts.iter().zip(names).enumerate() {
+            let last = texts.len() - 1;
+            let corners = CornerRadius {
+                nw: if i == 0 { 3 } else { 0 },
+                sw: if i == 0 { 3 } else { 0 },
+                ne: if i == last { 3 } else { 0 },
+                se: if i == last { 3 } else { 0 },
+            };
+            let button = Button::selectable(i == chosen, text).corner_radius(corners);
+            let response = ui.add_sized([width, 32.0], outlined(i == chosen, button));
+            response.widget_info(|| WidgetInfo::selected(Role::Button, true, i == chosen, name));
+            focus_ring(ui, &response);
+            if response.clicked() && i != chosen {
+                clicked = Some(i);
+            }
+        }
+    });
+    clicked
+}
+
+/// Fond et contour d'un bouton à état.
+fn outlined(selected: bool, button: Button) -> Button {
+    let theme = theme::current();
+    let (fill, border) = if selected {
+        (theme.acc, theme.acc)
+    } else {
+        (theme.ctl, theme.trk)
+    };
+    button.fill(fill).stroke(Stroke::new(1.0, border))
+}
+
+/// Carte d'une source, à gauche des vues.
+pub struct Card<'a> {
+    pub name: &'a str,
+    /// Source en marche.
+    pub on: bool,
+    /// Carte choisie, ou `None` pour une carte qui ne se choisit pas.
+    pub selected: Option<bool>,
+    /// Lu à voix haute après le nom, comme « niveau 80 % ».
+    pub detail: &'a str,
+}
+
+impl Card<'_> {
+    /// Texte et tracés posés sur la carte.
+    pub fn ink(&self) -> Color32 {
+        let theme = theme::current();
+        match self.selected {
+            Some(true) => theme.onk,
+            _ if self.on => theme.ink,
+            _ => theme.mut_,
+        }
+    }
+
+    /// Place de la carte `i` dans la zone d'une vue.
+    pub fn place(view: Rect, i: usize) -> Rect {
+        const HEIGHT: f32 = 550.0 / 6.0;
+        let min = view.min + vec2(0.0, i as f32 * (HEIGHT + 8.0));
+        Rect::from_min_size(min, vec2(SOURCES_WIDTH, HEIGHT))
+    }
+
+    /// Dessine le fond, le voyant et le nom, puis `add` dans la place restante : le mini-écran, la barre de niveau, etc.
+    pub fn show(&self, ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui)) -> Response {
+        let theme = theme::current();
+        let selected = self.selected == Some(true);
+        let sense = self.selected.map_or(Sense::hover(), |_| Sense::click());
+        let response = ui.interact(rect, ui.scope_id().with(self.name), sense);
+        let (fill, border) = if selected {
+            (theme.acc, theme.acc)
+        } else {
+            (theme.pan, theme.edge)
+        };
+        let border = Stroke::new(2.0, border);
+        ui.painter()
+            .rect(rect, RADIUS, fill, border, StrokeKind::Inside);
+        let ink = self.ink();
+        let lamp = rect.left_top() + vec2(18.0, 25.0);
+        let light = match (self.on, selected) {
+            (false, _) => Color32::TRANSPARENT,
+            (true, true) => theme.onk,
+            (true, false) => theme.lit,
+        };
+        ui.painter().circle(lamp, 5.0, light, Stroke::new(1.5, ink));
+        let font = FontId::new(21.0, FontFamily::Name(TITLES.into()));
+        let at = lamp + vec2(12.0, 0.0);
+        ui.painter()
+            .text(at, Align2::LEFT_CENTER, self.name, font, ink);
+        add(&mut ui.new_child(UiBuilder::new().max_rect(rect.shrink2(vec2(12.0, 10.0)))));
+        if self.selected.is_some() {
+            let state = if self.on { "en marche" } else { "arrêté" };
+            let label = format!("{}, {state}, {}", self.name, self.detail);
+            response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &label));
+            focus_ring(ui, &response);
+        }
+        response
+    }
+}
+
+/// Largeur de la colonne des sources, à gauche des vues Voix, Tables et Effets.
+pub const SOURCES_WIDTH: f32 = 176.0;
+/// Familles de police : titres italiques, puis texte appuyé.
+pub const TITLES: &str = "titres";
+pub const STRONG: &str = "gras";
+/// Taille des étiquettes.
+pub const LABEL: f32 = 13.0;
+
+/// Texte dans la police des titres, à la taille `TextStyle::Heading`.
 pub fn title(text: &str, ui: &Ui) -> RichText {
     RichText::new(text)
         .font(TextStyle::Heading.resolve(ui.style()))
@@ -48,20 +274,14 @@ pub fn title(text: &str, ui: &Ui) -> RichText {
 
 /// Titre d'une partie de panneau.
 pub fn subtitle(ui: &mut Ui, text: &str) -> Response {
-    ui.label(title(text, ui).size(15.0))
+    let font = FontId::new(15.0, FontFamily::Name(STRONG.into()));
+    ui.label(RichText::new(text).font(font).strong())
 }
 
-/// Onglet ou choix d'un groupe, haut de 32.
+/// Bouton à état : onglet, choix d'un groupe ou réglage Oui et Non. Haut de 32.
 pub fn tab(ui: &mut Ui, selected: bool, text: &str) -> Response {
-    let fill = if selected {
-        ui.visuals().selection.bg_fill
-    } else {
-        theme::current().ctl
-    };
-    let button = Button::selectable(selected, text)
-        .fill(fill)
-        .min_size(vec2(0.0, 32.0));
-    let response = ui.add(button);
+    let button = Button::selectable(selected, text).min_size(vec2(0.0, 32.0));
+    let response = ui.add(outlined(selected, button));
     focus_ring(ui, &response);
     response
 }

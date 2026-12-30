@@ -3,6 +3,7 @@
 
 pub mod lfo;
 pub mod links;
+pub mod live;
 pub mod params;
 
 use nice_plug::prelude::Enum;
@@ -11,6 +12,7 @@ use crate::dsp::OSCS;
 use crate::effects::COPIES;
 use crate::envelope::{Adsr, Envelope, Rates};
 use lfo::{Drawings, Lfo};
+use live::Offsets;
 
 pub const LFOS: usize = 4;
 pub const MACROS: usize = 4;
@@ -203,7 +205,11 @@ impl Dest {
 
     /// Valeur du réglage sous cette modulation, dans son unité, comme le moteur l'applique.
     pub fn shifted(self, plain: f32, amount: f32) -> f32 {
-        let offset = amount * self.range();
+        self.moved(plain, amount * self.range())
+    }
+
+    /// Valeur du réglage, décalée comme le fait le moteur : en demi-tons pour une hauteur ou une coupure.
+    pub fn moved(self, plain: f32, offset: f32) -> f32 {
         if self == Self::SubPitch {
             // Le sub se règle en octaves.
             plain + offset / 12.0
@@ -353,6 +359,11 @@ impl VoiceMod {
     /// À ajouter à la coupure de chaque filtre des chaînes d'effets, en demi-tons.
     pub fn effect_cutoffs(&self) -> [f32; COPIES] {
         std::array::from_fn(|n| self.value[Dest::EffectFilter1Cutoff as usize + n])
+    }
+
+    /// Tous les décalages, pour la fenêtre.
+    pub fn offsets(&self) -> Offsets {
+        self.value
     }
 
     /// À ajouter à la résonance du filtre.

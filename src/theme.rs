@@ -1,55 +1,129 @@
-//! Thèmes de la fenêtre : couleurs, thème courant et choix gardé d'une session à l'autre.
+//! Thèmes de la fenêtre : un par drapeau, thème courant et choix gardés d'une session à l'autre.
 //!
 //! Le thème est une préférence de l'utilisateur : il n'entre ni dans les presets ni dans l'état du projet. À appeler
 //! depuis l'interface, jamais depuis `process`, car le premier appel lit un fichier.
-
-// À retirer quand la fenêtre utilisera toutes ces couleurs.
-#![allow(dead_code)]
 
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use egui::{Color32, Stroke, Visuals};
+use egui::{Color32, CornerRadius, Painter, Rect, Stroke, Visuals, vec2};
 
 use crate::wavetables;
 
-/// Couleurs d'un thème. Les couleurs de texte ont un contraste d'au moins 4,5:1 sur leurs fonds, contrôlé par un test.
+mod flags;
+pub use flags::THEMES;
+
+/// Couleurs d'un thème. Le fond, les panneaux et les textes sont communs à tous ; le drapeau donne le reste. Les textes
+/// ont un contraste d'au moins 4,5:1 sur leurs fonds, contrôlé par un test.
 #[derive(Debug)]
 pub struct Theme {
     /// Nom enregistré dans les préférences : ne change plus.
     pub key: &'static str,
     pub name: &'static str,
-    pub credit: &'static str,
+    pub group: Group,
     /// Fond de la fenêtre et des champs de saisie.
     pub bg: Color32,
-    /// Fond des panneaux.
+    /// Fond des panneaux, puis leur contour quand il est neutre.
     pub pan: Color32,
+    pub edge: Color32,
     /// Capuchon des boutons rotatifs.
     pub cap: Color32,
-    /// Piste vide des boutons rotatifs.
+    /// Rail des boutons rotatifs et contour des boutons.
     pub trk: Color32,
     pub ink: Color32,
     /// Texte secondaire.
     pub mut_: Color32,
-    /// Accents des oscillateurs 1, 2 et 3.
-    pub a: Color32,
-    pub b: Color32,
-    pub c: Color32,
-    pub modulation: Color32,
-    /// Texte posé sur `modulation`.
-    pub on_mod: Color32,
     /// Fond des boutons et des menus.
     pub ctl: Color32,
-    /// Fond des afficheurs, puis leur grille, leur trait et les accents des trois oscillateurs.
+    /// Fond des écrans, puis leur grille et leur trait.
     pub dsp: Color32,
     pub grid: Color32,
     pub line: Color32,
-    pub da: Color32,
-    pub db: Color32,
-    pub dc: Color32,
+    /// Fond de ce qui est choisi ou en marche, puis texte et creux posés dessus.
+    pub acc: Color32,
+    pub onk: Color32,
+    // À retirer quand la vue Voix dessinera les barres de niveau.
+    #[allow(dead_code)]
+    pub dim: Color32,
+    /// Néon et voyants.
+    pub lit: Color32,
+    /// Contour des panneaux de réglage.
+    pub bd: Color32,
+    /// Bandes du drapeau, visibles sur `dsp`.
+    stripes: &'static [u32],
+    shapes: &'static [Shape],
+}
+
+/// Groupes de la vue Réglages, dans l'ordre de `THEMES`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Group {
+    Struggles,
+    Orientations,
+    Genders,
+}
+
+impl Group {
+    pub const ALL: [(Self, &'static str); 3] = [
+        (Self::Struggles, "Luttes et fiertés"),
+        (Self::Orientations, "Orientations"),
+        (Self::Genders, "Genres"),
+    ];
+}
+
+/// Partie d'un drapeau, dans un cadre de 96 × 60, puis sa couleur.
+#[derive(Debug)]
+enum Shape {
+    /// Bande sur toute la largeur, d'une hauteur à l'autre.
+    Band(f32, f32, u32),
+    /// Polygone convexe.
+    Cut(&'static [(f32, f32)], u32),
+    /// Anneau : centre, rayon au milieu du trait, épaisseur.
+    Ring(f32, f32, f32, f32, u32),
+}
+
+/// Couleurs d'un drapeau, voir `Theme`.
+struct Colors {
+    acc: u32,
+    onk: u32,
+    dim: u32,
+    lit: u32,
+    bd: u32,
+}
+
+const fn theme(
+    key: &'static str,
+    name: &'static str,
+    group: Group,
+    colors: Colors,
+    stripes: &'static [u32],
+    shapes: &'static [Shape],
+) -> Theme {
+    Theme {
+        key,
+        name,
+        group,
+        bg: rgb(0x000000),
+        pan: rgb(0x1a1a1a),
+        edge: rgb(0x2b2b2b),
+        cap: rgb(0x444444),
+        trk: rgb(0x6a6a6a),
+        ink: rgb(0xffffff),
+        mut_: rgb(0xc0c0c0),
+        ctl: rgb(0x262626),
+        dsp: rgb(0x0a0a0a),
+        grid: rgb(0x2e2e2e),
+        line: rgb(0xffffff),
+        acc: rgb(colors.acc),
+        onk: rgb(colors.onk),
+        dim: rgb(colors.dim),
+        lit: rgb(colors.lit),
+        bd: rgb(colors.bd),
+        stripes,
+        shapes,
+    }
 }
 
 const fn rgb(hex: u32) -> Color32 {
@@ -57,342 +131,95 @@ const fn rgb(hex: u32) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
-/// Couleurs de la marque, réservées au logo : voir CHARTE.md.
-const BRAND_RED: Color32 = rgb(0xd90d1e);
-const BRAND_BLACK: Color32 = rgb(0x111111);
+/// Bordeaux très foncé, derrière les drapeaux du choix de thème. Le même que sur le site.
+pub const BEHIND_FLAGS: Color32 = Color32::from_rgb(0x4a, 0x09, 0x14);
 
-/// Couleurs des six formes du logo : disque, cercle, drapeau noir, drapeau rouge, haut et bas du nom.
-pub type Logo = [Color32; 6];
-
-/// Les douze thèmes, dans l'ordre de la galerie. Le premier est celui par défaut.
-pub static THEMES: [Theme; 12] = [
-    Theme {
-        key: "sombre",
-        name: "RIP-ost sombre",
-        credit: "Thème d’origine",
-        bg: rgb(0x1f2326),
-        pan: rgb(0x2d3236),
-        cap: rgb(0x505558),
-        trk: rgb(0x585c60),
-        ink: rgb(0xf1f3f3),
-        mut_: rgb(0xb2b5b7),
-        a: rgb(0xff8064),
-        b: rgb(0x72b6ff),
-        c: rgb(0x6fd6a0),
-        modulation: rgb(0xe9dc4f),
-        on_mod: rgb(0x111111),
-        ctl: rgb(0x414549),
-        dsp: rgb(0x15181b),
-        grid: rgb(0x414446),
-        line: rgb(0xf1f3f3),
-        da: rgb(0xff8064),
-        db: rgb(0x72b6ff),
-        dc: rgb(0x6fd6a0),
-    },
-    Theme {
-        key: "clair",
-        name: "RIP-ost clair",
-        credit: "Thème d’origine",
-        bg: rgb(0xc3c9cc),
-        pan: rgb(0xe9ecec),
-        cap: rgb(0xc3c6c6),
-        trk: rgb(0xb0b3b4),
-        ink: rgb(0x16191b),
-        mut_: rgb(0x505354),
-        a: rgb(0xb4301a),
-        b: rgb(0x0a54ad),
-        c: rgb(0x1f6b43),
-        modulation: rgb(0x756500),
-        on_mod: rgb(0xffffff),
-        ctl: rgb(0xd2d5d5),
-        dsp: rgb(0x15181b),
-        grid: rgb(0x414446),
-        line: rgb(0xf1f3f3),
-        da: rgb(0xff8064),
-        db: rgb(0x72b6ff),
-        dc: rgb(0x6fd6a0),
-    },
-    Theme {
-        key: "magma",
-        name: "Magma",
-        credit: "D’après Magma, NextDAW",
-        bg: rgb(0x121415),
-        pan: rgb(0x313132),
-        cap: rgb(0x545353),
-        trk: rgb(0x5c5a5a),
-        ink: rgb(0xf6ece7),
-        mut_: rgb(0xb8b2af),
-        a: rgb(0xed7653),
-        b: rgb(0xe6cdbb),
-        c: rgb(0x9fcf8a),
-        modulation: rgb(0x8fd3e0),
-        on_mod: rgb(0x111111),
-        ctl: rgb(0x454444),
-        dsp: rgb(0x0b0c0d),
-        grid: rgb(0x3a3939),
-        line: rgb(0xf6ece7),
-        da: rgb(0xed7653),
-        db: rgb(0xe6cdbb),
-        dc: rgb(0x9fcf8a),
-    },
-    Theme {
-        key: "bordeaux",
-        name: "Bordeaux",
-        credit: "D’après Vintage, NextDAW",
-        bg: rgb(0x1c0709),
-        pan: rgb(0x3f2d30),
-        cap: rgb(0x604f4f),
-        trk: rgb(0x675756),
-        ink: rgb(0xf4eadc),
-        mut_: rgb(0xbdb1a9),
-        a: rgb(0xe98f94),
-        b: rgb(0xc2cacd),
-        c: rgb(0x9fce9c),
-        modulation: rgb(0xefd28c),
-        on_mod: rgb(0x111111),
-        ctl: rgb(0x514041),
-        dsp: rgb(0x140405),
-        grid: rgb(0x413230),
-        line: rgb(0xf4eadc),
-        da: rgb(0xe98f94),
-        db: rgb(0xc2cacd),
-        dc: rgb(0x9fce9c),
-    },
-    Theme {
-        key: "retro",
-        name: "Années 80",
-        credit: "D’après The 80s, NextDAW",
-        bg: rgb(0x222324),
-        pan: rgb(0x353939),
-        cap: rgb(0x575a5b),
-        trk: rgb(0x5e6163),
-        ink: rgb(0xf1f1f6),
-        mut_: rgb(0xbbbcc0),
-        a: rgb(0xe57bd9),
-        b: rgb(0x32c0dc),
-        c: rgb(0xf0a24a),
-        modulation: rgb(0x6fe394),
-        on_mod: rgb(0x111111),
-        ctl: rgb(0x484b4c),
-        dsp: rgb(0x141516),
-        grid: rgb(0x404143),
-        line: rgb(0xf1f1f6),
-        da: rgb(0xe57bd9),
-        db: rgb(0x32c0dc),
-        dc: rgb(0xf0a24a),
-    },
-    Theme {
-        key: "lilas",
-        name: "Lilas",
-        credit: "D’après Midnaut, NextDAW",
-        bg: rgb(0x07070f),
-        pan: rgb(0x2d2c35),
-        cap: rgb(0x504f58),
-        trk: rgb(0x575760),
-        ink: rgb(0xeeeef7),
-        mut_: rgb(0xb0b0b9),
-        a: rgb(0xe29be8),
-        b: rgb(0x8c8cda),
-        c: rgb(0x7fd8c4),
-        modulation: rgb(0xeedf86),
-        on_mod: rgb(0x111111),
-        ctl: rgb(0x403f48),
-        dsp: rgb(0x07070f),
-        grid: rgb(0x35353d),
-        line: rgb(0xeeeef7),
-        da: rgb(0xe29be8),
-        db: rgb(0x8c8cda),
-        dc: rgb(0x7fd8c4),
-    },
-    Theme {
-        key: "cobalt",
-        name: "Cobalt",
-        credit: "D’après Cobalt Blue, vefffsfsfsffs",
-        bg: rgb(0x0a1222),
-        pan: rgb(0x1c2d42),
-        cap: rgb(0x415063),
-        trk: rgb(0x49586a),
-        ink: rgb(0xe9f1f8),
-        mut_: rgb(0xa7b2be),
-        a: rgb(0x5299d1),
-        b: rgb(0xa5dccb),
-        c: rgb(0xe58fb4),
-        modulation: rgb(0xf2cf66),
-        on_mod: rgb(0x111111),
-        ctl: rgb(0x304154),
-        dsp: rgb(0x020616),
-        grid: rgb(0x303543),
-        line: rgb(0xe9f1f8),
-        da: rgb(0x5299d1),
-        db: rgb(0xa5dccb),
-        dc: rgb(0xe58fb4),
-    },
-    Theme {
-        key: "emeraude",
-        name: "Émeraude",
-        credit: "D’après Emerald, BigWheelThaGod",
-        bg: rgb(0x011601),
-        pan: rgb(0x10381a),
-        cap: rgb(0x375a3f),
-        trk: rgb(0x406248),
-        ink: rgb(0xe8f6ea),
-        mut_: rgb(0xa3b9a7),
-        a: rgb(0x2cc496),
-        b: rgb(0x7cc6ee),
-        c: rgb(0xf0a070),
-        modulation: rgb(0xebe56c),
-        on_mod: rgb(0x111111),
-        ctl: rgb(0x264b2f),
-        dsp: rgb(0x010401),
-        grid: rgb(0x2f3430),
-        line: rgb(0xe8f6ea),
-        da: rgb(0x2cc496),
-        db: rgb(0x7cc6ee),
-        dc: rgb(0xf0a070),
-    },
-    Theme {
-        key: "nb",
-        name: "Noir et blanc",
-        credit: "D’après Black & White, NoCensored",
-        bg: rgb(0x0c0c0c),
-        pan: rgb(0x272727),
-        cap: rgb(0x4a4c4a),
-        trk: rgb(0x525452),
-        ink: rgb(0xeaf3ea),
-        mut_: rgb(0xacb2ac),
-        a: rgb(0xffffff),
-        b: rgb(0xa3aaaa),
-        c: rgb(0x848f98),
-        modulation: rgb(0xecbc70),
-        on_mod: rgb(0x111111),
-        ctl: rgb(0x3a3b3a),
-        dsp: rgb(0x000000),
-        grid: rgb(0x2f312f),
-        line: rgb(0xeaf3ea),
-        da: rgb(0xffffff),
-        db: rgb(0xa3aaaa),
-        dc: rgb(0x848f98),
-    },
-    Theme {
-        key: "sepia",
-        name: "Sépia",
-        credit: "D’après Sepia, NextDAW",
-        bg: rgb(0xa39582),
-        pan: rgb(0xdecf9d),
-        cap: rgb(0xbaad84),
-        trk: rgb(0xa89c78),
-        ink: rgb(0x151313),
-        mut_: rgb(0x312e25),
-        a: rgb(0x8a3216),
-        b: rgb(0x1f5563),
-        c: rgb(0x4d5a1c),
-        modulation: rgb(0x5f4a00),
-        on_mod: rgb(0xffffff),
-        ctl: rgb(0xc8ba8e),
-        dsp: rgb(0x29241f),
-        grid: rgb(0x4d4638),
-        line: rgb(0xdecf9d),
-        da: rgb(0xb57e6c),
-        db: rgb(0x70929b),
-        dc: rgb(0x889067),
-    },
-    Theme {
-        key: "papier",
-        name: "Papier",
-        credit: "D’après DeKa3r Light IV, DeKa3r",
-        bg: rgb(0xd5d6d9),
-        pan: rgb(0xfdfdfd),
-        cap: rgb(0xd6d7d8),
-        trk: rgb(0xc2c3c5),
-        ink: rgb(0x23282f),
-        mut_: rgb(0x595c60),
-        a: rgb(0x5b509a),
-        b: rgb(0x1f7488),
-        c: rgb(0x3d7a3f),
-        modulation: rgb(0x8a5a00),
-        on_mod: rgb(0xffffff),
-        ctl: rgb(0xe5e6e6),
-        dsp: rgb(0xeceef1),
-        grid: rgb(0xc8cbcf),
-        line: rgb(0x363d46),
-        da: rgb(0x5b509a),
-        db: rgb(0x1f7488),
-        dc: rgb(0x3c793e),
-    },
-    Theme {
-        key: "gris",
-        name: "Gris",
-        credit: "D’après DeKa3r Gray I, DeKa3r",
-        bg: rgb(0x808284),
-        pan: rgb(0xb2b3b5),
-        cap: rgb(0x969799),
-        trk: rgb(0x87888c),
-        ink: rgb(0x14151c),
-        mut_: rgb(0x171819),
-        a: rgb(0x663459),
-        b: rgb(0x224678),
-        c: rgb(0x284d2e),
-        modulation: rgb(0x564300),
-        on_mod: rgb(0xffffff),
-        ctl: rgb(0xa1a2a4),
-        dsp: rgb(0x2a2c39),
-        grid: rgb(0x51535e),
-        line: rgb(0xeeeef2),
-        da: rgb(0xa88ba0),
-        db: rgb(0x8196b2),
-        dc: rgb(0x849a88),
-    },
-];
+/// Couleurs du logo, voir CHARTE.md. Une par forme de la police Logo : disque, cercle, drapeau noir, drapeau rouge, haut
+/// et bas du nom, slogan, son point médian. Le drapeau rouge prend celles du thème, voir `Theme::flag_color`.
+pub const LOGO: [Color32; 8] = {
+    let (black, red) = (rgb(0x111111), rgb(0xd90d1e));
+    let white = Color32::WHITE;
+    [white, black, black, red, white, red, white, red]
+};
+/// Les quatre premières formes sont le signe, qui sert de drapeau à l'Antifa.
+pub const SIGN: usize = 4;
 
 impl Theme {
-    /// Logo posé sur `bg`. Il passe en une couleur là où le rouge de la marque ne se verrait pas assez.
-    pub fn logo(&self) -> Logo {
-        if contrast(BRAND_RED, self.bg) < 3.0 {
-            let ink = self.ink;
-            return [Color32::TRANSPARENT, ink, ink, ink, ink, ink];
+    /// Couleur de la tranche `i` parmi `n` : les bandes du drapeau, dans l'ordre.
+    pub fn stripe(&self, i: usize, n: usize) -> Color32 {
+        rgb(self.stripes[(i * self.stripes.len() / n.max(1)).min(self.stripes.len() - 1)])
+    }
+
+    /// Dessine le drapeau, ou rend `false` pour l'Antifa, dont le drapeau est le signe du logo.
+    pub fn flag(&self, painter: &Painter, rect: Rect) -> bool {
+        let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
+        let at = |x: f32, y: f32| rect.min + rect.size() * vec2(x / 96.0, y / 60.0);
+        for shape in self.shapes {
+            match *shape {
+                Shape::Band(from, to, color) => {
+                    let band = Rect::from_min_max(at(0.0, from), at(96.0, to));
+                    painter.rect_filled(band, 0.0, rgb(color));
+                }
+                Shape::Cut(points, color) => {
+                    let points = points.iter().map(|&(x, y)| at(x, y)).collect();
+                    let shape = egui::Shape::convex_polygon(points, rgb(color), Stroke::NONE);
+                    painter.add(shape);
+                }
+                Shape::Ring(x, y, radius, width, color) => {
+                    let scale = rect.height() / 60.0;
+                    let stroke = Stroke::new(width * scale, rgb(color));
+                    painter.circle_stroke(at(x, y), radius * scale, stroke);
+                }
+            }
         }
-        let top = if luminance(self.bg) < 0.18 {
-            Color32::WHITE
-        } else {
-            BRAND_BLACK
+        !self.shapes.is_empty()
+    }
+
+    /// Couleur du drapeau en un point du cadre de 96 × 60, ou `None` pour l'Antifa, dont le logo garde son drapeau rouge.
+    pub fn flag_color(&self, x: f32, y: f32) -> Option<Color32> {
+        let hit = |shape: &&Shape| match **shape {
+            Shape::Band(from, to, _) => (from..to).contains(&y),
+            Shape::Cut(points, _) => (0..points.len()).all(|i| {
+                let ((ax, ay), (bx, by)) = (points[i], points[(i + 1) % points.len()]);
+                (bx - ax) * (y - ay) - (by - ay) * (x - ax) >= 0.0
+            }),
+            Shape::Ring(cx, cy, radius, width, _) => {
+                ((x - cx).hypot(y - cy) - radius).abs() <= width / 2.0
+            }
         };
-        // Le drapeau noir ne passe jamais en blanc : sur un fond sombre, c'est le disque qui le montre.
-        [
-            Color32::WHITE,
-            BRAND_BLACK,
-            BRAND_BLACK,
-            BRAND_RED,
-            top,
-            BRAND_RED,
-        ]
+        self.shapes
+            .iter()
+            .rev()
+            .find(hit)
+            .map(|shape| match *shape {
+                Shape::Band(_, _, color)
+                | Shape::Cut(_, color)
+                | Shape::Ring(_, _, _, _, color) => rgb(color),
+            })
     }
 
     /// Couleurs des widgets standard d'egui.
     pub fn visuals(&self) -> Visuals {
-        let mut v = if luminance(self.pan) < 0.18 {
-            Visuals::dark()
-        } else {
-            Visuals::light()
-        };
+        let mut v = Visuals::dark();
         v.panel_fill = self.pan;
         v.window_fill = self.pan;
-        v.window_stroke = Stroke::new(1.0, self.trk);
+        v.window_stroke = Stroke::new(2.0, self.bd);
         v.extreme_bg_color = self.bg;
         v.faint_bg_color = self.ctl;
         v.code_bg_color = self.ctl;
         v.weak_text_color = Some(self.mut_);
-        v.hyperlink_color = self.b;
-        v.warn_fg_color = self.modulation;
-        v.error_fg_color = self.a;
-        // Un élément choisi inverse le fond et le texte : la teinte seule ne suffit pas.
-        v.selection.bg_fill = self.ink;
-        v.selection.stroke = Stroke::new(2.0, self.bg);
+        v.hyperlink_color = self.lit;
+        v.warn_fg_color = self.ink;
+        v.error_fg_color = self.ink;
+        v.selection.bg_fill = self.acc;
+        v.selection.stroke = Stroke::new(2.0, self.onk);
+        v.slider_trailing_fill = true;
         let w = &mut v.widgets;
         // `active` sert aussi au focus du clavier : son contour doit se voir.
         for (widget, fill, border) in [
             (&mut w.noninteractive, self.pan, Stroke::new(1.0, self.trk)),
-            (&mut w.inactive, self.ctl, Stroke::NONE),
-            (&mut w.hovered, self.ctl, Stroke::new(1.0, self.ink)),
+            (&mut w.inactive, self.ctl, Stroke::new(1.0, self.trk)),
+            (&mut w.hovered, self.cap, Stroke::new(1.0, self.trk)),
             (&mut w.active, self.ctl, Stroke::new(2.0, self.ink)),
             (&mut w.open, self.ctl, Stroke::new(1.0, self.ink)),
         ] {
@@ -400,12 +227,15 @@ impl Theme {
             widget.weak_bg_fill = fill;
             widget.bg_stroke = border;
             widget.fg_stroke.color = self.ink;
+            widget.corner_radius = CornerRadius::same(3);
+            widget.expansion = 0.0;
         }
         v
     }
 }
 
 /// Luminance relative, selon WCAG 2.
+#[cfg(test)]
 fn luminance(color: Color32) -> f32 {
     let linear = |c: u8| {
         let c = f32::from(c) / 255.0;
@@ -419,6 +249,7 @@ fn luminance(color: Color32) -> f32 {
 }
 
 /// Contraste de deux couleurs opaques, selon WCAG 2.
+#[cfg(test)]
 pub fn contrast(a: Color32, b: Color32) -> f32 {
     let (a, b) = (luminance(a), luminance(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
@@ -426,7 +257,25 @@ pub fn contrast(a: Color32, b: Color32) -> f32 {
 
 /// Indice dans `THEMES`, commun à toutes les fenêtres RIP-ost du même hôte.
 static CURRENT: LazyLock<AtomicUsize> =
-    LazyLock::new(|| AtomicUsize::new(preference().map_or(0, |path| load(&path))));
+    LazyLock::new(|| AtomicUsize::new(preference("theme").map_or(0, |path| load(&path))));
+
+/// Faux quand l'utilisateur a coupé l'animation des réglages modulés.
+static ANIMATED: LazyLock<AtomicBool> = LazyLock::new(|| {
+    let off = preference("animation").is_some_and(|path| read(&path).trim() == OFF);
+    AtomicBool::new(!off)
+});
+const OFF: &str = "non";
+
+pub fn animated() -> bool {
+    ANIMATED.load(Ordering::Relaxed)
+}
+
+/// Coupe ou remet l'animation tout de suite, puis enregistre ce choix.
+pub fn animate(on: bool) -> Result<(), String> {
+    ANIMATED.store(on, Ordering::Relaxed);
+    let path = preference("animation").ok_or("dossier personnel introuvable")?;
+    store(&path, if on { "oui" } else { OFF })
+}
 
 pub fn current() -> &'static Theme {
     &THEMES[CURRENT.load(Ordering::Relaxed)]
@@ -437,33 +286,36 @@ pub fn current() -> &'static Theme {
 pub fn select(index: usize) -> Result<(), String> {
     let theme = &THEMES[index];
     CURRENT.store(index, Ordering::Relaxed);
-    let path = preference().ok_or("dossier personnel introuvable")?;
-    store(&path, theme)
+    let path = preference("theme").ok_or("dossier personnel introuvable")?;
+    store(&path, theme.key)
 }
 
-/// `~/.config/rip-ost/theme` par défaut sous Linux. Il contient la clé du thème.
-fn preference() -> Option<PathBuf> {
-    Some(wavetables::home_dir("XDG_CONFIG_HOME", ".config")?.join("theme"))
+/// `~/.config/rip-ost/theme` ou `animation`, par défaut sous Linux. Le premier contient la clé du thème.
+fn preference(name: &str) -> Option<PathBuf> {
+    Some(wavetables::home_dir("XDG_CONFIG_HOME", ".config")?.join(name))
 }
 
-/// Indice du thème enregistré, ou 0 si le fichier est absent, illisible ou inconnu.
-fn load(path: &Path) -> usize {
+/// Contenu d'un fichier de préférence, vide s'il est absent ou illisible.
+fn read(path: &Path) -> String {
+    let mut text = String::new();
     // Avant l'ouverture : ouvrir un tube nommé bloquerait la fenêtre.
-    if !path.is_file() {
-        return 0;
+    if path.is_file()
+        && let Ok(file) = File::open(path)
+        && file.take(64).read_to_string(&mut text).is_err()
+    {
+        text.clear();
     }
-    let mut key = String::new();
-    let read = File::open(path).and_then(|file| file.take(64).read_to_string(&mut key));
-    if read.is_err() {
-        return 0;
-    }
-    THEMES
-        .iter()
-        .position(|theme| theme.key == key.trim())
-        .unwrap_or(0)
+    text
 }
 
-fn store(path: &Path, theme: &Theme) -> Result<(), String> {
+/// Indice du thème enregistré. Une clé inconnue, comme celles des douze thèmes d'avant la 1.0, donne l'Antifa.
+fn load(path: &Path) -> usize {
+    let key = read(path);
+    let known = THEMES.iter().position(|theme| theme.key == key.trim());
+    known.unwrap_or(0)
+}
+
+fn store(path: &Path, text: &str) -> Result<(), String> {
     if path.exists() && !path.is_file() {
         return Err(format!("{} n'est pas un fichier", path.display()));
     }
@@ -471,7 +323,7 @@ fn store(path: &Path, theme: &Theme) -> Result<(), String> {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     // Pas d'écriture atomique : un fichier coupé redonne seulement le thème par défaut.
-    fs::write(path, theme.key).map_err(|e| e.to_string())
+    fs::write(path, text).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -486,17 +338,10 @@ mod tests {
             assert_ne!(chosen.bg_fill, t.ctl, "{} : choisi comme les autres", t.key);
             for (text, grounds) in [
                 (chosen.stroke.color, &[chosen.bg_fill][..]),
-                (t.ink, &[t.pan, t.bg, t.ctl, t.cap]),
-                (t.mut_, &[t.pan, t.bg, t.ctl]),
-                (t.a, &[t.pan]),
-                (t.b, &[t.pan]),
-                (t.c, &[t.pan]),
-                (t.modulation, &[t.pan]),
-                (t.on_mod, &[t.modulation]),
-                (t.line, &[t.dsp]),
-                (t.da, &[t.dsp]),
-                (t.db, &[t.dsp]),
-                (t.dc, &[t.dsp]),
+                (t.ink, &[t.pan, t.bg, t.ctl, t.cap, t.dsp]),
+                (t.mut_, &[t.pan, t.bg, t.ctl, t.dsp]),
+                (t.onk, &[t.acc]),
+                (t.lit, &[t.pan]),
             ] {
                 for &ground in grounds {
                     let ratio = contrast(text, ground);
@@ -511,24 +356,51 @@ mod tests {
     }
 
     #[test]
-    fn le_logo_se_voit_dans_chaque_theme() {
+    fn les_traits_utiles_se_voient_dans_chaque_theme() {
         for t in &THEMES {
-            let [disc, _, black, red, top, bottom] = t.logo();
-            let ground = if disc.a() == 0 { t.bg } else { disc };
-            for (shape, ground) in [(black, ground), (red, ground), (top, t.bg), (bottom, t.bg)] {
+            let stripes = (0..7).map(|i| (t.stripe(i, 7), t.dsp));
+            // Un bouton choisi se distingue aussi de son panneau par son texte en gras : 2:1 suffit à son fond.
+            for (shape, ground) in stripes.chain([(t.bd, t.pan), (t.trk, t.pan)]) {
                 let ratio = contrast(shape, ground);
-                assert!(
-                    ratio >= 3.0,
-                    "{} : {shape:?} sur {ground:?}, {ratio:.2}",
-                    t.key
-                );
+                assert!(ratio >= 3.0, "{} : {shape:?}, {ratio:.2}", t.key);
             }
-            assert_ne!(black, Color32::WHITE, "{} : drapeau blanc", t.key);
         }
     }
 
     #[test]
+    fn le_logo_se_voit_et_son_drapeau_noir_reste_noir() {
+        let [disc, _, black, red, top, bottom, slogan, dot] = LOGO;
+        let ground = THEMES[0].bg;
+        for (shape, ground) in [
+            (black, disc),
+            (red, disc),
+            (top, ground),
+            (bottom, ground),
+            (slogan, ground),
+            (dot, ground),
+        ] {
+            assert!(contrast(shape, ground) >= 3.0, "{shape:?}");
+        }
+        assert_ne!(black, Color32::WHITE);
+    }
+
+    #[test]
+    fn chaque_drapeau_couvre_tout_le_logo() {
+        for t in &THEMES[1..] {
+            for (x, y) in [(0.0, 0.0), (48.0, 30.0), (95.9, 59.9), (2.0, 57.0)] {
+                assert!(t.flag_color(x, y).is_some(), "{} : {x}, {y}", t.key);
+            }
+        }
+        assert_eq!(THEMES[0].flag_color(48.0, 30.0), None);
+        let find = |key| THEMES.iter().find(|t| t.key == key).unwrap();
+        let demi = find("demi");
+        assert_eq!(demi.flag_color(5.0, 30.0), Some(Color32::BLACK));
+        assert_eq!(demi.flag_color(90.0, 5.0), Some(Color32::WHITE));
+    }
+
+    #[test]
     fn chaque_theme_a_sa_cle_et_son_nom() {
+        assert_eq!(THEMES[0].name, "Antifa");
         for (i, t) in THEMES.iter().enumerate() {
             assert!(
                 THEMES[..i]
@@ -545,7 +417,7 @@ mod tests {
         let path = dir.join("rip-ost/theme");
         assert_eq!(load(&path), 0, "fichier absent");
         for (i, theme) in THEMES.iter().enumerate() {
-            store(&path, theme).unwrap();
+            store(&path, theme.key).unwrap();
             assert_eq!(load(&path), i);
         }
         let long = [b'a'; 10_000];
@@ -555,7 +427,9 @@ mod tests {
             (b"../../magma", 0),
             (&[0xff; 8], 0),
             (&long, 0),
-            (b" magma\r\n", 2),
+            (b" arc\r\n", 1),
+            // Un des douze thèmes d'avant la 1.0.
+            (b"magma", 0),
         ] {
             fs::write(&path, bytes).unwrap();
             assert_eq!(load(&path), expected, "{bytes:?}");
@@ -563,7 +437,7 @@ mod tests {
         fs::remove_file(&path).unwrap();
         fs::create_dir(&path).unwrap();
         assert_eq!(load(&path), 0, "un dossier à la place du fichier");
-        assert!(store(&path, &THEMES[1]).is_err());
+        assert!(store(&path, "arc").is_err());
         fs::remove_dir_all(&dir).unwrap();
     }
 }

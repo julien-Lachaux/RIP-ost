@@ -6,16 +6,19 @@ mod footer;
 mod knob;
 mod modulation;
 mod reglages;
+mod screens;
 mod tables;
 mod voix;
+mod waves;
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use egui::epaint::Vertex;
 use egui::{
-    CursorIcon, Event, EventFilter, FontData, FontDefinitions, FontFamily, FontId, FontTweak, Key,
-    Pos2, Rect, Role, Sense, Stroke, StrokeKind, TextStyle, Ui, UiBuilder, ViewportCommand,
-    WidgetInfo, pos2, vec2,
+    Color32, CursorIcon, Event, EventFilter, FontData, FontDefinitions, FontFamily, FontId,
+    FontTweak, Galley, Key, Mesh, Painter, Rect, Role, Sense, Stroke, StrokeKind, TextStyle, Ui,
+    UiBuilder, ViewportCommand, WidgetInfo, pos2, vec2,
 };
 use nice_plug::context::gui::GuiContext;
 use nice_plug::prelude::*;
@@ -25,23 +28,39 @@ use nice_plug_egui::{
 };
 
 use crate::browser::Browser;
-use crate::modulation::Source;
+use crate::modulation::live::Motion;
+use crate::modulation::{Dest, Source};
 use crate::params::SynthParams;
+use crate::theme::Theme;
 use crate::{presets, theme};
-use controls::{at_right, control, tab};
+use controls::{Edge, panel_at, tab};
 pub use controls::{focus_ring, menu_item, menu_row};
 use footer::Look;
+use knob::Knob;
 
-const WIDTH: f32 = 1280.0;
-const HEIGHT: f32 = 820.0;
-const HEADER: f32 = 56.0;
-const FOOTER: f32 = 154.0;
-/// Hauteur du logo dans l'en-tête.
-const LOGO: f32 = 38.0;
-/// Tailles extrêmes de la fenêtre, par rapport à 1280 × 820 pixels réels.
-const ZOOM: (f32, f32) = (0.6, 2.0);
+const WIDTH: f32 = 1440.0;
+const HEIGHT: f32 = 810.0;
+/// Tailles extrêmes de la fenêtre, par rapport à 1440 × 810 pixels réels : de 1280 × 720 au double.
+const ZOOM: (f32, f32) = (1280.0 / WIDTH, 2.0);
+/// Places du cadre commun.
+const LOGO: Rect = place(12.0, 10.0, 226.0, 80.0);
+const MACROS: Rect = place(246.0, 10.0, 1182.0, 80.0);
+const GENERAL: Rect = place(12.0, 98.0, 124.0, 590.0);
+/// Zone d'une vue.
+const VIEW: Rect = place(144.0, 98.0, 1284.0, 590.0);
+const CURRENT: Rect = place(12.0, 696.0, 308.0, 104.0);
+const SOURCES: Rect = place(328.0, 696.0, 1100.0, 104.0);
+/// Attente entre deux images quand un réglage modulé bouge : 30 images par seconde.
+const FRAME: Duration = Duration::from_millis(33);
 /// Temps laissé à l'hôte pour appliquer une taille demandée, en secondes.
 const RESIZE_DELAY: f64 = 0.5;
+
+const fn place(x: f32, y: f32, width: f32, height: f32) -> Rect {
+    Rect {
+        min: pos2(x, y),
+        max: pos2(x + width, y + height),
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum View {
@@ -68,6 +87,7 @@ pub struct State {
     pub armed: Option<Source>,
     pub look: Option<Look>,
     resize: Resize,
+    motion: Motion,
     /// Message de la barre du bas, effacé quand un autre réglage ou une autre vue est choisi.
     pub message: String,
     pub voix: voix::State,
@@ -84,6 +104,7 @@ impl State {
             armed: None,
             look: None,
             resize: Resize::default(),
+            motion: Motion::default(),
             message: String::new(),
             voix: voix::State::default(),
             effets: effets::State::default(),
@@ -101,6 +122,11 @@ pub struct Cx<'a> {
 }
 
 impl Cx<'_> {
+    /// Modulation de `dest` à montrer maintenant, dans l'unité du moteur ; 0 au repos. Voir aussi `knob::live`.
+    pub fn offset(&self, dest: Dest) -> f32 {
+        self.state.motion.offset(dest)
+    }
+
     /// Mène à la vue Tables, réglée sur l'oscillateur `o`.
     pub fn open_tables(&mut self, o: usize) {
         self.state.view = View::Tables;
@@ -115,12 +141,12 @@ pub struct Gui {
     state: State,
 }
 
-pub fn create(params: Arc<SynthParams>) -> Option<EguiEditor<Gui>> {
+pub fn create(params: Arc<SynthParams>, repaint: RepaintNotifier) -> Option<EguiEditor<Gui>> {
     create_egui_editor(
         // En pixels réels : l'hôte demande la taille avant que la fenêtre connaisse l'échelle de l'écran.
         // shortcut: sur un écran à 200 %, la fenêtre s'ouvre petite, à agrandir par le coin ; lire l'échelle avant l'ouverture si cela gêne.
         EguiEditorState::from_size(window_size(1.0), 1.0),
-        RepaintNotifier::new(),
+        repaint,
         EguiNiceSettings::new()
             .with_tile("RIP-ost")
             .with_resize_hint(resize_hint()),
@@ -156,7 +182,7 @@ impl NiceEguiApp for Gui {
         context: GuiContext,
         _frame: &mut nice_plug_egui::Frame,
     ) -> Result<(), HandlerError> {
-        // Les thèmes clairs de RIP-ost passent aussi par là : egui ne doit pas suivre celui du bureau.
+        // egui ne doit pas suivre le thème du bureau.
         egui_ctx.set_theme(egui::Theme::Dark);
         dress(&egui_ctx);
         self.context = Some(context);
@@ -181,12 +207,18 @@ impl NiceEguiApp for Gui {
 fn dress(ctx: &egui::Context) {
     const MEDIUM: &[u8] = include_bytes!("../../fonts/BarlowSemiCondensed-Medium.ttf");
     const SEMI_BOLD: &[u8] = include_bytes!("../../fonts/BarlowSemiCondensed-SemiBold.ttf");
-    let titles = FontFamily::Name("titres".into());
+    const TITLE: &[u8] = include_bytes!("../../fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf");
+    let titles = FontFamily::Name(controls::TITLES.into());
     let mut fonts = FontDefinitions::default();
     let fallback = fonts.families[&FontFamily::Proportional].clone();
     for (family, name, bytes) in [
         (FontFamily::Proportional, "Barlow Medium", MEDIUM),
-        (titles.clone(), "Barlow SemiBold", SEMI_BOLD),
+        (
+            FontFamily::Name(controls::STRONG.into()),
+            "Barlow SemiBold",
+            SEMI_BOLD,
+        ),
+        (titles.clone(), "Barlow ExtraBold Italic", TITLE),
     ] {
         let data = FontData::from_static(bytes);
         fonts.font_data.insert(name.into(), data.into());
@@ -206,7 +238,7 @@ fn dress(ctx: &egui::Context) {
         style.text_styles.extend([
             (TextStyle::Body, FontId::proportional(14.0)),
             (TextStyle::Button, FontId::proportional(14.0)),
-            (TextStyle::Heading, FontId::new(19.0, titles.clone())),
+            (TextStyle::Heading, FontId::new(22.0, titles.clone())),
         ]);
     });
 }
@@ -222,35 +254,36 @@ fn draw(ui: &mut Ui, params: &SynthParams, context: &GuiContext, state: &mut Sta
         setter,
         state,
     };
-    let theme = theme::current();
-    // Tout se dessine pour cette taille : le coin de la fenêtre change le zoom.
-    let window = Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, HEIGHT));
-    ui.painter().rect_filled(ui.max_rect(), 0.0, theme.bg);
+    if ui.ctx().current_pass_index() == 0 {
+        let dt = ui.input(|i| i.unstable_dt).min(0.1);
+        let live = &params.modulation.live;
+        cx.state.motion.follow(live, theme::animated(), dt);
+    }
+    if cx.state.motion.moving {
+        ui.ctx().request_repaint_after(FRAME);
+    }
+    // Tout se dessine pour 1440 × 810 : le coin de la fenêtre change le zoom.
+    ui.painter()
+        .rect_filled(ui.max_rect(), 0.0, theme::current().bg);
     // Échap ferme d'abord le navigateur de presets.
     let released = cx.state.armed.is_some() && !cx.state.browser.open;
     if released && ui.input(|i| i.key_pressed(Key::Escape)) {
         cx.state.armed = None;
         cx.state.message.clear();
     }
-    let (top, rest) = window.split_top_bottom_at_y(HEADER);
-    let (middle, bottom) = rest.split_top_bottom_at_y(HEIGHT - FOOTER);
-    area(ui, top.shrink2(vec2(16.0, 0.0)), |ui| {
-        header(ui, cx, context);
-    });
-    let view = middle.with_max_y(middle.bottom() - 12.0);
-    area(ui, view.shrink2(vec2(16.0, 0.0)), |ui| show_view(ui, cx));
-    ui.painter().rect_filled(bottom, 0.0, theme.pan);
-    area(ui, bottom.shrink2(vec2(16.0, 12.0)), |ui| {
-        footer::show(ui, cx);
-    });
+    logo(ui.painter(), LOGO, theme::LOGO.len(), theme::current());
+    let name = ui.interact(LOGO, ui.scope_id().with("logo"), Sense::hover());
+    name.widget_info(|| WidgetInfo::labeled(Role::Label, true, "RIP-ost, Libre et mal élevé·e"));
+    footer::macros(ui, cx, MACROS);
+    panel_at(ui, GENERAL, Edge::Plain, |ui| general(ui, cx, context));
+    let builder = UiBuilder::new().max_rect(VIEW);
+    ui.scope_builder(builder, |ui| show_view(ui, cx));
+    panel_at(ui, CURRENT, Edge::Plain, |ui| footer::current(ui, cx));
+    panel_at(ui, SOURCES, Edge::Plain, |ui| footer::sources(ui, cx));
     resize_corner(ui, &mut cx.state.resize);
     if let Some(zoom) = cx.state.resize.chosen.take() {
         params.zoom.store(Some(zoom));
     }
-}
-
-fn area(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui)) {
-    ui.scope_builder(UiBuilder::new().max_rect(rect), add);
 }
 
 fn show_view(ui: &mut Ui, cx: &mut Cx) {
@@ -263,49 +296,116 @@ fn show_view(ui: &mut Ui, cx: &mut Cx) {
     }
 }
 
-fn header(ui: &mut Ui, cx: &mut Cx, context: &GuiContext) {
-    ui.horizontal_centered(|ui| {
-        ui.spacing_mut().interact_size.y = 32.0;
-        logo(ui);
-        ui.add_space(12.0);
-        let State {
-            browser, message, ..
-        } = &mut *cx.state;
-        browser.ui(ui, cx.params, context, message);
-        ui.add_space(12.0);
-        let mut choice = |ui: &mut Ui, (view, name)| {
-            if tab(ui, cx.state.view == view, name).clicked() {
-                cx.state.view = view;
-                cx.state.message.clear();
-            }
+/// Colonne « Général » : volume, preset et choix de la vue.
+fn general(ui: &mut Ui, cx: &mut Cx, context: &GuiContext) {
+    ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+    ui.spacing_mut().interact_size.y = 32.0;
+    let bottom = ui.max_rect().bottom();
+    controls::heading(ui, "Général", 22.0);
+    let width = ui.available_width();
+    Knob::new("Gain", &cx.params.gain)
+        .dial(56.0)
+        .width(width)
+        .show(ui, cx);
+    let State {
+        browser, message, ..
+    } = &mut *cx.state;
+    browser.ui(ui, cx.params, context, message);
+    // Les vues partent du bas : leur place ne dépend pas de ce qui précède.
+    for (i, (view, name)) in VIEWS.into_iter().enumerate() {
+        let (height, up) = match view {
+            View::Reglages => (32.0, 32.0),
+            _ => (36.0, 236.0 - 44.0 * i as f32),
         };
-        let (settings, views) = VIEWS.split_last().expect("cinq vues");
-        for view in views {
-            choice(ui, *view);
-        }
-        at_right(ui, |ui| {
-            ui.spacing_mut().slider_width = 150.0;
-            control(ui, cx.setter, "Gain", &cx.params.gain);
-            choice(ui, *settings);
+        let min = pos2(ui.max_rect().left(), bottom - up);
+        let rect = Rect::from_min_size(min, vec2(width, height));
+        let chosen = ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+            ui.spacing_mut().interact_size.y = height;
+            ui.centered_and_justified(|ui| tab(ui, cx.state.view == view, name))
+                .inner
         });
-    });
+        if chosen.inner.clicked() {
+            cx.state.view = view;
+            cx.state.message.clear();
+        }
+    }
 }
 
-/// Logo, tiré de `assets/logo-clair.svg` : la police Logo a un glyphe par forme, de « a » à « f », tous de même origine.
-fn logo(ui: &mut Ui) {
-    let font = FontId::new(LOGO, FontFamily::Name("logo".into()));
-    let mut at = None;
-    for (shape, color) in ('a'..='f').zip(theme::current().logo()) {
-        let galley = ui
-            .painter()
-            .layout_no_wrap(shape.into(), font.clone(), color);
-        let at = *at.get_or_insert_with(|| {
-            let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
-            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, "RIP-ost"));
-            rect.min
-        });
-        ui.painter().galley(at, galley, color);
+/// Les `shapes` premières formes du logo, sur toute la hauteur de `rect`. La police Logo, tirée de
+/// `assets/logo-fenetre.svg`, a un glyphe par forme, de « a » à « h », tous de même origine.
+fn logo(painter: &Painter, rect: Rect, shapes: usize, theme: &Theme) {
+    let font = FontId::new(rect.height(), FontFamily::Name("logo".into()));
+    for (i, (shape, color)) in ('a'..='h').zip(theme::LOGO).take(shapes).enumerate() {
+        let galley = painter.layout_no_wrap(shape.into(), font.clone(), color);
+        if i + 1 == theme::SIGN && theme.flag_color(0.0, 0.0).is_some() {
+            cloth(painter, rect, galley, theme);
+        } else {
+            painter.galley(rect.min, galley, color);
+        }
     }
+}
+
+/// Le drapeau rouge du logo, aux couleurs de celui du thème : le rectangle du glyphe est découpé en petits carreaux, qui
+/// ondulent avec le tissu. La hampe prend les couleurs du bord.
+fn cloth(painter: &Painter, rect: Rect, mut shape: Arc<Galley>, theme: &Theme) {
+    /// Milieu du tissu, tous les deux points à partir de `LEFT`, dans les 226 × 80 du logo.
+    const MIDDLE: [f32; 18] = [
+        46.2, 45.2, 44.3, 44.0, 44.4, 45.2, 46.3, 47.4, 48.4, 48.9, 48.9, 48.0, 46.5, 44.5, 42.5,
+        40.8, 39.9, 39.9,
+    ];
+    const LEFT: f32 = 30.5;
+    const HEIGHT: f32 = 17.0;
+    const COLUMNS: usize = 40;
+    const ROWS: usize = 30;
+    // Un filet noir détache les bandes blanches du disque.
+    let scale = rect.height() / 80.0;
+    for (x, y) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+        let at = rect.min + 0.8 * scale * vec2(x, y);
+        painter.galley_with_override_text_color(at, shape.clone(), theme::LOGO[1]);
+    }
+    let row = Arc::make_mut(&mut Arc::make_mut(&mut shape).rows[0].row);
+    let mesh = &mut row.visuals.mesh;
+    let corners = [&mesh.vertices[0], &mesh.vertices[mesh.vertices.len() - 1]];
+    let place = Rect::from_two_pos(corners[0].pos, corners[1].pos);
+    let texels = Rect::from_two_pos(corners[0].uv, corners[1].uv);
+    let right = place.right() / scale;
+    let vertex = |c: usize, r: usize, color| {
+        let x = egui::lerp(place.left() / scale..=right, c as f32 / COLUMNS as f32);
+        let step = ((x - LEFT) / 2.0).clamp(0.0, 16.0);
+        let i = step as usize;
+        let middle = egui::lerp(MIDDLE[i]..=MIDDLE[i + 1], step.fract());
+        // Les rangées du bord vont jusqu'au bout du glyphe.
+        let y = match r {
+            0 => 0.0,
+            ROWS => 80.0,
+            _ => middle + HEIGHT * (r as f32 / ROWS as f32 - 0.5),
+        };
+        let pos = place.clamp(scale * pos2(x, y));
+        let part = (pos - place.min) / place.size();
+        let uv = texels.min + part * texels.size();
+        Vertex { pos, uv, color }
+    };
+    let mut cut = Mesh::default();
+    for c in 0..COLUMNS {
+        let center =
+            place.left() / scale + (c as f32 + 0.5) / COLUMNS as f32 * place.width() / scale;
+        let u = ((center - LEFT) / (right - LEFT)).clamp(0.0, 0.999);
+        for r in 0..ROWS {
+            let v = (r as f32 + 0.5) / ROWS as f32;
+            let Some(color) = theme.flag_color(96.0 * u, 60.0 * v) else {
+                continue;
+            };
+            let first = cut.vertices.len() as u32;
+            cut.add_triangle(first, first + 1, first + 2);
+            cut.add_triangle(first + 2, first + 1, first + 3);
+            cut.vertices.extend(
+                [(c, r), (c + 1, r), (c, r + 1), (c + 1, r + 1)].map(|(c, r)| vertex(c, r, color)),
+            );
+        }
+    }
+    row.visuals.glyph_vertex_range = 0..cut.vertices.len();
+    *mesh = cut;
+    painter.galley(rect.min, shape, Color32::WHITE);
 }
 
 /// Suivi du redimensionnement.
@@ -390,7 +490,7 @@ fn resize_corner(ui: &mut Ui, last: &mut Resize) {
     // Le bon zoom ne garantit pas la bonne taille à l'ouverture : elle dépend de l'échelle de l'écran.
     let reopened = restored && !changed;
     if last.zoom.replace(zoom).is_some_and(|z| z != zoom) || reopened {
-        // Sans cette taille, egui-baseview agrandit la fenêtre actuelle au lieu de viser 1280 × 820.
+        // Sans cette taille, egui-baseview agrandit la fenêtre actuelle au lieu de viser 1440 × 810.
         let size = ViewportCommand::InnerSize(vec2(WIDTH, HEIGHT));
         ui.ctx().send_viewport_cmd(size);
     }
@@ -462,7 +562,7 @@ pub mod testing {
 
 #[cfg(test)]
 mod tests {
-    use egui::{Key, RawInput};
+    use egui::{Key, Pos2, RawInput};
 
     use super::testing::{Host, key};
     use super::*;
@@ -491,10 +591,9 @@ mod tests {
 
     #[test]
     fn les_vues_se_choisissent_au_clavier() {
-        // Cinq éléments dans la barre de presets, puis les vues, le curseur et la saisie du gain, et Réglages.
+        // Quatre macros et leur source, le gain, cinq éléments pour les presets, puis les vues.
         for (i, (view, _)) in VIEWS.into_iter().enumerate() {
-            let gain = if view == View::Reglages { 2 } else { 0 };
-            assert_eq!(choose(5 + i + gain + 1).view, view);
+            assert_eq!(choose(2 * 4 + 1 + 5 + i + 1).view, view);
         }
     }
 
@@ -560,7 +659,7 @@ mod tests {
     #[test]
     fn rouvrir_la_fenetre_garde_sa_taille() {
         let ctx = egui::Context::default();
-        ctx.set_zoom_factor(0.8);
+        ctx.set_zoom_factor(0.95);
         let mut last = Resize::default();
         for time in 0..3 {
             let input = RawInput {
@@ -573,7 +672,7 @@ mod tests {
                 ui.ctx().request_discard("deuxième passe");
             });
             output.textures_delta.clear();
-            assert_eq!(ctx.zoom_factor(), 0.8, "image {time}");
+            assert_eq!(ctx.zoom_factor(), 0.95, "image {time}");
         }
     }
 
@@ -582,7 +681,7 @@ mod tests {
         const SCALE: f32 = 1.2;
         let context = GuiContext::new(Arc::new(Host::default()));
         let p = SynthParams::default();
-        // nice-plug garde le zoom de l'ouverture précédente, qui remplit ici 1280 × 820 pixels.
+        // nice-plug garde le zoom de l'ouverture précédente, qui remplit ici 1440 × 810 pixels.
         let zoom = 1.0 / SCALE;
         let ctx = egui::Context::default();
         ctx.set_zoom_factor(zoom);
@@ -645,7 +744,7 @@ mod tests {
     #[test]
     fn un_projet_retrouve_sa_taille_sur_tout_ecran_sans_etre_coupe() {
         for scale in [1.0, 115.0 / 96.0, 1.5, 2.0, 3.0] {
-            for saved in [0.5, 0.8, 1.3, 2.0, f32::INFINITY, -1.0] {
+            for saved in [0.5, 0.95, 1.3, 2.0, f32::INFINITY, -1.0] {
                 let (zoom, last, content) = open(Some(saved), scale, |asked| asked);
                 let expected = saved.clamp(ZOOM.0 / scale, ZOOM.1 / scale);
                 let name = format!("{saved} à l'échelle {scale}");
@@ -722,7 +821,7 @@ mod tests {
         frame(vec![press]);
         // Positions en pixels, converties au zoom de l'image précédente comme le fait egui-baseview.
         let mut zoom = 1.0;
-        for x in [1300.0, 1340.0, 1408.0] {
+        for x in [1460.0, 1500.0, 1584.0] {
             let at = pos2(x / zoom, x * HEIGHT / WIDTH / zoom);
             zoom = frame(vec![Event::PointerMoved(at)]);
         }
@@ -776,8 +875,7 @@ mod tests {
                             continue;
                         }
                         let rect = text.visual_bounding_rect();
-                        // La barre du bas commence sous la vue.
-                        if rect.top() < HEIGHT - FOOTER {
+                        if VIEW.contains(rect.left_top()) {
                             bottom = bottom.max(rect.bottom());
                         }
                         assert!(rect.bottom() <= HEIGHT, "{name} : {rect}");
@@ -785,7 +883,7 @@ mod tests {
                     }
                 }
             }
-            assert!(bottom <= HEIGHT - FOOTER - 12.0, "{name} : {bottom}");
+            assert!(bottom <= VIEW.bottom(), "{name} : {bottom}");
         }
     }
 
@@ -811,7 +909,7 @@ mod tests {
                 output.textures_delta.clear();
                 shapes = output.shapes;
             }
-            let row = Rect::from_min_max(pos2(1000.0, HEADER), pos2(WIDTH, HEADER + 44.0));
+            let row = Rect::from_min_max(pos2(1128.0, VIEW.top()), pos2(WIDTH, VIEW.top() + 44.0));
             let tip = |s: &&egui::epaint::ClippedShape| match &s.shape {
                 egui::Shape::Path(path) => {
                     path.points.len() == 3 && path.points.iter().all(|p| row.contains(*p))
