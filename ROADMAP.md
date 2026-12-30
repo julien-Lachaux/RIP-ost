@@ -21,7 +21,7 @@ Quatre versions d'essai validées par Julien dans Lemon Studio, la dernière le 
 - [x] Nouveau design : vue Voix
 - [x] Nouveau design : vue Tables
 - [ ] Nouveau design : vue Effets
-- [ ] Drapeau de la Palestine dans les thèmes
+- [x] Thèmes Anarchiste, Écologie, Féministe et Palestine
 - [x] Nouveau design : vue Modulation
 - [x] Nouveau design : vue Réglages et thèmes
 - [x] Nouveau design : navigateur de presets
