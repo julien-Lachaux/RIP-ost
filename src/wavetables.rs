@@ -227,14 +227,31 @@ impl<T: UserFile> PersistentField<'_, Option<String>> for FileSlot<T> {
     }
 }
 
-/// Par exemple `$XDG_DATA_HOME/rip-ost/wavetables`, donc `~/.local/share/rip-ost/wavetables` par défaut.
-pub fn user_dir<T: UserFile>() -> Option<PathBuf> {
-    let data = std::env::var_os("XDG_DATA_HOME")
+/// Dossier `rip-ost` de l'utilisateur : dans `%APPDATA%` sous Windows, dans `~/Library/Application Support` sous macOS,
+/// ailleurs dans `$xdg` ou, par défaut, dans `~/default`.
+pub(crate) fn home_dir(xdg: &str, default: &str) -> Option<PathBuf> {
+    let (variable, default) = if cfg!(windows) {
+        (Some("APPDATA"), r"AppData\Roaming")
+    } else if cfg!(target_os = "macos") {
+        (None, "Library/Application Support")
+    } else {
+        (Some(xdg), default)
+    };
+    let base = variable
+        .and_then(std::env::var_os)
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .or_else(|| Some(std::env::home_dir()?.join(".local/share")))?;
-    Some(data.join("rip-ost").join(T::FOLDER))
+        .or_else(|| Some(std::env::home_dir()?.join(default)))?;
+    Some(base.join("rip-ost"))
 }
+
+/// Par exemple `~/.local/share/rip-ost/wavetables` sous Linux.
+pub fn user_dir<T: UserFile>() -> Option<PathBuf> {
+    Some(home_dir("XDG_DATA_HOME", ".local/share")?.join(T::FOLDER))
+}
+
+/// Caractères refusés dans un nom de fichier. Sous Windows, `C:x` désignerait un autre disque.
+pub(crate) const FORBIDDEN: &str = if cfg!(windows) { r#"/\<>:"|?*"# } else { r"/\" };
 
 /// Fichiers WAV du dossier de l'utilisateur, créé au besoin, par chemin relatif trié.
 pub fn list<T: UserFile>() -> Vec<String> {
@@ -366,12 +383,12 @@ pub fn save(name: &str, samples: &[f32], replace: bool) -> Result<String, SaveEr
 fn save_in(dir: &Path, name: &str, samples: &[f32], replace: bool) -> Result<String, SaveError> {
     let name = name.trim();
     let name = name.strip_suffix(".wav").unwrap_or(name);
-    let forbidden = |c: char| c == '/' || c == '\\' || c.is_control();
+    let forbidden = |c: char| FORBIDDEN.contains(c) || c.is_control();
     // 255 octets au plus pour un nom de fichier sous Linux, extensions comprises.
     if name.is_empty() || name.starts_with('.') || name.len() > 240 || name.contains(forbidden) {
-        return Err(SaveError::Failed(
-            "nom vide, trop long, commençant par un point ou contenant / ou \\".into(),
-        ));
+        return Err(SaveError::Failed(format!(
+            "nom vide, trop long, commençant par un point ou contenant un de ces caractères : {FORBIDDEN}"
+        )));
     }
     let file = format!("{name}.wav");
     let path = dir.join(&file);
@@ -626,6 +643,10 @@ mod tests {
         let tmp = TempDir::new("enregistrer");
         let dir = tmp.tables();
         let sine: Vec<f32> = harmonic(1).collect();
+        for c in FORBIDDEN.chars() {
+            let refused = save_in(&dir, &format!("C{c}été"), &sine, true);
+            assert!(matches!(refused, Err(SaveError::Failed(_))), "{c}");
+        }
         assert_eq!(save_in(&dir, " été ", &sine, false).unwrap(), "été.wav");
         let peak = |name: &str| {
             let table = richest(&load_from(&dir, name).unwrap());

@@ -14,6 +14,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use egui::{Color32, Stroke, Visuals};
 
+use crate::wavetables;
+
 /// Couleurs d'un thème. Les couleurs de texte ont un contraste d'au moins 4,5:1 sur leurs fonds, contrôlé par un test.
 #[derive(Debug)]
 pub struct Theme {
@@ -411,13 +413,9 @@ pub fn select(index: usize) -> Result<(), String> {
     store(&path, theme)
 }
 
-/// `$XDG_CONFIG_HOME/rip-ost/theme`, donc `~/.config/rip-ost/theme` par défaut. Il contient la clé du thème.
+/// `~/.config/rip-ost/theme` par défaut sous Linux. Il contient la clé du thème.
 fn preference() -> Option<PathBuf> {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| Some(std::env::home_dir()?.join(".config")))?;
-    Some(config.join("rip-ost").join("theme"))
+    Some(wavetables::home_dir("XDG_CONFIG_HOME", ".config")?.join("theme"))
 }
 
 /// Indice du thème enregistré, ou 0 si le fichier est absent, illisible ou inconnu.

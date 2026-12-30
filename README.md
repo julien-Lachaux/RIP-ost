@@ -1,6 +1,6 @@
 # RIP-ost
 
-Synthétiseur wavetable polyphonique pour Linux, en VST3 et CLAP. Il vise [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
+Synthétiseur wavetable polyphonique pour Linux, Windows et macOS, en VST3 et CLAP. Il vise d'abord [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
 État actuel : 16 voix, trois oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), une déformation par oscillateur (sync, bend, FM par l'oscillateur suivant), 54 tables d'ondes sous CC0 en deux banques, l'import de wavetables WAV, unisson jusqu'à 8 voix, un sub à cinq formes, deux bruits (blanc, rose, brun ou sample WAV), de un à six filtres (passe-bas, passe-bande, passe-haut) que les sources peuvent partager, avec une enveloppe commune, une enveloppe de volume pour les oscillateurs et une, avec délai, pour le sub et chaque bruit, le pitch bend, la pédale de maintien, un mode mono, le glissando, une matrice de modulation, huit chaînes d'effets en parallèle, au choix pour chaque source (distorsion, chorus, delay, réverbération, égaliseur, compresseur, filtre, jusqu'à 8 de chaque, dans l'ordre voulu) et une fenêtre de réglages simple. Toutes les sources vont dans la chaîne 1 par défaut, et la vue « Effets » permet d'en changer, d'ajouter des effets, de les ordonner et de les régler. La suite est dans [ROADMAP.md](ROADMAP.md).
 
@@ -18,6 +18,39 @@ cp -r --remove-destination target/bundled/RIP-ost.vst3 ~/.vst3/
 Redémarre ensuite Lemon Studio et relance la recherche de plugins. `--remove-destination` évite de faire planter un hôte ouvert qui utilise encore l'ancienne version.
 
 Depuis l'archive `rip-ost-…-linux-x86_64.tar.gz`, vérifie-la avec `sha256sum -c SHA256SUMS`, décompresse-la, puis copie `RIP-ost.clap` et `RIP-ost.vst3` avec les mêmes commandes, sans `target/bundled/`.
+
+### Windows
+
+Windows 10 ou 11, 64 bits. Le plugin est compilé pour x86-64 : sur un PC ARM, il lui faut un hôte x86-64, que Windows émule.
+
+Décompresse `rip-ost-…-windows-x86_64.zip`, puis copie `RIP-ost.clap` dans `C:\Program Files\Common Files\CLAP` et le dossier `RIP-ost.vst3` dans `C:\Program Files\Common Files\VST3`. Windows demande un accès administrateur.
+
+L'archive n'est pas signée. Si Windows bloque le plugin, fais un clic droit sur le `.zip` avant de le décompresser, puis Propriétés, « Débloquer ».
+
+### macOS
+
+Un seul plugin pour les processeurs Apple et Intel. Décompresse `rip-ost-…-macos-universel.zip`, ouvre le Terminal dans le dossier obtenu, puis :
+
+```sh
+mkdir -p ~/Library/Audio/Plug-Ins/CLAP ~/Library/Audio/Plug-Ins/VST3
+cp -R RIP-ost.clap ~/Library/Audio/Plug-Ins/CLAP/
+cp -R RIP-ost.vst3 ~/Library/Audio/Plug-Ins/VST3/
+xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/RIP-ost.clap ~/Library/Audio/Plug-Ins/VST3/RIP-ost.vst3
+```
+
+La dernière commande est nécessaire : le plugin n'est pas notarisé par Apple, et macOS refuse de le charger tant qu'il est marqué comme téléchargé. Vérifie d'abord sa somme de contrôle : `shasum -a 256 -c SHA256SUMS`.
+
+Logic Pro et GarageBand ne lisent que le format Audio Unit, que RIP-ost ne propose pas.
+
+### Où sont tes fichiers
+
+| Système | Presets, wavetables, samples et thème |
+|---|---|
+| Linux | `~/.local/share/rip-ost`, et `~/.config/rip-ost` pour le thème |
+| Windows | `%APPDATA%\rip-ost` |
+| macOS | `~/Library/Application Support/rip-ost` |
+
+La suite de ce document donne les chemins de Linux.
 
 ## Wavetables
 
@@ -126,7 +159,7 @@ RUSTC_BOOTSTRAP=1 cargo fuzz run --target x86_64-unknown-linux-gnu preset fuzz/c
 
 ## Préparer une archive
 
-`scripts/archive.sh` compile les plugins et range l'archive et `SHA256SUMS` dans `target/dist/`, avec les licences des dépendances. Il faut [cargo-about](https://github.com/EmbarkStudios/cargo-about). La CI le lance à chaque passage et garde le résultat 14 jours (`archive-linux`). Rien n'est publié automatiquement.
+`scripts/archive.sh` compile les plugins pour le système courant et range l'archive et `SHA256SUMS` dans `target/dist/`, avec les licences des dépendances. Sous Windows, lance-le depuis Git Bash. Il faut [cargo-about](https://github.com/EmbarkStudios/cargo-about). La CI le lance à chaque passage et garde le résultat 14 jours (`archive-linux`, `archive-windows`, `archive-macos`). Rien n'est publié automatiquement.
 
 ## Branches
 

@@ -3,6 +3,8 @@
 accepted = [
     "MIT",
     "Apache-2.0",
+    # Presse-papiers sous Windows. Compatible avec la GPLv3.
+    "BSL-1.0",
     "ISC",
     "Zlib",
     "Unicode-3.0",
