@@ -9,7 +9,8 @@ Quatre versions d'essai validées par Julien dans Lemon Studio, la dernière le 
 - [ ] Essai : passage de la fenêtre d'un écran à l'autre
 - [ ] Essai : coût de la fenêtre avec une vraie carte graphique
 - [ ] Essai : modulation par note dans un hôte CLAP qui la gère
-- [x] Logo et police du logo validés par Julien
+- [x] Logo : signe validé
+- [ ] Police du logo
 - [ ] Logo intégré au plugin et à GitHub, charte de l'application (en cours)
 - [ ] Licence, à trancher par Julien : rester en MIT, ou passer en GPLv3 pour pouvoir reprendre du code de Vital ou de Surge XT
 - [ ] Archive Linux publiée
