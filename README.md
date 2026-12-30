@@ -1,19 +1,42 @@
+<div align="center">
 <h1>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-sombre.svg">
-  <img alt="RIP-ost" src="assets/logo-clair.svg" width="480">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-slogan-sombre.svg">
+  <img alt="RIP-ost, Libre et mal élevé·e" src="assets/logo-slogan-clair.svg" width="640">
 </picture>
 </h1>
 
-Synthétiseur wavetable polyphonique pour Linux, Windows et macOS, en VST3 et CLAP. Il vise d'abord [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
+**Le synthé qui riposte.**<br>
+Synthé wavetable polyphonique, gratuit et libre, en VST3 et CLAP, pour Linux, Windows et macOS.
+
+[Télécharger](https://github.com/julien-Lachaux/RIP-ost/releases) · [Installer](#installer) · [Site](https://rip-ost.fr) · [Nouveautés](CHANGELOG.md) · [Feuille de route](ROADMAP.md)
+
+<img src="assets/captures/voix.webp" width="100%" alt="Vue Voix : l'onde de l'oscillateur en rouge sur fond noir, ses boutons rotatifs, le filtre et l'enveloppe">
+</div>
+
+## Trois oscillateurs, zéro patron·ne
 
 - Trois oscillateurs wavetable, un sub et deux bruits, 16 voix, unisson jusqu'à 8.
 - 54 tables d'ondes fournies, import de fichiers WAV et éditeur.
 - De un à six filtres, trois enveloppes, quatre LFO et 16 liaisons de modulation.
 - Huit chaînes d'effets en parallèle : distorsion, filtre, chorus, delay, réverbération, égaliseur, compresseur.
-- 72 presets et 40 thèmes : Antifa, Anarchiste, Écologie, Féministe, Palestine, et un par drapeau LGBT.
+- 72 presets, dont 36 pour la techno, la hard tech, la frenchcore, l'acidcore, la tribe et la mentalcore.
 
-Nouveautés de chaque version : [CHANGELOG.md](CHANGELOG.md). Suite prévue : [ROADMAP.md](ROADMAP.md).
+Il vise d'abord [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
+
+| Tables | Modulation | Presets |
+|:---:|:---:|:---:|
+| <img src="assets/captures/tables.webp" alt="Vue Tables : les banques à gauche, les tables au milieu, l'éditeur d'onde à droite"> | <img src="assets/captures/modulation.webp" alt="Vue Modulation : les LFO, les enveloppes et la liste des liaisons"> | <img src="assets/captures/presets.webp" alt="Navigateur de presets : recherche, catégories et liste des sons"> |
+
+## 42 Hz de wokisme
+
+40 thèmes : Antifa au départ, Anarchiste, Écologie, Féministe, Palestine, et un par drapeau d'orientation, de genre ou de lutte LGBT.
+
+| Anarchiste | Palestine |
+|:---:|:---:|
+| <img src="assets/captures/theme-anarchie.webp" alt="La fenêtre dans le thème Anarchiste, en noir et blanc"> | <img src="assets/captures/theme-palestine.webp" alt="La fenêtre dans le thème Palestine, en rouge, vert et blanc"> |
+| **Transgenre** | **Féministe** |
+| <img src="assets/captures/theme-trans.webp" alt="La fenêtre dans le thème Transgenre, en bleu, rose et blanc"> | <img src="assets/captures/theme-feministe.webp" alt="La fenêtre dans le thème Féministe, en violet"> |
 
 ## Installer
 

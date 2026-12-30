@@ -15,6 +15,7 @@ Le signe reprend le double drapeau antifasciste. Le tissu rouge suit une onde si
 |---|---|
 | `assets/logo-clair.svg` | Logo sur un fond clair |
 | `assets/logo-sombre.svg` | Logo sur un fond sombre |
+| `assets/logo-slogan-clair.svg`, `assets/logo-slogan-sombre.svg` | Logo avec le slogan, à partir de 100 px de haut |
 | `assets/icone.svg`, `assets/icone.png` | Signe seul : icône, avatar |
 | `assets/logo-fenetre.svg` | Signe, nom et slogan, pour la fenêtre du plugin |
 | `fonts/Logo.ttf` | Les huit formes de ce logo, lues par la fenêtre |
