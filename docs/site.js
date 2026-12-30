@@ -1,8 +1,11 @@
 // @ts-check
-import { borne, onde, P, part, systeme, trajet } from './lib.js';
+import { borne, onde, P, part, systeme, trajet, zoom } from './lib.js';
+import { branche } from './son.js';
 
 /** @template {Element} T @param {string} s @returns {T[]} */
 const tous = (s) => /** @type {T[]} */ ([...document.querySelectorAll(s)]);
+/** Voir final(). */
+const RAYON = 34;
 const calme = matchMedia('(prefers-reduced-motion: reduce)');
 
 // Téléchargement : le système reconnu passe en avant, les autres restent visibles.
@@ -67,6 +70,11 @@ const estrade = /** @type {HTMLElement} */ (scene.querySelector('.estrade'));
 const [teuf, crs] = /** @type {HTMLElement[]} */ (tous('.estrade > img'));
 const cercles = /** @type {SVGCircleElement[]} */ (tous('.basses circle'));
 const foule = /** @type {HTMLElement} */ (document.querySelector('.foule'));
+const danse = /** @type {HTMLElement} */ (document.querySelector('.danse'));
+const fin = /** @type {HTMLElement} */ (document.querySelector('.fin'));
+const pied = /** @type {HTMLElement} */ (document.querySelector('footer'));
+const tissu = /** @type {SVGGElement} */ (document.querySelector('#tissu'));
+const [cx, cy, pente] = ['x', 'y', 'pente'].map((k) => Number(tissu.dataset[k]));
 const danseurs = /** @type {HTMLElement[]} */ (tous('.foule img'));
 const defilants = /** @type {HTMLElement[]} */ (tous('[data-sens]'));
 
@@ -87,6 +95,32 @@ const avancee = (el) => {
   const r = el.getBoundingClientRect();
   return { r, vu: r.bottom > 0 && r.top < innerHeight, p: part(innerHeight - r.top, 0, innerHeight + r.height) };
 };
+
+/** La foule saute en deux groupes, puis la page zoome dans le bord rouge et noir du drapeau, qui devient le fond de la fin. */
+function final() {
+  pied.classList.toggle('zoome', !calme.matches);
+  const r = pied.getBoundingClientRect();
+  if (r.top > innerHeight) return;
+  const l = danse.clientWidth, h = danse.clientHeight;
+  const k = foule.offsetWidth / 1600;
+  const px = foule.offsetLeft + cx * k, py = foule.offsetTop + cy * k;
+  const portrait = l / h <= 0.9;
+  const z = zoom(calme.matches ? 0 : part(-r.top, h * 0.15, h * 1.2), {
+    depart: [px, py],
+    arrivee: portrait ? [l * 0.5, h * 0.44] : [l * 0.37, h * 0.5],
+    angle: (portrait ? 8 : 74) - pente,
+    // Rayon, en unités du dessin, où il n'y a que du rouge et du noir autour du point visé.
+    echelle: Math.hypot(l, h) / (RAYON * k),
+  });
+  const sauts = [0.8, 2.4, 3.2].map((a, i) => (calme.matches ? 0 : -Math.abs(Math.sin((r.top / h) * 7 + (i * Math.PI) / 2)) * a * (1 - z.u)));
+  danseurs.forEach((el, i) => (el.style.transform = `translateY(${sauts[i]}%)`));
+  foule.style.transformOrigin = `${cx * k}px ${cy * k}px`;
+  foule.style.transform = `translate(${z.x - px}px, ${z.y - py}px) rotate(${z.angle}deg) scale(${z.echelle})`;
+  foule.style.visibility = z.echelle > 9 ? 'hidden' : 'visible';
+  fin.style.opacity = String(1 - part(z.u, 0.05, 0.3));
+  // La personne qui porte le drapeau est dans le deuxième dessin : le tissu saute avec lui.
+  tissu.setAttribute('transform', `translate(${z.x} ${z.y}) rotate(${z.angle}) scale(${z.echelle * k}) translate(${-cx} ${-cy + sauts[1] * 7.2})`);
+}
 
 function peins(/** @type {number} */ intro) {
   let a = avancee(heros);
@@ -109,11 +143,7 @@ function peins(/** @type {number} */ intro) {
     if (v.vu) el.style.transform = calme.matches ? '' : `translateX(${-course * (el.dataset.sens === '-' ? 1 - v.p : v.p)}px)`;
   }
 
-  // La foule saute en deux groupes, à contretemps.
-  const f = avancee(foule);
-  if (f.vu) danseurs.forEach((el, i) => {
-    el.style.transform = calme.matches ? '' : `translateY(${-Math.abs(Math.sin(f.p * 16 + (i * Math.PI) / 2)) * [0.8, 2.4, 3.2][i]}%)`;
-  });
+  final();
 
   const v = avancee(scene);
   if (v.vu) {
@@ -134,6 +164,8 @@ function peins(/** @type {number} */ intro) {
     }
   }
 }
+
+branche(calme);
 
 let prevu = false;
 const demande = () => {

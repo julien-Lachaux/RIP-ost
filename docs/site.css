@@ -107,15 +107,30 @@ li code { overflow-wrap: anywhere }
 .savoir li { padding-left: 24px; text-indent: -24px }
 .savoir li::before { content: ''; display: inline-block; width: 12px; height: 12px; margin-right: 12px; background: var(--rouge) }
 
-footer { display: grid; justify-items: start; gap: 26px; padding: 0 var(--marge) 6vh }
-.danse { position: relative; justify-self: stretch; overflow: clip; margin: 0 calc(-1 * var(--marge)) 5vh; background: var(--blanc); color: var(--noir) }
-.danse .fin { position: absolute; z-index: 1; left: var(--marge); top: 7%; max-width: 34vw; font-size: clamp(30px, 3.3vw, 60px) }
-.foule { position: relative; aspect-ratio: 1600 / 668 }
-.foule img { position: absolute; inset: 0 auto auto 0; width: 100%; will-change: transform }
+.danse { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: clip; background: var(--blanc); color: var(--noir) }
+.danse .fin { position: absolute; left: var(--marge); top: 104px; max-width: 34vw; font-size: clamp(30px, 3.3vw, 60px) }
+.foule { --l: 100vw; --h: calc(var(--l) * .4175); position: absolute; left: 0; top: max(68px, 100svh - var(--h)); width: var(--l); height: var(--h) }
+.foule img { position: absolute; left: 0; top: 0; width: 100% }
+.etendard { position: absolute; inset: 0; width: 100%; height: 100% }
+.bout { position: relative; display: grid; grid-template-columns: minmax(0, 46fr) minmax(0, 54fr); align-items: end; min-height: 100vh; min-height: 100svh; padding: 96px var(--marge) 5vh; background: linear-gradient(74deg, var(--rouge) 41%, var(--noir) calc(41% + 1px)) }
+.zoome .bout { margin-top: 120vh; background: none }
+.infos { grid-area: 1 / 2; display: grid; justify-items: start; gap: 26px; padding-left: 4vw }
+.sono { grid-area: 1 / 1; display: grid; gap: 2.4svh; justify-items: start }
+.sono h2 { max-width: 10ch; font-size: clamp(32px, min(3.6vw, 6svh), 60px) }
+.mur { display: flex; align-items: end; gap: 10px }
+.caissons { display: grid; grid-template-columns: repeat(2, auto); gap: 6px }
+.hp { --c: clamp(72px, min(11.5svh, 8vw), 130px); display: grid; justify-items: center; gap: 2px; padding: 9px 14px 6px; background: var(--noir); color: var(--blanc); border: 2px solid var(--blanc); border-radius: 4px; font: 600 16px/1.2 Barlow, sans-serif; cursor: pointer; touch-action: manipulation }
+.hp:hover { background: #3a0610 }
+.hp svg { width: var(--c); height: var(--c) }
+.cone { transform-origin: 50px 50px }
+.danseur { width: auto; height: min(34svh, 20vw) }
+.sono .bouton { min-height: 48px; border: 0; background: var(--blanc); color: var(--noir); font: 600 18px/1.2 Barlow, sans-serif; cursor: pointer }
+.sono .bouton:hover { background: var(--noir); color: var(--blanc) }
+.note { font-size: 16px }
 .fin { max-width: 20ch; font-size: clamp(34px, 4.6vw, 64px) }
 footer ul { display: flex; flex-wrap: wrap; gap: 6px 30px }
 footer li a { display: inline-block; padding: 10px 0 }
-.mentions { max-width: 90ch; color: var(--gris); font-size: 16px }
+.mentions { font-size: 16px }
 
 @media (max-width: 900px) {
   nav a:not(.bouton) { display: none }
@@ -126,8 +141,8 @@ footer li a { display: inline-block; padding: 10px 0 }
   .atelier canvas { top: 64px; height: 42vh; background: #000 }
   .etapes { padding: 0 var(--marge) }
   .etape { min-height: 58vh; align-content: end }
-  .danse .fin { position: static; max-width: none; padding: 9vh var(--marge) 3vh }
-  .foule { --l: max(900px, 135vw); left: 50%; width: var(--l); margin-left: calc(var(--l) * -.625) }
+  .danse .fin { max-width: none; right: var(--marge); top: 11svh }
+  .foule { --l: max(900px, 135vw); left: calc(50vw - var(--l) * .625) }
   .deux, .cartes { grid-template-columns: minmax(0, 1fr) }
   .deux { gap: 10vh }
   .carte > p:first-of-type { min-height: 0 }
@@ -135,14 +150,24 @@ footer li a { display: inline-block; padding: 10px 0 }
   .estrade > img:nth-of-type(1) { right: -20vh }
   .estrade > img:nth-of-type(2) { left: -18vh }
 }
+@media (max-aspect-ratio: 9/10) {
+  .bout { grid-template-columns: minmax(0, 1fr); gap: 7svh; background: linear-gradient(8deg, var(--rouge) 56%, var(--noir) calc(56% + 1px)) }
+  .infos { grid-area: auto; gap: 14px; padding: 0 }
+  .infos > img { width: 64px; height: 64px }
+  .sono { grid-area: auto }
+  .sono h2 { max-width: none }
+  .danseur { height: 24svh }
+}
 @media (max-width: 420px) { dl div { grid-template-columns: minmax(0, 1fr); gap: 4px } }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto }
   .scene { height: 100vh; height: 100svh }
+  .danse { position: relative }
   .etape { min-height: 60vh }
 }
 @media (scripting: none) {
+  .sono { display: none }
   .heros canvas, .atelier canvas { display: none }
   .etape { min-height: 0; padding: 4vh 0 }
   .scene { height: 100vh }

@@ -1,4 +1,5 @@
 """Dessine les foules au pochoir (docs/img/scene-*.svg et danse-*.svg). Relancer après une retouche : python3 scripts/scene-site.py"""
+import re
 from math import cos, sin, pi, hypot, atan2, radians
 from pathlib import Path
 
@@ -198,17 +199,22 @@ svg('scene-crs.svg', 1000, loin + ligne)
 
 # Bas de page : la foule danse sous un drapeau palestinien, noir, blanc, vert, triangle rouge côté mât
 def palestine(x, y, larg, haut):
+    """Tissu, et point du bord entre le rouge et le noir où la page zoome : x, y, pente en degrés."""
     def p(u, v):
-        """Point du tissu : u le long du drapeau, v de haut en bas. Le tissu ondule de plus en plus loin du mât."""
+        """u le long du drapeau, v de haut en bas. Le tissu ondule de plus en plus loin du mât."""
         return x + larg * u - 10 * v, y + haut * v + 26 * u ** .6 * sin(7.5 * u + .4) - 34 * u
 
     def bande(a, b, c):
-        us = [i / 40 for i in range(41)]
+        us = [i / 60 for i in range(61)]
         return poly([p(u, a) for u in us] + [p(u, b) for u in reversed(us)], c)
-    tour = [p(i / 40, 0) for i in range(41)] + [p(1 - i / 40, 1) for i in range(41)]
-    return (bande(0, 1 / 3, NOIR) + bande(1 / 3, 2 / 3, BLANC) + bande(2 / 3, 1, '#009736')
-            + poly([p(i / 30, .5 * i / 10) for i in range(11)] + [p(i / 30, 1 - .5 * i / 10) for i in range(9, -1, -1)], '#ee2a35')
-            + trait(tour + tour[:1], NOIR, 5))
+
+    def bord(t):
+        return p(t / 3, t / 2)
+    tour = [p(i / 60, 0) for i in range(61)] + [p(1 - i / 60, 1) for i in range(61)]
+    triangle = [bord(i / 60) for i in range(61)] + [p(i / 180, 1 - i / 120) for i in range(59, -1, -1)]
+    (x0, y0), (x1, y1) = bord(.33), bord(.37)
+    return (bande(0, 1 / 3, NOIR) + bande(1 / 3, 2 / 3, BLANC) + bande(2 / 3, 1, '#009736') + poly(triangle, ROUGE) + trait(tour + tour[:1], NOIR, 5),
+            ((x0 + x1) / 2, (y0 + y1) / 2, atan2(y1 - y0, x1 - x0) * 180 / pi))
 
 
 HAUT = ((82, 95), (102, 84))
@@ -219,9 +225,14 @@ derriere = [perso(x, s, p, b, j, t, c='#b9b9b9', y=SOL - 22 - saut) for x, s, p,
     (1180, 1.03, 0, ((80, 70), (110, 100)), ((-78, -90), (-104, -92)), 'capuche', 0), (1350, .97, 6, HAUT, ((-70, -96), (-115, -105)), 'bob', 10), (1510, 1, -4, ((75, 95), (120, 100)), ((-76, -92), (-108, -96)), 'crete', 0)]]
 
 
+MAT = []
+
+
 def porte(main, k):
+    """Le mât seul : le tissu est dans la page, où le zoom le garde net."""
     mx, my = (main[0] + k[0]) / 2, (main[1] + k[1]) / 2
-    return trait([(mx - 8, my + 70), (mx + 12, my - 268)], NOIR, 8) + palestine(mx + 12, my - 264, 500, 228)
+    MAT[:] = [mx + 12, my - 264]
+    return trait([(mx - 8, my + 70), (mx + 12, my - 268)], NOIR, 8)
 
 
 un = [perso(180, 1.12, -6, ((75, 100), (115, 80)), ((-72, -98), (-118, -104)), 'locks'),
@@ -236,3 +247,9 @@ deux = [perso(20, 1.1, 6, HAUT, ((-70, -92), (-112, -100)), 'casquette'),
 svg('danse-fond.svg', 1600, derriere)
 svg('danse-1.svg', 1600, [MOTIF] + un)
 svg('danse-2.svg', 1600, [MOTIF] + deux)
+svg('danseur.svg', 200, [MOTIF, perso(92, 1.1, 4, ((40, 85), (145, 95)), ((-52, -112), (-116, -128)), 'casquette', y=270, foulard=True)], 290)
+
+PORTE_X, ECHELLE = 700, 1.14  # comme dans « un »
+tissu_, (px, py, pente) = palestine(PORTE_X + MAT[0] * ECHELLE, SOL + MAT[1] * ECHELLE, 500 * ECHELLE, 228 * ECHELLE)
+page = IMG.parent / 'index.html'
+page.write_text(re.sub(r'<g id="tissu".*?</g>', f'<g id="tissu" data-x="{px:.1f}" data-y="{py:.1f}" data-pente="{pente:.1f}">{tissu_}</g>', page.read_text(), flags=re.S))

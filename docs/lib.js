@@ -4,7 +4,7 @@
 /** @typedef {'linux' | 'windows' | 'macos'} Systeme */
 
 /**
- * Système du visiteur, ou null si RIP-ost n'existe pas pour lui (téléphone, tablette) ou s'il est inconnu.
+ * Système de la personne qui visite, ou null si RIP-ost n'existe pas pour lui (téléphone, tablette) ou s'il est inconnu.
  * @param {string} ua navigator.userAgent
  * @param {number} doigts navigator.maxTouchPoints : un iPad se présente comme un Mac, mais tactile
  * @returns {Systeme | null}
@@ -74,3 +74,29 @@ export function trajet(t, { x0, y0, x1, y1, h }) {
   const u = t - 1;
   return { x: x1 - 0.06 * u, y: y1 + 1.4 * u * u };
 }
+
+/**
+ * Zoom vers un point, à vitesse apparente constante.
+ * @param {number} t de 0 à 1
+ * @param {{ depart: number[], arrivee: number[], angle: number, echelle: number }} o le point visé passe de depart à arrivee
+ */
+export function zoom(t, { depart, arrivee, angle, echelle }) {
+  const v = borne(t);
+  const u = v * v * (3 - 2 * v);
+  /** @param {number} a @param {number} b */
+  const entre = (a, b) => a + (b - a) * u;
+  return { u, x: entre(depart[0], arrivee[0]), y: entre(depart[1], arrivee[1]), angle: angle * u, echelle: echelle ** u };
+}
+
+/** Boucle de seize pas, à 160 à la noire. Une lettre joue, un point se tait. */
+export const BOUCLE = {
+  kick: 'x...x...x...x...',
+  basse: '..xx..xx..xx..xx',
+  clap: '....x.......x...',
+  charley: '..x...x...x...xx',
+  acid: 'x..x..x.x.xx..x.',
+  sirene: '................',
+};
+
+/** Sons à jouer au pas donné. @param {number} pas */
+export const auPas = (pas) => /** @type {(keyof typeof BOUCLE)[]} */ (Object.keys(BOUCLE)).filter((s) => BOUCLE[s][pas % 16] === 'x');

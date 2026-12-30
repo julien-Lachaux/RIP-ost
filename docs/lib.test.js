@@ -1,7 +1,7 @@
 // node --test docs/lib.test.js
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { onde, P, part, systeme, trajet } from './lib.js';
+import { auPas, BOUCLE, onde, P, part, systeme, trajet, zoom } from './lib.js';
 
 test('reconnaît le système, sans proposer de plugin à un téléphone', () => {
   const cas = /** @type {const} */ ([
@@ -35,3 +35,14 @@ test("un objet lancé part de la main, touche le bouclier, puis tombe", () => {
 });
 
 test('part est bornée', () => assert.deepEqual([part(-1, 0, 2), part(1, 0, 2), part(9, 0, 2)], [0, 0.5, 1]));
+
+test('le zoom part de la scène et finit sur le point voulu', () => {
+  const o = { depart: [900, 300], arrivee: [500, 450], angle: 40, echelle: 50 };
+  assert.deepEqual(zoom(0, o), { u: 0, x: 900, y: 300, angle: 0, echelle: 1 });
+  assert.deepEqual(zoom(2, o), { u: 1, x: 500, y: 450, angle: 40, echelle: 50 });
+});
+
+test('la boucle fait seize pas, avec un kick sur chaque temps', () => {
+  for (const motif of Object.values(BOUCLE)) assert.match(motif, /^[x.]{16}$/);
+  for (let pas = 0; pas < 32; pas++) assert.equal(auPas(pas).includes('kick'), pas % 4 === 0);
+});
