@@ -91,8 +91,11 @@ impl Default for ModParams {
         Self {
             env2: EnvParams::new("Env 2", 0.0),
             env3: EnvParams::new("Env 3", 0.0),
+            // En VST3, allonger une liste décale son automation : les listes qui vont grandir y sont fermées. Les rouvrir
+            // plus tard est possible, pas l'inverse.
             lfos: std::array::from_fn(|i| LfoParams {
-                shape: EnumParam::new(format!("LFO {} Forme", i + 1), Shape::Sine),
+                shape: EnumParam::new(format!("LFO {} Forme", i + 1), Shape::Sine)
+                    .non_automatable(),
                 sync: EnumParam::new(format!("LFO {} Synchro", i + 1), Sync::Free),
                 hz: FloatParam::new(
                     format!("LFO {} Vitesse", i + 1),
@@ -112,8 +115,10 @@ impl Default for ModParams {
                     .with_poly_modulation_id(HostTarget::Macro(i).id()),
             }),
             routes: std::array::from_fn(|i| RouteParams {
-                source: EnumParam::new(format!("Mod {} Source", i + 1), Source::None),
-                dest: EnumParam::new(format!("Mod {} Destination", i + 1), Dest::Osc1Position),
+                source: EnumParam::new(format!("Mod {} Source", i + 1), Source::None)
+                    .non_automatable(),
+                dest: EnumParam::new(format!("Mod {} Destination", i + 1), Dest::Osc1Position)
+                    .non_automatable(),
                 amount: FloatParam::new(
                     format!("Mod {} Quantité", i + 1),
                     0.0,

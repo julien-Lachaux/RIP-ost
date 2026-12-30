@@ -6,14 +6,17 @@ Chaque jalon donne un plugin jouable dans Lemon Studio. Vital sert de référenc
 
 Quatre versions d'essai validées par Julien dans Lemon Studio, la dernière le 30 décembre 2026. Ce qui reste :
 
-- [ ] Essai : passage de la fenêtre d'un écran à l'autre
-- [ ] Essai : coût de la fenêtre avec une vraie carte graphique
-- [ ] Essai : modulation par note dans un hôte CLAP qui la gère
+- [x] Essai : passage de la fenêtre d'un écran à l'autre, entre 100 et 120 %, en CLAP et en VST3. Fait sur des écrans virtuels, pas sur ceux de Julien
+- [x] Essai : coût de la fenêtre avec une vraie carte graphique, moins de 0,5 % de la carte et au plus 3 % d'un cœur
+- [x] Essai : modulation par note en CLAP, seule la note visée change
 - [x] Logo : signe validé
 - [x] Police du logo choisie
-- [ ] Logo intégré au plugin et à GitHub, charte de l'application (en cours)
+- [x] Logo dans le plugin et sur GitHub, [charte de l'application](CHARTE.md)
+- [x] Identifiants et format d'état figés, vérifiés par un test
 - [x] Licence : GPLv3 ou ultérieure, choisie par Julien le 30 décembre 2026
-- [ ] Archive Linux publiée
+- [ ] Pas encore vérifié : le delay au tempo dans un hôte (le calcul de la durée est testé)
+- [ ] Versions Windows et Mac (en cours)
+- [ ] Version 1.0.0 publiée, avec une archive par système
 
 ## Jalon 0 : squelette (fait)
 
