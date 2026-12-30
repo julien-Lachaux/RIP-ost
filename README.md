@@ -11,7 +11,7 @@ Synthétiseur wavetable polyphonique pour Linux, Windows et macOS, en VST3 et CL
 - 54 tables d'ondes fournies, import de fichiers WAV et éditeur.
 - De un à six filtres, trois enveloppes, quatre LFO et 16 liaisons de modulation.
 - Huit chaînes d'effets en parallèle : distorsion, filtre, chorus, delay, réverbération, égaliseur, compresseur.
-- 72 presets et 36 thèmes : Antifa, et un par drapeau LGBT.
+- 72 presets et 40 thèmes : Antifa, Anarchiste, Écologie, Féministe, Palestine, et un par drapeau LGBT.
 
 Nouveautés de chaque version : [CHANGELOG.md](CHANGELOG.md). Suite prévue : [ROADMAP.md](ROADMAP.md).
 
@@ -99,7 +99,7 @@ cp -r --remove-destination target/bundled/RIP-ost.vst3 ~/.vst3/
 
 ## Wavetables
 
-Le menu « Wavetable » de chaque oscillateur propose la table intégrée, tes fichiers, puis deux banques livrées avec le plugin : Adventure Kid (34 tables) et WaveEdit (20 tables). Sources et licences : [wavetables/README.md](wavetables/README.md).
+Le menu « Table » de chaque oscillateur propose la table intégrée, tes fichiers, puis deux banques livrées avec le plugin : Adventure Kid (34 tables) et WaveEdit (20 tables). Sources et licences : [wavetables/README.md](wavetables/README.md).
 
 Pour ajouter les tiennes, clique sur « Importer un WAV » dans la vue « Tables » : le fichier est copié dans ton dossier et chargé dans l'oscillateur choisi. Tu peux aussi déposer tes fichiers WAV dans `~/.local/share/rip-ost/wavetables` (ou `$XDG_DATA_HOME/rip-ost/wavetables`), sous-dossiers compris, puis les choisir dans le même menu.
 
@@ -111,7 +111,7 @@ Le projet enregistre le nom du fichier, pas son contenu : pour ouvrir le projet 
 
 ### Éditeur
 
-La vue « Tables » montre à gauche les trois oscillateurs et les banques, au milieu les tables de la banque et à droite l'éditeur, pour l'oscillateur choisi. Le crayon de chaque oscillateur y mène. Un clic sur une table la charge.
+La vue « Tables » montre à gauche les trois oscillateurs et les banques, au milieu les tables de la banque et à droite l'éditeur, pour l'oscillateur choisi. Dans la vue « Voix », « Modifier la table » y mène. Un clic sur une table la charge.
 
 - La première retouche d'une table de banque en crée une copie dans « Les tiennes ». La banque ne change pas.
 - L'onde se dessine à la souris, ou au clavier : flèches gauche et droite pour choisir une colonne, haut et bas pour la déplacer.
@@ -140,7 +140,7 @@ Chaque bruit peut jouer un fichier WAV : le bouton « Charger un WAV » de la vu
 
 ## Interface
 
-En haut : presets, vues, gain et réglages. En bas : sources de modulation, macros et réglage en cours. Pour relier une source, glisse-la sur un bouton rotatif, ou choisis-la puis tourne le bouton ; Échap termine.
+En haut : les macros. À gauche : gain, presets et choix de la vue. En bas : réglage en cours et sources de modulation. Pour relier une source, glisse-la sur un bouton rotatif, ou choisis-la puis tourne le bouton ; Échap termine.
 
 Le coin en bas à droite change la taille de la fenêtre, de 1280 × 720 à 2880 × 1620, à la souris ou avec les flèches. Le contenu grandit avec elle. Le projet garde cette taille, pas les presets. Sur un écran à une autre échelle, la fenêtre garde sa taille apparente.
 
@@ -150,7 +150,7 @@ La vue « Voix » règle une source à la fois, choisie à gauche : trois oscill
 
 Les réglages du son ont des boutons rotatifs. À la souris : glisser vers le haut ou le bas (Maj pour affiner), double-cliquer pour la valeur par défaut, cliquer sur la valeur pour la saisir. Au clavier : flèches, Page préc. et Page suiv., Début, Fin, Suppr pour la valeur par défaut, Entrée pour saisir, Échap pour annuler. L'arc extérieur montre la somme des modulations.
 
-La vue « Réglages » propose 36 thèmes : Antifa, celui de départ, et un par drapeau d'orientation, de genre ou de lutte LGBT. Le petit drapeau du logo prend les couleurs choisies. Un bouton coupe l'animation des réglages modulés. Le choix vaut pour toutes les fenêtres RIP-ost du même hôte et reste d'une session à l'autre. C'est une préférence, enregistrée dans `~/.config/rip-ost/theme` (ou `$XDG_CONFIG_HOME/rip-ost/theme`), jamais dans un preset ni dans le projet. Si ce fichier est absent ou abîmé, le thème Antifa revient.
+La vue « Réglages » propose 40 thèmes : Antifa, celui de départ, Anarchiste, Écologie, Féministe, Palestine, et un par drapeau d'orientation, de genre ou de lutte LGBT. Le petit drapeau du logo prend les couleurs choisies. Un bouton coupe l'animation des réglages modulés. Le choix vaut pour toutes les fenêtres RIP-ost du même hôte et reste d'une session à l'autre. C'est une préférence, enregistrée dans `~/.config/rip-ost/drapeau` (ou `$XDG_CONFIG_HOME/rip-ost/drapeau`), jamais dans un preset ni dans le projet. Si ce fichier est absent ou abîmé, le thème Antifa revient.
 
 Limites connues :
 
@@ -167,11 +167,11 @@ Seize connexions relient chacune une source à un réglage, avec une quantité d
 
 - Sources : enveloppes 1 à 3 (la première est le volume des oscillateurs), LFO 1 à 4, vélocité, aftertouch, molette, macros 1 à 4.
 - Destinations : position de chaque oscillateur ; niveau, hauteur, coupure et résonance de chaque source. À 100 %, la hauteur bouge de 24 demi-tons et la coupure de 96.
-- Un LFO repart à chaque note, ou suit la position du morceau si « Relance par note » est désactivé. La forme « Dessin » se trace dans la vue Modulation.
+- Un LFO repart à chaque note, ou suit la position du morceau si « Relance par note » est désactivé. La forme « Dessin » se trace dans les vues Voix et Modulation.
 
 ## Presets
 
-La barre du haut choisit un preset, avec un sous-menu par catégorie, passe au précédent ou au suivant, et enregistre le son actuel (bouton « Enregistrer… »). Remplacer un preset demande une confirmation.
+La colonne « Général » choisit un preset, avec un sous-menu par catégorie, passe au précédent ou au suivant, et enregistre le son actuel (bouton « Enregistrer… »). Pour remplacer un preset du même nom, enregistre une seconde fois.
 
 « Parcourir… » ouvre le navigateur : une recherche par nom ou catégorie, sans tenir compte des accents, et un filtre par origine ou par catégorie. Il reste ouvert quand tu charges un preset. Au clavier : flèches pour se déplacer, Entrée pour charger, Échap pour fermer.
 
@@ -237,8 +237,8 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/effects_params.rs` | Paramètres des effets |
 | `src/ui/` | Fenêtre (egui) : un fichier par vue, contrôles communs et bouton rotatif |
 | `src/browser.rs` | Barre de presets dans la fenêtre |
-| `src/theme.rs` | Couleurs, thème courant et choix gardé dans `~/.config/rip-ost/theme` |
-| `src/theme/flags.rs` | Les 36 thèmes. Couleurs des drapeaux reprises de [HyFetch](https://github.com/hykilpikonna/hyfetch), sous [MIT](src/theme/HYFETCH-LICENSE.md) |
+| `src/theme.rs` | Couleurs, thème courant et choix gardé dans `~/.config/rip-ost/drapeau` |
+| `src/theme/flags.rs` | Les 40 thèmes. Couleurs des drapeaux LGBT reprises de [HyFetch](https://github.com/hykilpikonna/hyfetch), sous [MIT](src/theme/HYFETCH-LICENSE.md) |
 | `src/factory.rs` | Liste des presets d'origine, et test qui les joue tous |
 | `src/presets.rs` | Lecture, contrôle et enregistrement des presets |
 | `fonts/` | Barlow Semi Condensed, de The Barlow Project Authors, sous [OFL 1.1](fonts/OFL.txt), et les formes du logo, dont le nom vient de Rubik Wet Paint, de The Rubik Filtered Project Authors, sous [OFL 1.1](fonts/OFL-Logo.txt) |

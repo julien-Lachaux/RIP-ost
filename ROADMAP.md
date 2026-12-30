@@ -17,14 +17,17 @@ Quatre versions d'essai validées par Julien dans Lemon Studio, la dernière le 
 - [x] Essai : delay au tempo dans un hôte, en CLAP et en VST3, à 120 puis 170 BPM : les dix divisions sont justes à 0,05 ms près
 - [x] Versions Windows et Mac (Apple et Intel), testées et validées par la CI. Pas encore essayées dans un vrai logiciel de musique
 - [x] Maquette du nouveau design (noir et rouge), validée par Julien
-- [ ] Nouveau design : base commune (thèmes, contrôles, en-tête)
-- [ ] Nouveau design : vue Voix
-- [ ] Nouveau design : vue Tables
+- [x] Nouveau design : base commune (thèmes, contrôles, en-tête)
+- [x] Nouveau design : vue Voix
+- [x] Nouveau design : vue Tables
 - [ ] Nouveau design : vue Effets
-- [ ] Nouveau design : vue Modulation
-- [ ] Nouveau design : vue Réglages et thèmes
-- [ ] Nouveau design : navigateur de presets
-- [ ] Contrôle final avec le nouveau design
+- [x] Thèmes Anarchiste, Écologie, Féministe et Palestine
+- [x] Nouveau design : vue Modulation
+- [x] Nouveau design : vue Réglages et thèmes
+- [x] Nouveau design : navigateur de presets
+- [x] Contrôle final avec le nouveau design, sauf la vue Effets
+- [ ] Contrôle de la vue Effets
+- [ ] Essai du nouveau design dans Lemon Studio
 - [ ] Version 1.0.0 publiée, avec une archive par système
 
 ## Jalon 0 : squelette (fait)

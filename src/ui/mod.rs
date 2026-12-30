@@ -141,7 +141,24 @@ pub struct Gui {
     state: State,
 }
 
+/// Garde OpenGL chargé jusqu'à la fin de l'hôte. Le pilote OpenGL sur Direct3D 12 de Mesa, que Windows sur ARM peut
+/// utiliser, plante quand il est déchargé avec le plugin.
+#[cfg(windows)]
+fn keep_opengl_loaded() {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LoadLibraryA(name: *const std::ffi::c_char) -> *mut std::ffi::c_void;
+    }
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: le nom est une chaîne C, et la bibliothèque n'est volontairement jamais libérée.
+    ONCE.call_once(|| {
+        unsafe { LoadLibraryA(c"opengl32.dll".as_ptr()) };
+    });
+}
+
 pub fn create(params: Arc<SynthParams>, repaint: RepaintNotifier) -> Option<EguiEditor<Gui>> {
+    #[cfg(windows)]
+    keep_opengl_loaded();
     create_egui_editor(
         // En pixels réels : l'hôte demande la taille avant que la fenêtre connaisse l'échelle de l'écran.
         // shortcut: sur un écran à 200 %, la fenêtre s'ouvre petite, à agrandir par le coin ; lire l'échelle avant l'ouverture si cela gêne.

@@ -148,8 +148,11 @@ impl Theme {
         rgb(self.stripes[(i * self.stripes.len() / n.max(1)).min(self.stripes.len() - 1)])
     }
 
-    /// Dessine le drapeau, ou rend `false` pour l'Antifa, dont le drapeau est le signe du logo.
+    /// Dessine le drapeau, ou rend `false` s'il n'a qu'une couleur, comme l'Antifa : c'est alors le signe du logo.
     pub fn flag(&self, painter: &Painter, rect: Rect) -> bool {
+        if self.shapes.len() < 2 {
+            return false;
+        }
         let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
         let at = |x: f32, y: f32| rect.min + rect.size() * vec2(x / 96.0, y / 60.0);
         for shape in self.shapes {
@@ -170,7 +173,7 @@ impl Theme {
                 }
             }
         }
-        !self.shapes.is_empty()
+        true
     }
 
     /// Couleur du drapeau en un point du cadre de 96 × 60, ou `None` pour l'Antifa, dont le logo garde son drapeau rouge.
@@ -255,7 +258,7 @@ pub fn contrast(a: Color32, b: Color32) -> f32 {
 
 /// Indice dans `THEMES`, commun à toutes les fenêtres RIP-ost du même hôte.
 static CURRENT: LazyLock<AtomicUsize> =
-    LazyLock::new(|| AtomicUsize::new(preference("theme").map_or(0, |path| load(&path))));
+    LazyLock::new(|| AtomicUsize::new(preference("drapeau").map_or(0, |path| load(&path))));
 
 /// Faux quand l'utilisateur a coupé l'animation des réglages modulés.
 static ANIMATED: LazyLock<AtomicBool> = LazyLock::new(|| {
@@ -284,11 +287,12 @@ pub fn current() -> &'static Theme {
 pub fn select(index: usize) -> Result<(), String> {
     let theme = &THEMES[index];
     CURRENT.store(index, Ordering::Relaxed);
-    let path = preference("theme").ok_or("dossier personnel introuvable")?;
+    let path = preference("drapeau").ok_or("dossier personnel introuvable")?;
     store(&path, theme.key)
 }
 
-/// `~/.config/rip-ost/theme` ou `animation`, par défaut sous Linux. Le premier contient la clé du thème.
+/// `~/.config/rip-ost/drapeau` ou `animation`, par défaut sous Linux. Le premier contient la clé du thème. Avant la 1.0,
+/// il s'appelait `theme` : ses clés `gris` et `nb` désignaient d'autres thèmes.
 fn preference(name: &str) -> Option<PathBuf> {
     Some(wavetables::home_dir("XDG_CONFIG_HOME", ".config")?.join(name))
 }
@@ -394,6 +398,14 @@ mod tests {
         let demi = find("demi");
         assert_eq!(demi.flag_color(5.0, 30.0), Some(Color32::BLACK));
         assert_eq!(demi.flag_color(90.0, 5.0), Some(Color32::WHITE));
+        let anarchie = find("anarchie");
+        for (x, y, color) in [
+            (48.0, 38.0, 0xffffff),
+            (22.0, 19.5, 0xff5fa2),
+            (35.0, 19.0, 0),
+        ] {
+            assert_eq!(anarchie.flag_color(x, y), Some(rgb(color)), "{x}, {y}");
+        }
     }
 
     #[test]
@@ -412,7 +424,7 @@ mod tests {
     fn le_choix_est_relu_et_un_fichier_abime_donne_le_theme_par_defaut() {
         let dir = std::env::temp_dir().join(format!("rip-ost-theme-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        let path = dir.join("rip-ost/theme");
+        let path = dir.join("rip-ost/drapeau");
         assert_eq!(load(&path), 0, "fichier absent");
         for (i, theme) in THEMES.iter().enumerate() {
             store(&path, theme.key).unwrap();
@@ -425,7 +437,7 @@ mod tests {
             (b"../../magma", 0),
             (&[0xff; 8], 0),
             (&long, 0),
-            (b" arc\r\n", 1),
+            (b" arc\r\n", 5),
             // Un des douze thèmes d'avant la 1.0.
             (b"magma", 0),
         ] {

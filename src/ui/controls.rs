@@ -170,7 +170,8 @@ pub fn segments(
                 se: if i == last { 3 } else { 0 },
             };
             let button = Button::selectable(i == chosen, text).corner_radius(corners);
-            let response = ui.add_sized([width, 32.0], outlined(i == chosen, button));
+            let button = outlined(i == chosen, button);
+            let response = lit(ui, i == chosen, |ui| ui.add_sized([width, 32.0], button));
             response.widget_info(|| WidgetInfo::selected(Role::Button, true, i == chosen, name));
             focus_ring(ui, &response);
             if response.clicked() && i != chosen {
@@ -179,6 +180,17 @@ pub fn segments(
         }
     });
     clicked
+}
+
+/// Un bouton choisi garde ses couleurs dans une source estompée : son texte n'y serait plus lisible.
+pub fn lit<R>(ui: &mut Ui, chosen: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let opacity = ui.opacity();
+    if chosen {
+        ui.set_opacity(1.0);
+    }
+    let result = add(ui);
+    ui.set_opacity(opacity);
+    result
 }
 
 /// Fond et contour d'un bouton à état.
@@ -623,5 +635,26 @@ mod tests {
         frame(&ctx, &host, param, key(Key::Enter));
         frame(&ctx, &host, param, vec![]);
         assert_eq!(host.take(), ["begin", "set", "end"]);
+    }
+
+    #[test]
+    fn un_choix_reste_lisible_dans_une_source_estompee() {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(RawInput::default(), |ui| {
+            ui.multiply_opacity(0.5);
+            segments(ui, 40.0, &["A", "B"], &["A", "B"], 0);
+            assert_eq!(ui.opacity(), 0.5);
+        });
+        output.textures_delta.clear();
+        let fills: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Rect(r) => Some(r.fill),
+                _ => None,
+            })
+            .collect();
+        let theme = theme::current();
+        assert!(fills.contains(&theme.acc) && !fills.contains(&theme.ctl));
     }
 }

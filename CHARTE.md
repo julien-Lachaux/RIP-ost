@@ -46,7 +46,7 @@ Elles servent au logo, au site et aux affiches. Dans la fenêtre, le thème Anti
 
 ## Couleurs de la fenêtre
 
-Le fond reste noir. L'interface suit le thème choisi parmi 36 : Antifa, celui de départ, et un par drapeau LGBT. Une vue ne contient aucune couleur en dur : elle prend celles de `theme::current()`, dans `src/theme.rs`.
+Le fond reste noir. L'interface suit le thème choisi parmi 40 : Antifa, celui de départ, Anarchiste, Écologie, Féministe, Palestine, et un par drapeau LGBT. Une vue ne contient aucune couleur en dur : elle prend celles de `theme::current()`, dans `src/theme.rs`.
 
 | Rôle | Champ | Usage |
 |---|---|---|

@@ -11,8 +11,8 @@ use nice_plug::prelude::*;
 
 use super::Cx;
 use super::controls::{
-    CELL, Card, Edge, STRONG, at_right, cell, focus_ring, heading, menu_item, outlined, panel_at,
-    power, screen, segments, send, set, text,
+    CELL, Card, Edge, STRONG, at_right, cell, focus_ring, heading, lit, menu_item, outlined,
+    panel_at, power, screen, segments, send, set, text,
 };
 use super::knob::{Knob, live};
 use super::{footer, screens, waves};
@@ -202,7 +202,8 @@ fn small(ui: &mut Ui, size: Vec2, text: &str, name: &str, on: bool) -> bool {
         .scope(|ui| {
             ui.spacing_mut().button_padding = Vec2::ZERO;
             ui.spacing_mut().interact_size.y = size.y;
-            ui.add_sized(size, outlined(on, Button::selectable(on, text)))
+            let button = outlined(on, Button::selectable(on, text));
+            lit(ui, on, |ui| ui.add_sized(size, button))
         })
         .inner;
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name));
