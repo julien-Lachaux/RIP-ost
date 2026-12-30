@@ -123,7 +123,7 @@ li code { overflow-wrap: anywhere }
 .hp:hover { background: #3a0610 }
 .hp svg { width: var(--c); height: var(--c) }
 .cone { transform-origin: 50px 50px }
-.danseur { width: auto; height: min(34svh, 20vw) }
+.danseur { width: auto; height: min(34svh, 16vw) }
 .sono .bouton { min-height: 48px; border: 0; background: var(--blanc); color: var(--noir); font: 600 18px/1.2 Barlow, sans-serif; cursor: pointer }
 .sono .bouton:hover { background: var(--noir); color: var(--blanc) }
 .note { font-size: 16px }
