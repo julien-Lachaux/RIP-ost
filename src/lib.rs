@@ -541,4 +541,22 @@ mod compat {
         let lost: Vec<_> = frozen.lines().filter(|line| !kept(line)).collect();
         assert!(lost.is_empty(), "perdu ou changé : {lost:#?}");
     }
+
+    /// En VST3, l'automation d'une liste se décale quand elle s'allonge.
+    #[test]
+    fn les_listes_qui_grandiront_sont_fermees_a_l_automation() {
+        let params = SynthParams::default();
+        let locked = |id: &str| {
+            ["mod_source", "mod_dest", "warp_", "lfo_shape"]
+                .iter()
+                .any(|list| id.starts_with(list))
+                || id.contains("filter_type")
+        };
+        for (id, ptr, _) in params.param_map() {
+            // SAFETY: `params` vit plus longtemps que ses pointeurs.
+            let open = !unsafe { ptr.flags() }.contains(ParamFlags::NON_AUTOMATABLE);
+            let list = matches!(ptr, ParamPtr::EnumParam(_));
+            assert!(!(list && locked(&id) && open), "{id}");
+        }
+    }
 }

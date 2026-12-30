@@ -323,7 +323,7 @@ impl Default for EffectsParams {
                 position,
                 chain,
                 on,
-                kind: EnumParam::new(format!("{name} Type"), FilterType::Low),
+                kind: EnumParam::new(format!("{name} Type"), FilterType::Low).non_automatable(),
                 cutoff: hertz(format!("{name} Coupure"), 2_000.0, 20.0, 20_000.0),
                 resonance: percent(format!("{name} Résonance"), 0.0),
                 mix: percent(format!("{name} Dosage"), 1.0),
