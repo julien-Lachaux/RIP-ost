@@ -102,12 +102,14 @@ fn card(ui: &mut Ui, rect: Rect, theme: &Theme, selected: bool) -> Response {
         StrokeKind::Inside,
     );
     let flag = Align2::CENTER_TOP.anchor_size(rect.center_top() + vec2(0.0, 6.0), FLAG);
-    if theme.flag(painter, flag) {
-        painter.rect_stroke(flag, 0.0, Stroke::new(1.0, now.trk), StrokeKind::Outside);
-    } else {
+    // Le bordeaux détache les bandes noires du fond de la carte, et le filet clair les détache du bordeaux.
+    let band = Rect::from_x_y_ranges(rect.x_range(), rect.top()..=flag.bottom() + 4.0);
+    painter.rect_filled(band.intersect(rect.shrink(2.0)), 0.0, theme::BEHIND_FLAGS);
+    if !theme.flag(painter, flag) {
         painter.rect_filled(flag, 0.0, now.bg);
         sign(painter, flag.shrink(1.0));
     }
+    painter.rect_stroke(flag, 0.0, Stroke::new(1.0, now.mut_), StrokeKind::Outside);
     let font = FontId::new(15.0, FontFamily::Name(STRONG.into()));
     let at = rect.center_bottom() - vec2(0.0, 5.0);
     painter.text(at, Align2::CENTER_BOTTOM, theme.name, font, ink);

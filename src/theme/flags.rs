@@ -149,7 +149,7 @@ pub static THEMES: [Theme; 36] = [
     ),
     theme(
         "bi",
-        "Bisexuel",
+        "Bisexuel·le",
         Group::Orientations,
         Colors {
             acc: 0xd60270,
@@ -167,7 +167,7 @@ pub static THEMES: [Theme; 36] = [
     ),
     theme(
         "pan",
-        "Pansexuel",
+        "Pansexuel·le",
         Group::Orientations,
         Colors {
             acc: 0xff1c8d,
@@ -185,7 +185,7 @@ pub static THEMES: [Theme; 36] = [
     ),
     theme(
         "omni",
-        "Omnisexuel",
+        "Omnisexuel·le",
         Group::Orientations,
         Colors {
             acc: 0x665ffb,
@@ -205,7 +205,7 @@ pub static THEMES: [Theme; 36] = [
     ),
     theme(
         "poly",
-        "Polysexuel",
+        "Polysexuel·le",
         Group::Orientations,
         Colors {
             acc: 0xf714ba,
@@ -223,7 +223,7 @@ pub static THEMES: [Theme; 36] = [
     ),
     theme(
         "abro",
-        "Abrosexuel",
+        "Abrosexuel·le",
         Group::Orientations,
         Colors {
             acc: 0x46d294,
@@ -243,7 +243,7 @@ pub static THEMES: [Theme; 36] = [
     ),
     theme(
         "andro",
-        "Androsexuel",
+        "Androsexuel·le",
         Group::Orientations,
         Colors {
             acc: 0x01ccff,
@@ -261,7 +261,7 @@ pub static THEMES: [Theme; 36] = [
     ),
     theme(
         "gyne",
-        "Gynesexuel",
+        "Gynesexuel·le",
         Group::Orientations,
         Colors {
             acc: 0x5b953b,
@@ -279,7 +279,7 @@ pub static THEMES: [Theme; 36] = [
     ),
     theme(
         "fin",
-        "Finsexuel",
+        "Finsexuel·le",
         Group::Orientations,
         Colors {
             acc: 0xea7bb3,
@@ -299,7 +299,7 @@ pub static THEMES: [Theme; 36] = [
     ),
     theme(
         "ace",
-        "Asexuel",
+        "Asexuel·le",
         Group::Orientations,
         Colors {
             acc: 0x8e1a8e,
@@ -318,7 +318,7 @@ pub static THEMES: [Theme; 36] = [
     ),
     theme(
         "demi",
-        "Demisexuel",
+        "Demisexuel·le",
         Group::Orientations,
         Colors {
             acc: 0x862988,
@@ -337,7 +337,7 @@ pub static THEMES: [Theme; 36] = [
     ),
     theme(
         "gris",
-        "Graysexuel",
+        "Graysexuel·le",
         Group::Orientations,
         Colors {
             acc: 0x851fa1,
@@ -436,7 +436,7 @@ pub static THEMES: [Theme; 36] = [
     ),
     theme(
         "transfem",
-        "Transféminin",
+        "Transféminin·e",
         Group::Genders,
         Colors {
             acc: 0xff8dc0,
@@ -460,7 +460,7 @@ pub static THEMES: [Theme; 36] = [
     ),
     theme(
         "transmasc",
-        "Transmasculin",
+        "Transmasculin·e",
         Group::Genders,
         Colors {
             acc: 0x74dfff,

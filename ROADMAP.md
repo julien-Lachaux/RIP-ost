@@ -78,7 +78,7 @@ Vue Modulation :
 
 Vue Tables :
 
-- [x] Navigateur des banques, avec les tables de l'utilisateur, aperçus et licences
+- [x] Navigateur des banques, avec tes tables, aperçus et licences
 - [x] Éditeur : dessin, miniatures des trames, harmoniques, outils ; une table de banque retouchée devient une copie
 
 Vue Réglages :
@@ -120,7 +120,7 @@ Accessibilité, dès le premier écran : tous les réglages au clavier avec un f
 - [x] Éditeur de wavetables : dessin, trames, normaliser, lisser, annulation, enregistrement en WAV
 - [x] Outils de l'éditeur : 16 harmoniques réglables, Fondre de la première à la dernière trame, nouvelle table, annulation sur 50 étapes, écoute avant enregistrement
 
-Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taille et nombre de trames bornés avant toute allocation, valeurs non finies refusées, chemins limités au dossier de l'utilisateur, fuzzing des lecteurs avec `cargo-fuzz`. Lecture hors du thread audio.
+Sécurité : un preset ou un WAV téléchargé est une donnée non fiable. Taille et nombre de trames bornés avant toute allocation, valeurs non finies refusées, chemins limités au dossier personnel, fuzzing des lecteurs avec `cargo-fuzz`. Lecture hors du thread audio.
 
 ## Jalon 5 : effets et version 1.0
 

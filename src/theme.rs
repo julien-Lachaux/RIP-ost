@@ -131,8 +131,11 @@ const fn rgb(hex: u32) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
-/// Couleurs du logo, voir CHARTE.md. Le drapeau rouge prend celles du thème, voir `Theme::flag_color`. Une par forme de la police Logo : disque, cercle,
-/// drapeau noir, drapeau rouge, haut et bas du nom, slogan, son point médian.
+/// Bordeaux très foncé, derrière les drapeaux du choix de thème. Le même que sur le site.
+pub const BEHIND_FLAGS: Color32 = Color32::from_rgb(0x4a, 0x09, 0x14);
+
+/// Couleurs du logo, voir CHARTE.md. Une par forme de la police Logo : disque, cercle, drapeau noir, drapeau rouge, haut
+/// et bas du nom, slogan, son point médian. Le drapeau rouge prend celles du thème, voir `Theme::flag_color`.
 pub const LOGO: [Color32; 8] = {
     let (black, red) = (rgb(0x111111), rgb(0xd90d1e));
     let white = Color32::WHITE;

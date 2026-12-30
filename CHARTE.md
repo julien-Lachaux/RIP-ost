@@ -60,6 +60,8 @@ Le fond reste noir. L'interface suit le thème choisi parmi 36 : Antifa, celui d
 | Bandes | `stripes`, `stripe(i, n)` | Tranches d'onde, barres de bruit |
 | Drapeau | `shapes`, `flag()`, `flag_color()` | Carte du thème, drapeau du logo |
 
+Un drapeau montré seul, dans le choix de thème ou sur le site, se pose sur un bordeaux très foncé (`#4A0914`) avec un filet clair : ses bandes noires restent visibles. Le signe du logo, lui, garde un fond noir.
+
 Les bandes sont éclaircies quand le contraste l'exige ; le drapeau, lui, garde ses couleurs. Un nouveau thème doit passer les tests de `src/theme.rs`.
 
 Le néon est fait de quatre traits superposés, sans flou : `controls::neon`. Son intensité suit la valeur du réglage. Il s'arrête exactement à la valeur, sans segments. Un bouton en marche a le contour et le symbole en néon, jamais un fond rempli.
@@ -92,6 +94,7 @@ Barlow Semi Condensed partout, sous [OFL 1.1](fonts/OFL.txt).
 ## Textes de l'interface
 
 - En français, au tutoiement, sans jargon quand un mot courant existe.
+- Toujours en écriture inclusive, dans l'interface comme dans les autres textes. D'abord un mot qui ne genre personne (« les gens », « tes tables ») ; sinon le point médian (« Bisexuel·le ») ou un mot qui réunit les deux formes (« teufereuses »). Les noms de réglages et d'objets ne changent pas.
 - Un bouton dit ce qu'il fait : « Enregistrer… », « Importer un WAV ». Les points de suspension annoncent une étape de plus.
 - Une erreur dit ce qui s'est passé et ce qu'on peut faire.
 - Nombres à la française : virgule décimale, signe « − », espace avant l'unité (« −14,0 dB »).
