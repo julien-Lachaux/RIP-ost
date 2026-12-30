@@ -1,37 +1,48 @@
 //! Vue Modulation : matrice, enveloppes, LFO et mode de jeu.
 
-use egui::{Button, ComboBox, Rect, Response, RichText, ScrollArea, Ui, UiBuilder, vec2};
+use egui::{
+    Align2, Button, Color32, ComboBox, Direction, FontId, Layout, Rect, Response, RichText,
+    ScrollArea, Stroke, Ui, UiBuilder, vec2,
+};
 use nice_plug::prelude::*;
 
 use super::Cx;
-use super::controls::{Edge, at_right, focus_ring, menu_item, panel_at, set, slider, tab};
-use super::knob::Knob;
+use super::controls::{
+    Edge, LABEL, at_right, cell, focus_ring, heading, menu_item, panel_at, screen, segments, set,
+    slider, tab,
+};
+use super::knob::{DIAL, Knob};
 use super::screens;
 use crate::modulation::lfo::{Shape, Sync};
 use crate::modulation::{LFOS, ROUTES, Source, links};
+use crate::theme;
 
-const GAP: f32 = 12.0;
 const ROW: f32 = 32.0;
-/// Hauteur de la vue, entre l'en-tête et la barre du bas.
-const HEIGHT: f32 = 598.0;
-const MATRIX_HEIGHT: f32 = 348.0;
-const PLAY_WIDTH: f32 = 340.0;
+/// Hauteur d'une ligne de la matrice : les 16 tiennent sans défiler.
+const LINE: f32 = 28.0;
 /// Place du champ de saisie, après le curseur d'une quantité.
-const VALUE_WIDTH: f32 = 80.0;
-/// Hauteur des écrans.
-const SCREEN: f32 = 90.0;
+const VALUE_WIDTH: f32 = 64.0;
+/// Début et largeur des colonnes de la matrice.
+const COLUMNS: [(&str, f32, f32); 4] = [
+    ("Source", 7.0, 116.0),
+    ("Destination", 145.0, 166.0),
+    ("Quantité", 335.0, 270.0),
+    ("Retirer", 615.0, 50.0),
+];
 const ENVS: [&str; 4] = ["Env 1, ampli", "Filtres", "Env 2", "Env 3"];
+const LFO_NAMES: [&str; LFOS] = ["LFO 1", "LFO 2", "LFO 3", "LFO 4"];
+
+const EMPTY: &str = "Aucune liaison. Ajoute une ligne, ou fais glisser une source d’en bas sur un bouton de la vue Voix.";
 
 #[derive(Default)]
 pub struct State {
     /// Lignes à montrer même sans source : dans les réglages, rien ne les distingue d'un emplacement libre.
     open: [bool; ROUTES],
-    /// Enveloppe affichée, dans l'ordre de `ENVS`.
+    /// Enveloppe et LFO affichés, dans l'ordre des onglets.
     pub env: usize,
-    /// LFO affiché.
-    pub lfo: usize,
     /// Point de l'enveloppe tenu par la souris.
     pub handle: usize,
+    pub lfo: usize,
     /// Dernière position du crayon, pendant un geste.
     pub pencil: Option<[f32; 2]>,
     /// Case du dessin choisie au clavier.
@@ -39,26 +50,52 @@ pub struct State {
 }
 
 pub fn show(ui: &mut Ui, cx: &mut Cx) {
-    let area = ui.available_rect_before_wrap();
-    let area = area.with_max_y(area.top() + HEIGHT);
-    let (top, bottom) = area.split_top_bottom_at_y(area.top() + MATRIX_HEIGHT);
-    let bottom = bottom.with_min_y(bottom.top() + GAP);
-    let (left, play_area) = bottom.split_left_right_at_x(bottom.right() - PLAY_WIDTH);
-    let half = (left.width() - 2.0 * GAP) / 2.0;
-    let env_area = left.with_max_x(left.left() + half);
-    let lfo_area = env_area.translate(vec2(half + GAP, 0.0));
-    panel(ui, top, |ui| matrix(ui, cx));
-    panel(ui, env_area, |ui| envelopes(ui, cx));
-    panel(ui, lfo_area, |ui| lfos(ui, cx));
-    panel(ui, play_area, |ui| play(ui, cx));
-    ui.advance_cursor_after_rect(area);
+    let area = ui.max_rect();
+    let place = |x: f32, y: f32, width: f32, height: f32| {
+        Rect::from_min_size(area.min + vec2(x, y), vec2(width, height))
+    };
+    panel_at(ui, place(0.0, 0.0, 700.0, 590.0), Edge::Accent, |ui| {
+        matrix(ui, cx);
+    });
+
+    let display = place(708.0, 0.0, 576.0, 176.0);
+    let env = &mut cx.state.modulation.env;
+    titled(ui, display, "Enveloppe", 84.0, &ENVS, env);
+    screens::envelope(ui, cx, curve_in(display));
+    let knobs = place(708.0, 180.0, 576.0, 104.0);
+    panel_at(ui, knobs, Edge::Accent, |ui| envelope_knobs(ui, cx, knobs));
+
+    let display = place(708.0, 292.0, 576.0, 176.0);
+    let lfo = &mut cx.state.modulation.lfo;
+    titled(ui, display, "LFO", 64.0, &LFO_NAMES, lfo);
+    screens::lfo(ui, cx, curve_in(display));
+    let settings = place(708.0, 472.0, 576.0, 118.0);
+    panel_at(ui, settings, Edge::Accent, |ui| {
+        lfo_settings(ui, cx, settings);
+        play(ui, cx, settings);
+    });
 }
 
-fn panel(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui)) {
-    panel_at(ui, rect, Edge::Accent, |ui| {
-        ui.spacing_mut().item_spacing.y = 8.0;
-        add(ui);
+/// Écran avec son titre et ses onglets, larges de `width`.
+fn titled(ui: &mut Ui, rect: Rect, title: &str, width: f32, tabs: &[&str], selected: &mut usize) {
+    screen(ui, rect);
+    let line = rect.shrink2(vec2(8.0, 4.0));
+    inside(ui, line.with_min_x(rect.left() + 12.0), |ui| {
+        heading(ui, title, 23.0);
     });
+    // Les onglets se touchent : un point commun à deux voisins.
+    let count = tabs.len() as f32;
+    let left = line.right() - count * width + count - 1.0;
+    inside(ui, line.with_min_x(left), |ui| {
+        if let Some(i) = segments(ui, width, tabs, tabs, *selected) {
+            *selected = i;
+        }
+    });
+}
+
+/// Place de la courbe, sous le titre de l'écran.
+fn curve_in(screen: Rect) -> Rect {
+    Rect::from_min_size(screen.min + vec2(8.0, 38.0), vec2(560.0, 136.0))
 }
 
 fn inside(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui)) {
@@ -85,11 +122,14 @@ fn matrix(ui: &mut Ui, cx: &mut Cx) {
     let count = (0..ROUTES).filter(|&i| shown(open, i)).count();
     ui.horizontal(|ui| {
         ui.set_height(ROW);
-        ui.heading("Matrice de modulation");
-        ui.weak(format!("{count} sur {ROUTES}"));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let add = Button::new("Ajouter une liaison").min_size(vec2(0.0, ROW));
-            if ui.add_enabled(count < ROUTES, add).clicked()
+        heading(ui, "Liaisons", 24.0);
+        ui.weak(RichText::new(format!("{count} sur {ROUTES}")).size(15.0));
+        at_right(ui, |ui| {
+            let add = Button::new("+  Ajouter une liaison").min_size(vec2(150.0, ROW));
+            let response = ui.add_enabled(count < ROUTES, add);
+            focus_ring(ui, &response);
+            name(ui, &response, "Ajouter une liaison".into());
+            if response.clicked()
                 && let Some(i) = (0..ROUTES).find(|&i| !shown(open, i))
             {
                 links::remove(routes, setter, i);
@@ -98,25 +138,22 @@ fn matrix(ui: &mut Ui, cx: &mut Cx) {
         });
     });
 
-    let columns = |rect: Rect| {
-        let mut left = rect.left();
-        [0.24, 0.28, 0.40, 0.08].map(|part| {
-            let cell = rect
-                .with_min_x(left)
-                .with_max_x(left + part * rect.width() - GAP);
-            left += part * rect.width();
-            cell
+    ui.spacing_mut().item_spacing.y = 4.0;
+    let columns = |row: Rect| {
+        COLUMNS.map(|(_, x, width)| {
+            let min = row.min + vec2(x, 0.0);
+            Rect::from_min_size(min, vec2(width, row.height()))
         })
     };
     let (_, header) = ui.allocate_space(vec2(ui.available_width(), 18.0));
-    for (cell, title) in
-        columns(header)
-            .into_iter()
-            .zip(["Source", "Destination", "Quantité", "Retirer"])
-    {
+    for (cell, (title, ..)) in columns(header).into_iter().zip(COLUMNS) {
         inside(ui, cell, |ui| {
-            ui.weak(title);
+            ui.weak(RichText::new(title).size(LABEL));
         });
+    }
+    if count == 0 {
+        ui.add_space(8.0);
+        ui.weak(RichText::new(EMPTY).size(15.0));
     }
 
     let present = p.filters.each_ref().map(|f| f.present.value());
@@ -124,7 +161,7 @@ fn matrix(ui: &mut Ui, cx: &mut Cx) {
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         for i in (0..ROUTES).filter(|&i| shown(open, i)).collect::<Vec<_>>() {
             let route = &routes[i];
-            let (_, row) = ui.allocate_space(vec2(ui.available_width(), ROW));
+            let (_, row) = ui.allocate_space(vec2(ui.available_width(), LINE));
             let [source, dest, quantity, remove] = columns(row);
             let link = format!("{} vers {}", text(&route.source), text(&route.dest));
             inside(ui, source, |ui| {
@@ -142,6 +179,13 @@ fn matrix(ui: &mut Ui, cx: &mut Cx) {
             });
             inside(ui, quantity, |ui| {
                 ui.spacing_mut().slider_width = ui.available_width() - VALUE_WIDTH;
+                // Rail et poignée se voient sur le panneau dans tous les thèmes ; la valeur reste nue, comme les autres.
+                let theme = theme::current();
+                let quiet = &mut ui.visuals_mut().widgets.inactive;
+                quiet.bg_fill = theme.trk;
+                quiet.fg_stroke = Stroke::new(2.0, theme.ink);
+                quiet.weak_bg_fill = Color32::TRANSPARENT;
+                quiet.bg_stroke = Stroke::NONE;
                 // De -100 à 100 %, par pas de 1 %.
                 let response = ui
                     .horizontal_centered(|ui| slider(ui, setter, &route.amount, Some(1.0 / 200.0)))
@@ -149,7 +193,9 @@ fn matrix(ui: &mut Ui, cx: &mut Cx) {
                 name(ui, &response, format!("Quantité, {link}"));
             });
             inside(ui, remove, |ui| {
-                let response = ui.add_sized([ROW, ROW], Button::new(RichText::new("×").size(20.0)));
+                ui.spacing_mut().button_padding.y = 0.0;
+                let response =
+                    ui.add_sized([ROW, LINE], Button::new(RichText::new("×").size(22.0)));
                 focus_ring(ui, &response);
                 name(ui, &response, format!("Retirer {link}"));
                 if response.clicked() {
@@ -176,7 +222,7 @@ pub fn menu<T: Enum + PartialEq + Copy + 'static>(
 ) -> bool {
     let current = param.value();
     let mut changed = false;
-    ui.spacing_mut().interact_size.y = ROW;
+    ui.spacing_mut().interact_size.y = ui.available_height().clamp(LINE, ROW);
     let response = ComboBox::from_id_salt(id)
         .width(ui.available_width())
         .selected_text(text(param))
@@ -194,91 +240,86 @@ pub fn menu<T: Enum + PartialEq + Copy + 'static>(
     changed
 }
 
-/// Onglets d'un panneau.
-fn tabs<'a>(ui: &mut Ui, selected: &mut usize, titles: impl Iterator<Item = &'a str>) {
-    ui.spacing_mut().item_spacing.x = 4.0;
-    for (i, title) in titles.enumerate() {
-        if tab(ui, *selected == i, title).clicked() {
-            *selected = i;
-        }
+fn envelope_knobs(ui: &mut Ui, cx: &mut Cx, panel: Rect) {
+    const WIDTH: f32 = 120.0;
+    let env = screens::adsr(cx.params, cx.state.modulation.env);
+    let labels = ["Attaque", "Déclin", "Maintien", "Relâche"];
+    let gap = (panel.width() - 4.0 * WIDTH) / 5.0;
+    for (i, (label, param)) in labels.into_iter().zip(env).enumerate() {
+        let min = panel.min + vec2(gap + i as f32 * (WIDTH + gap), 9.0);
+        inside(ui, Rect::from_min_size(min, vec2(WIDTH, 90.0)), |ui| {
+            Knob::new(label, param).dial(DIAL).width(WIDTH).show(ui, cx);
+        });
     }
 }
 
-fn envelopes(ui: &mut Ui, cx: &mut Cx) {
-    let tab = &mut cx.state.modulation.env;
-    ui.horizontal(|ui| tabs(ui, tab, ENVS.into_iter()));
-    let env = screens::adsr(cx.params, *tab);
-
-    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), SCREEN));
-    screens::envelope(ui, cx, rect);
-
-    ui.columns(4, |columns| {
-        let labels = ["Attaque", "Déclin", "Maintien", "Relâche"];
-        for ((ui, label), param) in columns.iter_mut().zip(labels).zip(env) {
-            ui.vertical_centered(|ui| Knob::new(label, param).show(ui, cx));
-        }
-    });
-}
-
-fn lfos(ui: &mut Ui, cx: &mut Cx) {
+/// Réglages du LFO affiché.
+fn lfo_settings(ui: &mut Ui, cx: &mut Cx, panel: Rect) {
     let (p, setter) = (cx.params, cx.setter);
-    let state = &mut cx.state.modulation;
-    let titles = ["LFO 1", "LFO 2", "LFO 3", "LFO 4"];
-    const { assert!(LFOS == 4) };
-    ui.horizontal(|ui| {
-        tabs(ui, &mut state.lfo, titles.into_iter());
-        let shape = &p.modulation.lfos[state.lfo].shape;
-        let left = ui.available_width() - 148.0;
-        ui.add_space(left.max(0.0));
-        let shapes = (0..Shape::variants().len()).map(Shape::from_index);
-        let label = format!("Forme du {}", titles[state.lfo]);
-        menu(ui, setter, ("shape", state.lfo), label, shape, shapes);
-    });
-    let i = state.lfo;
-    let lfo = &p.modulation.lfos[i];
-    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), SCREEN));
-    screens::lfo(ui, cx, rect);
-
-    ui.columns(3, |columns| {
-        let [left, middle, right] = columns else {
-            return;
-        };
-        left.weak("Synchro");
-        let syncs = (0..Sync::variants().len()).map(Sync::from_index);
-        let label = format!("Synchro du {}", titles[i]);
-        menu(left, setter, ("sync", i), label, &lfo.sync, syncs);
+    let i = cx.state.modulation.lfo;
+    let (lfo, title) = (&p.modulation.lfos[i], LFO_NAMES[i]);
+    let place = |x: f32, y: f32, width: f32, height: f32| {
+        Rect::from_min_size(panel.min + vec2(x, y), vec2(width, height))
+    };
+    inside(ui, place(12.0, 15.0, 72.0, 90.0), |ui| {
         if lfo.sync.value() != Sync::Free {
-            middle.multiply_opacity(0.6);
+            // Assez clair pour garder un contraste de 4,5:1.
+            ui.multiply_opacity(0.65);
         }
-        middle.vertical_centered(|ui| Knob::new("Vitesse", &lfo.hz).show(ui, cx));
-        right.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let speed = Knob::new("Vitesse", &lfo.hz).dial(DIAL).width(72.0);
+        speed.show(ui, cx);
+    });
+    for (y, label) in [(16.0, "Forme"), (56.0, "Synchro")] {
+        let at = place(90.0, y, 0.0, ROW).left_center();
+        let font = FontId::proportional(LABEL);
+        let color = theme::current().mut_;
+        ui.painter()
+            .text(at, Align2::LEFT_CENTER, label, font, color);
+    }
+    inside(ui, place(144.0, 16.0, 126.0, ROW), |ui| {
+        let shapes = (0..Shape::variants().len()).map(Shape::from_index);
+        let label = format!("Forme du {title}");
+        menu(ui, setter, ("shape", i), label, &lfo.shape, shapes);
+    });
+    inside(ui, place(144.0, 56.0, 126.0, ROW), |ui| {
+        let syncs = (0..Sync::variants().len()).map(Sync::from_index);
+        let label = format!("Synchro du {title}");
+        menu(ui, setter, ("sync", i), label, &lfo.sync, syncs);
+    });
+    inside(ui, place(276.0, 16.0, 104.0, 90.0), |ui| {
+        cell(ui, 104.0, "Relance par note", |ui| {
             let on = lfo.retrigger.value();
-            if tab(ui, on, "Relance par note").clicked() {
+            let button = |ui: &mut Ui| tab(ui, on, if on { "Oui" } else { "Non" });
+            let layout = Layout::centered_and_justified(Direction::TopDown);
+            let size = vec2(72.0, ROW);
+            let response = ui.allocate_ui_with_layout(size, layout, button).inner;
+            name(ui, &response, format!("Relance par note du {title}"));
+            if response.clicked() {
                 set(setter, &lfo.retrigger, !on);
             }
         });
     });
 }
 
-fn play(ui: &mut Ui, cx: &mut Cx) {
+/// Glissando et mode de jeu, après un trait.
+fn play(ui: &mut Ui, cx: &mut Cx, panel: Rect) {
     let (p, setter) = (cx.params, cx.setter);
-    ui.heading("Jeu");
-    let (_, rest) = ui.allocate_space(ui.available_size());
-    let (knob, mode) = rest.split_top_bottom_at_y(rest.bottom() - ROW);
-    inside(ui, knob.shrink2(vec2(0.0, 24.0)), |ui| {
-        ui.vertical_centered(|ui| Knob::new("Glissando", &p.glide).show(ui, cx));
+    let line = Stroke::new(2.0, theme::current().edge);
+    let height = panel.top() + 12.0..=panel.bottom() - 14.0;
+    ui.painter().vline(panel.left() + 391.0, height, line);
+    let place =
+        |x: f32, y: f32, width: f32| Rect::from_min_size(panel.min + vec2(x, y), vec2(width, 90.0));
+    inside(ui, place(402.0, 15.0, 72.0), |ui| {
+        let glide = Knob::new("Glissando", &p.glide).dial(DIAL).width(72.0);
+        glide.show(ui, cx);
     });
-    inside(ui, mode, |ui| {
-        ui.horizontal(|ui| {
-            ui.weak("Mode de jeu");
-            at_right(ui, |ui| {
-                for (mono, title) in [(false, "Poly"), (true, "Mono")] {
-                    let on = p.mono.value() == mono;
-                    if tab(ui, on, title).clicked() && !on {
-                        set(setter, &p.mono, mono);
-                    }
-                }
-            });
+    inside(ui, place(480.0, 16.0, 80.0), |ui| {
+        cell(ui, 80.0, "Mode de jeu", |ui| {
+            let names = ["Mode de jeu, poly", "Mode de jeu, mono"];
+            let chosen = usize::from(p.mono.value());
+            if let Some(i) = segments(ui, 40.0, &["Poly", "Mono"], &names, chosen) {
+                set(setter, &p.mono, i == 1);
+            }
         });
     });
 }
@@ -303,7 +344,7 @@ mod tests {
     use crate::params::SynthParams;
 
     /// Taille de la vue dans la fenêtre par défaut.
-    const SIZE: egui::Vec2 = vec2(1248.0, HEIGHT);
+    const SIZE: egui::Vec2 = vec2(1284.0, 590.0);
 
     /// La vue ouverte dans une fenêtre factice.
     struct Window {
@@ -468,6 +509,14 @@ mod tests {
         }
         w.frame(vec![]);
         assert!(w.find("16 sur 16").is_some());
+        // Toutes les lignes sont visibles sans défiler.
+        let removes = w
+            .nodes
+            .iter()
+            .filter(|node| node.0.starts_with("Retirer Macro 1"));
+        let bottoms: Vec<f32> = removes.map(|node| node.2.bottom()).collect();
+        assert_eq!(bottoms.len(), ROUTES);
+        assert!(bottoms.iter().all(|&b| b <= SIZE.y - 10.0), "{bottoms:?}");
         let disabled =
             |node: &(String, Role, Rect, bool)| node.0 == "Ajouter une liaison" && node.3;
         assert!(w.nodes.iter().any(disabled));
@@ -522,12 +571,10 @@ mod tests {
     #[test]
     fn un_point_d_enveloppe_se_deplace_en_un_seul_geste() {
         let mut w = Window::open();
-        let tab = w.rect("Env 2");
         w.click("Env 2");
         let env = |w: &Window| adsr(&w.p, 2).map(|param| param.unmodulated_normalized_value());
         let before = env(&w);
-        let width = (SIZE.x - PLAY_WIDTH - 2.0 * GAP) / 2.0 - 24.0;
-        let display = Rect::from_min_size(pos2(12.0, tab.bottom() + 8.0), vec2(width, SCREEN));
+        let display = curve_in(Rect::from_min_size(pos2(708.0, 0.0), vec2(576.0, 176.0)));
         let [x, y] = handles(before)[1];
         let from = display.min + vec2(x, y) * display.size() / vec2(DISPLAY[0], DISPLAY[1]);
         w.gestures();
@@ -572,9 +619,9 @@ mod tests {
     #[test]
     fn le_mode_de_jeu_et_la_relance_se_changent() {
         let mut w = Window::open();
-        w.click("Mono");
+        w.click("Mode de jeu, mono");
         assert!(w.p.mono.value());
-        w.click("Poly");
+        w.click("Mode de jeu, poly");
         assert!(!w.p.mono.value());
         assert!(w.p.modulation.lfos[0].retrigger.value());
         w.click("Relance par note");
