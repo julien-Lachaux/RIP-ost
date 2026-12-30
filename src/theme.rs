@@ -258,7 +258,7 @@ pub fn contrast(a: Color32, b: Color32) -> f32 {
 
 /// Indice dans `THEMES`, commun à toutes les fenêtres RIP-ost du même hôte.
 static CURRENT: LazyLock<AtomicUsize> =
-    LazyLock::new(|| AtomicUsize::new(preference("theme").map_or(0, |path| load(&path))));
+    LazyLock::new(|| AtomicUsize::new(preference("drapeau").map_or(0, |path| load(&path))));
 
 /// Faux quand l'utilisateur a coupé l'animation des réglages modulés.
 static ANIMATED: LazyLock<AtomicBool> = LazyLock::new(|| {
@@ -287,11 +287,12 @@ pub fn current() -> &'static Theme {
 pub fn select(index: usize) -> Result<(), String> {
     let theme = &THEMES[index];
     CURRENT.store(index, Ordering::Relaxed);
-    let path = preference("theme").ok_or("dossier personnel introuvable")?;
+    let path = preference("drapeau").ok_or("dossier personnel introuvable")?;
     store(&path, theme.key)
 }
 
-/// `~/.config/rip-ost/theme` ou `animation`, par défaut sous Linux. Le premier contient la clé du thème.
+/// `~/.config/rip-ost/drapeau` ou `animation`, par défaut sous Linux. Le premier contient la clé du thème. Avant la 1.0,
+/// il s'appelait `theme` : ses clés `gris` et `nb` désignaient d'autres thèmes.
 fn preference(name: &str) -> Option<PathBuf> {
     Some(wavetables::home_dir("XDG_CONFIG_HOME", ".config")?.join(name))
 }
@@ -423,7 +424,7 @@ mod tests {
     fn le_choix_est_relu_et_un_fichier_abime_donne_le_theme_par_defaut() {
         let dir = std::env::temp_dir().join(format!("rip-ost-theme-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        let path = dir.join("rip-ost/theme");
+        let path = dir.join("rip-ost/drapeau");
         assert_eq!(load(&path), 0, "fichier absent");
         for (i, theme) in THEMES.iter().enumerate() {
             store(&path, theme.key).unwrap();
