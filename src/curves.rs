@@ -92,113 +92,9 @@ pub fn noise(kind: NoiseKind) -> [f32; BARS] {
     bars(&sound)
 }
 
-/// Enveloppe avec délai, dessinée d'après la position des boutons, de 0 à 1 : une durée courte reste visible.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Envelope {
-    pub delay: f32,
-    pub attack: f32,
-    pub decay: f32,
-    pub sustain: f32,
-    pub release: f32,
-}
-
-/// Points à déplacer sur la courbe.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Handle {
-    Delay,
-    Attack,
-    /// Horizontalement le déclin, verticalement le maintien.
-    Decay,
-    Release,
-}
-
-/// Proportions de la maquette, pour un cadre de 292 sur 62.
-const FRAME: Point = [292.0, 62.0];
-const LEFT: f32 = 10.0 / FRAME[0];
-/// Largeur d'une durée à son maximum.
-const SPAN: f32 = 63.0 / FRAME[0];
-/// Largeur du palier de maintien.
-const HOLD: f32 = 24.0 / FRAME[0];
-const BASE: f32 = 56.0 / FRAME[1];
-const HEIGHT: f32 = 48.0 / FRAME[1];
-
-impl Envelope {
-    pub fn handles(&self) -> [(Handle, Point); 4] {
-        let start = LEFT + self.delay * SPAN;
-        let top = start + self.attack * SPAN;
-        let hold = top + self.decay * SPAN;
-        let end = hold + HOLD + self.release * SPAN;
-        [
-            (Handle::Delay, [start, BASE]),
-            (Handle::Attack, [top, BASE - HEIGHT]),
-            (Handle::Decay, [hold, BASE - HEIGHT * self.sustain]),
-            (Handle::Release, [end, BASE]),
-        ]
-    }
-
-    pub fn curve(&self) -> Vec<Point> {
-        const STEPS: usize = 16;
-        let [(_, start), (_, top), (_, hold), (_, end)] = self.handles();
-        let plateau = [hold[0] + HOLD, hold[1]];
-        let mut points = vec![[LEFT, BASE], start, top];
-        // Chute rapide puis lente, comme le son : courbe de Bézier dont le point de contrôle est déjà au niveau visé.
-        let mut fall = |from: Point, to: Point| {
-            let control = [from[0] + 0.25 * (to[0] - from[0]), to[1]];
-            points.extend((1..=STEPS).map(|i| {
-                let t = i as f32 / STEPS as f32;
-                [0, 1].map(|c| {
-                    let a = from[c] + (control[c] - from[c]) * t;
-                    let b = control[c] + (to[c] - control[c]) * t;
-                    a + (b - a) * t
-                })
-            }));
-        };
-        fall(top, hold);
-        fall(plateau, end);
-        points
-    }
-
-    /// Point le plus proche, le premier s'ils sont confondus.
-    pub fn nearest(&self, at: Point) -> Handle {
-        let distance = |p: Point| (0..2).map(|c| ((p[c] - at[c]) * FRAME[c]).powi(2)).sum();
-        let mut best = (Handle::Delay, f32::INFINITY);
-        for (handle, point) in self.handles() {
-            let d: f32 = distance(point);
-            if d < best.1 {
-                best = (handle, d);
-            }
-        }
-        best.0
-    }
-
-    /// Réglages après déplacement d'un point. Les autres durées ne changent pas.
-    pub fn drag(mut self, handle: Handle, [x, y]: Point) -> Self {
-        let [(_, start), (_, top), (_, hold), _] = self.handles();
-        let time = |from: f32| ((x - from) / SPAN).clamp(0.0, 1.0);
-        match handle {
-            Handle::Delay => self.delay = time(LEFT),
-            Handle::Attack => self.attack = time(start[0]),
-            Handle::Decay => {
-                self.decay = time(top[0]);
-                self.sustain = ((BASE - y) / HEIGHT).clamp(0.0, 1.0);
-            }
-            Handle::Release => self.release = time(hold[0] + HOLD),
-        }
-        self
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const ENV: Envelope = Envelope {
-        delay: 0.2,
-        attack: 0.3,
-        decay: 0.5,
-        sustain: 0.6,
-        release: 0.4,
-    };
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-4
@@ -285,42 +181,5 @@ mod tests {
         assert!(rough(NoiseKind::White) > rough(NoiseKind::Pink));
         assert!(noise(NoiseKind::Brown) != noise(NoiseKind::Pink));
         assert_eq!(noise(NoiseKind::Sample), [0.0; BARS]);
-    }
-
-    #[test]
-    fn deplacer_un_point_de_l_enveloppe_regle_sa_valeur() {
-        for (handle, point) in ENV.handles() {
-            assert_eq!(ENV.nearest(point), handle);
-            // Un point relâché où il était ne change rien.
-            let same = ENV.drag(handle, point);
-            let values = |e: Envelope| [e.delay, e.attack, e.decay, e.sustain, e.release];
-            assert!((0..5).all(|i| close(values(same)[i], values(ENV)[i])));
-            // Hors du cadre, les réglages restent bornés.
-            for far in [[-9.0, -9.0], [9.0, 9.0]] {
-                let e = ENV.drag(handle, far);
-                assert!(values(e).iter().all(|v| (0.0..=1.0).contains(v)));
-            }
-        }
-        let e = ENV.drag(Handle::Decay, [0.5, BASE]);
-        assert_eq!((e.sustain, e.attack, e.release), (0.0, 0.3, 0.4));
-    }
-
-    #[test]
-    fn la_courbe_de_l_enveloppe_passe_par_ses_points_et_tient_dans_le_cadre() {
-        let full = Envelope {
-            delay: 1.0,
-            attack: 1.0,
-            decay: 1.0,
-            sustain: 1.0,
-            release: 1.0,
-        };
-        for env in [ENV, full] {
-            let curve = env.curve();
-            for (_, p) in env.handles() {
-                assert!(curve.iter().any(|q| close(q[0], p[0]) && close(q[1], p[1])));
-            }
-            assert!(curve.is_sorted_by(|a, b| a[0] <= b[0] + 1e-6));
-            assert!(curve.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
-        }
     }
 }

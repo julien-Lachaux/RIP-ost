@@ -888,42 +888,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn des_pointes_signalent_les_filtres_caches() {
-        let context = GuiContext::new(Arc::new(Host::default()));
-        let p = SynthParams::default();
-        // Traits en pointe, hauts de 10, dans la ligne des numéros de filtre.
-        let tips = |count: usize| {
-            for f in 1..count {
-                voix::add_filter(&p, &context.param_setter(), f);
-            }
-            let ctx = egui::Context::default();
-            dress(&ctx);
-            let mut state = State::new(Browser::new(None));
-            let mut shapes = Vec::new();
-            for _ in 0..3 {
-                let input = RawInput {
-                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, HEIGHT))),
-                    ..Default::default()
-                };
-                let mut output = ctx.run_ui(input, |ui| draw(ui, &p, &context, &mut state));
-                output.textures_delta.clear();
-                shapes = output.shapes;
-            }
-            let row = Rect::from_min_max(pos2(1128.0, VIEW.top()), pos2(WIDTH, VIEW.top() + 44.0));
-            let tip = |s: &&egui::epaint::ClippedShape| match &s.shape {
-                egui::Shape::Path(path) => {
-                    path.points.len() == 3 && path.points.iter().all(|p| row.contains(*p))
-                }
-                _ => false,
-            };
-            shapes.iter().filter(tip).count()
-        };
-        assert_eq!(tips(3), 0);
-        // Le premier filtre est affiché : les autres sont à droite.
-        assert_eq!(tips(FILTERS), 1);
-    }
-
     /// Couleur unie dessinée en dernier sous le point `at`, avant la forme `before`.
     fn ground(shapes: &[egui::epaint::ClippedShape], before: usize, at: Pos2) -> egui::Color32 {
         let filled = shapes[..before].iter().rev().find_map(|s| match &s.shape {
@@ -952,17 +916,21 @@ mod tests {
         let mut faults = Vec::new();
         // Éléments des vues : les fenêtres de presets, essayées en dernier, les bloquent.
         let mut behind = Vec::new();
-        let views = VIEWS.map(|(view, name)| (view, name, None));
-        let dialogs = [
-            (View::Voix, "Navigateur de presets", Some(Dialog::Browse)),
-            (View::Voix, "Enregistrement", Some(Dialog::Save)),
+        // La vue Voix change avec la source : un oscillateur, le sub ou un bruit.
+        let views = VIEWS.map(|(view, name)| (view, name, 0, None));
+        let others = [
+            (View::Voix, "Voix, sub", 3, None),
+            (View::Voix, "Voix, bruit", 4, None),
+            (View::Voix, "Navigateur de presets", 0, Some(Dialog::Browse)),
+            (View::Voix, "Enregistrement", 0, Some(Dialog::Save)),
         ];
-        for (view, view_name, dialog) in views.into_iter().chain(dialogs) {
+        for (view, view_name, source, dialog) in views.into_iter().chain(others) {
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
             dress(&ctx);
             let mut state = State::new(Browser::new(None));
             state.view = view;
+            state.voix.source = source;
             state.browser.dialog = dialog;
             let mut time = 0.0;
             let mut frame = |events| {
