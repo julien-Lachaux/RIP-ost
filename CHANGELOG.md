@@ -18,6 +18,13 @@ Première version de RIP-ost, synthétiseur wavetable en VST3 et CLAP. Elle est 
 - Cinq vues : Voix, Tables, Effets, Modulation, Réglages. Douze thèmes, taille de 60 à 200 %.
 - Tout s'utilise au clavier, avec un focus visible et des textes contrastés.
 
+**Les systèmes**
+
+- Linux et Windows 10 ou 11 en x86-64, macOS sur processeurs Apple et Intel.
+- Sous Windows et macOS, le plugin passe les tests et les validateurs, mais n'a pas encore été essayé dans un vrai logiciel de musique.
+- Il n'est ni signé sous Windows, ni notarisé par Apple : voir l'installation dans le README.
+- Pas de version Audio Unit, donc pas de Logic Pro ni de GarageBand. Pas de version native pour Windows sur ARM.
+
 **Limites connues**
 
 - La source et la destination des liaisons, le mode de déformation, le type des filtres et la forme des LFO ne s'automatisent pas depuis l'hôte. Ils se règlent dans la fenêtre et sont gardés dans les projets et les presets. Ces listes vont s'allonger dans les prochaines versions, et cela aurait décalé l'automation des projets existants.

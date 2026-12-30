@@ -13,7 +13,7 @@ use nice_plug::plugin::{ParamValue, PluginState};
 
 use crate::dsp::Wavetable;
 use crate::params::SynthParams;
-use crate::wavetables;
+use crate::wavetables::{self, FORBIDDEN};
 
 /// Champ du projet qui n'entre pas dans un preset : la taille de la fenêtre.
 const WINDOW: &str = "zoom";
@@ -91,7 +91,7 @@ unsafe fn checked(ptr: ParamPtr, value: Option<ParamValue>) -> ParamValue {
     }
 }
 
-/// `$XDG_DATA_HOME/rip-ost/presets`, à côté du dossier des wavetables.
+/// `~/.local/share/rip-ost/presets` sous Linux, à côté du dossier des wavetables.
 pub fn user_dir() -> Option<PathBuf> {
     Some(wavetables::user_dir::<Wavetable>()?.with_file_name("presets"))
 }
@@ -173,9 +173,12 @@ fn check_name(name: &str) -> Result<&str, String> {
         Err("donne un nom au preset".into())
     } else if name.len() > MAX_NAME_BYTES {
         Err("nom trop long".into())
-    } else if name.starts_with('.') || name.contains(|c: char| c.is_control() || "/\\".contains(c))
+    } else if name.starts_with('.')
+        || name.contains(|c: char| c.is_control() || FORBIDDEN.contains(c))
     {
-        Err("un nom ne commence pas par un point et ne contient ni / ni \\".into())
+        Err(format!(
+            "un nom ne commence pas par un point et ne contient aucun de ces caractères : {FORBIDDEN}"
+        ))
     } else {
         Ok(name)
     }
@@ -341,7 +344,10 @@ mod tests {
         let long = "a".repeat(MAX_NAME_BYTES + 1);
         for name in [
             "", "  ", "..", "../x", "/tmp/x", "a/b", "a\\b", ".x", "a\0b", "a\nb", &long,
-        ] {
+        ]
+        .into_iter()
+        .chain(cfg!(windows).then_some("C:x"))
+        {
             assert!(save(&dir.0, name, &state, true).is_err(), "{name:?}");
             assert!(load(&dir.0, name).is_err(), "{name:?}");
         }

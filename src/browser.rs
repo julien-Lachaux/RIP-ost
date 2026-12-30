@@ -540,7 +540,7 @@ impl Browser {
     fn dir(&self) -> Result<PathBuf, String> {
         self.dir
             .clone()
-            .ok_or_else(|| "dossier personnel introuvable (HOME)".into())
+            .ok_or_else(|| "dossier personnel introuvable".into())
     }
 }
 

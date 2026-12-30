@@ -5,7 +5,7 @@
 </picture>
 </h1>
 
-Synthétiseur wavetable polyphonique pour Linux, en VST3 et CLAP. Il vise [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
+Synthétiseur wavetable polyphonique pour Linux, Windows et macOS, en VST3 et CLAP. Il vise d'abord [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
 - Trois oscillateurs wavetable, un sub et deux bruits, 16 voix, unisson jusqu'à 8.
 - 54 tables d'ondes fournies, import de fichiers WAV et éditeur.
@@ -39,6 +39,50 @@ rm -r ~/.clap/RIP-ost.clap ~/.vst3/RIP-ost.vst3
 ```
 
 Tes presets, tes tables et tes samples restent dans `~/.local/share/rip-ost`, et le thème choisi dans `~/.config/rip-ost`. Supprime ces dossiers seulement si tu n'en veux plus.
+
+### Windows
+
+Windows 10 ou 11, 64 bits. Le plugin est compilé pour x86-64 : sur un PC ARM, il lui faut un hôte x86-64, que Windows émule.
+
+Télécharge `rip-ost-1.0.0-windows-x86_64.zip` sur la [page des versions](https://github.com/julien-Lachaux/RIP-ost/releases) et décompresse-le, puis copie `RIP-ost.clap` dans `C:\Program Files\Common Files\CLAP` et le dossier `RIP-ost.vst3` dans `C:\Program Files\Common Files\VST3`. Windows demande un accès administrateur.
+
+L'archive n'est pas signée. Si Windows bloque le plugin, fais un clic droit sur le `.zip` avant de le décompresser, puis Propriétés, « Débloquer ».
+
+Pour désinstaller, supprime `RIP-ost.clap` et `RIP-ost.vst3` de ces deux dossiers.
+
+### macOS
+
+Un seul plugin pour les processeurs Apple et Intel. Télécharge `rip-ost-1.0.0-macos-universel.zip` et `SHA256SUMS` sur la [page des versions](https://github.com/julien-Lachaux/RIP-ost/releases), ouvre le Terminal dans le même dossier, puis :
+
+```sh
+shasum -a 256 --ignore-missing -c SHA256SUMS
+unzip rip-ost-1.0.0-macos-universel.zip
+cd rip-ost-1.0.0-macos-universel
+mkdir -p ~/Library/Audio/Plug-Ins/CLAP ~/Library/Audio/Plug-Ins/VST3
+cp -R RIP-ost.clap ~/Library/Audio/Plug-Ins/CLAP/
+cp -R RIP-ost.vst3 ~/Library/Audio/Plug-Ins/VST3/
+xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/RIP-ost.clap ~/Library/Audio/Plug-Ins/VST3/RIP-ost.vst3
+```
+
+La dernière commande est nécessaire : le plugin n'est pas notarisé par Apple, et macOS refuse de le charger tant qu'il est marqué comme téléchargé. La première doit répondre `OK`. Si Safari a déjà décompressé le fichier, commence à la ligne `cd`.
+
+Pour désinstaller :
+
+```sh
+rm -r ~/Library/Audio/Plug-Ins/CLAP/RIP-ost.clap ~/Library/Audio/Plug-Ins/VST3/RIP-ost.vst3
+```
+
+Logic Pro et GarageBand ne lisent que le format Audio Unit, que RIP-ost ne propose pas.
+
+### Où sont tes fichiers
+
+| Système | Presets, wavetables, samples et thème |
+|---|---|
+| Linux | `~/.local/share/rip-ost`, et `~/.config/rip-ost` pour le thème |
+| Windows | `%APPDATA%\rip-ost` |
+| macOS | `~/Library/Application Support/rip-ost` |
+
+Désinstaller le plugin ne les efface pas. Pour repartir de zéro, supprime ces dossiers. La suite de ce document donne les chemins de Linux.
 
 ## Compiler
 
@@ -160,7 +204,7 @@ RUSTC_BOOTSTRAP=1 cargo fuzz run --target x86_64-unknown-linux-gnu preset fuzz/c
 
 ## Préparer une archive
 
-`scripts/archive.sh` compile les plugins et range l'archive et `SHA256SUMS` dans `target/dist/`, avec les licences des dépendances. Il faut [cargo-about](https://github.com/EmbarkStudios/cargo-about). La CI le lance à chaque passage et garde le résultat 14 jours (`archive-linux`).
+`scripts/archive.sh` compile les plugins pour le système courant et range l'archive et `SHA256SUMS` dans `target/dist/`, avec les licences des dépendances. Sous Windows, lance-le depuis Git Bash. Il faut [cargo-about](https://github.com/EmbarkStudios/cargo-about). La CI le lance à chaque passage et garde le résultat 14 jours (`archive-linux`, `archive-windows`, `archive-macos`). Rien n'est publié automatiquement.
 
 Pour publier : change la version dans `Cargo.toml`, ajoute ses notes à `CHANGELOG.md`, fusionne `develop` dans `main`, puis pose le tag `v1.2.3` sur `main`. Si tous les contrôles passent, la CI prépare une release en brouillon avec les archives. Il reste à la relire et à la publier sur GitHub.
 

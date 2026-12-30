@@ -15,7 +15,7 @@ Quatre versions d'essai validées par Julien dans Lemon Studio, la dernière le 
 - [x] Identifiants et format d'état figés, vérifiés par un test
 - [x] Licence : GPLv3 ou ultérieure, choisie par Julien le 30 décembre 2026
 - [ ] Pas encore vérifié : le delay au tempo dans un hôte (le calcul de la durée est testé)
-- [ ] Versions Windows et Mac (en cours)
+- [x] Versions Windows et Mac (Apple et Intel), testées et validées par la CI. Pas encore essayées dans un vrai logiciel de musique
 - [ ] Version 1.0.0 publiée, avec une archive par système
 
 ## Jalon 0 : squelette (fait)

@@ -41,6 +41,77 @@ jobs:
             target/dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
+  # VST3 et CLAP pour Windows et macOS : tests, validateurs, puis une archive par système.
+  bureau:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, archive: windows }
+          - { os: macos-15, archive: macos }
+          # Même plugin universel, validé sur un processeur Intel.
+          - { os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: cargo test --locked
+      - name: Préparer macOS
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          # Absent des machines ARM : cargo-about et clap-validator s'y installent.
+          mkdir -p ~/.cargo/bin
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Installer cargo-about
+        env:
+          TARGET: ${{ runner.os == 'Windows' && 'x86_64-pc-windows-msvc' || 'aarch64-apple-darwin' }}
+          SUM: ${{ runner.os == 'Windows' && '9e2942533ef1c592c4a70bdb384cae1550a3f5fc9ae40379b6662e3d2f16fe02' || '45520df8680978a6e7c4023ace0e3f311c73efc208cd68e5a7f4ed4822fa0349' }}
+        if: matrix.archive
+        run: |
+          curl -fsSL -o about.tar.gz "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-$TARGET.tar.gz"
+          [ "$RUNNER_OS" = Windows ] || sha256sum() { shasum -a 256 "$@"; }
+          echo "$SUM  about.tar.gz" | sha256sum -c
+          tar xf about.tar.gz && mv "cargo-about-0.9.3-$TARGET"/cargo-about* ~/.cargo/bin/
+      - name: Compiler et préparer l'archive
+        if: matrix.archive
+        run: scripts/archive.sh
+      - name: Compiler
+        if: ${{ !matrix.archive }}
+        run: cargo xtask bundle-universal rip-ost --release --locked
+      - name: Valider le CLAP
+        run: |
+          cargo install --locked --git https://github.com/free-audio/clap-validator --rev 1ca4c22f3214089d8c422a8df096d977adfe7ce7
+          clap-validator validate target/bundled/RIP-ost.clap
+      - name: Valider le VST3
+        env:
+          SYSTEM: ${{ runner.os }}
+          SUM: ${{ runner.os == 'Windows' && 'c08e61ce3b96db41636f8ec7e76f4c7e2c13ebdac7fa1b5a1f52b4f32ec715ab' || '3c4c533bda0c5059eea3ddaea752d757ee2025041f0f47e6bcb0e87f6082b29f' }}
+        run: |
+          curl -fsSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_$SYSTEM.zip"
+          [ "$RUNNER_OS" = Windows ] || sha256sum() { shasum -a 256 "$@"; }
+          echo "$SUM  pluginval.zip" | sha256sum -c
+          if [ "$SYSTEM" = Windows ]; then
+            7z x -bso0 pluginval.zip
+            pluginval=./pluginval.exe
+          else
+            unzip -q pluginval.zip
+            pluginval=pluginval.app/Contents/MacOS/pluginval
+          fi
+          "$pluginval" --strictness-level 8 --validate "$PWD/target/bundled/RIP-ost.vst3"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.archive
+        with:
+          name: archive-${{ matrix.archive }}
+          path: |
+            target/dist/*.zip
+            target/dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
   audit:
     runs-on: ubuntu-24.04
     steps:
@@ -72,7 +143,7 @@ jobs:
           cargo fuzz run --target x86_64-unknown-linux-gnu preset fuzz/corpus/preset presets -- -max_total_time=60
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, audit, fuzz]
+    needs: [test, bureau, audit, fuzz]
     runs-on: ubuntu-24.04
     permissions:
       actions: read
