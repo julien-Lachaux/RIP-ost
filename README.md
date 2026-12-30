@@ -82,6 +82,8 @@ Dans FL Studio (2024.1 ou plus récent pour le CLAP), ouvre Options > Manage plu
 
 L'archive n'est pas signée. Si Windows bloque le plugin, fais un clic droit sur le `.zip` avant de le décompresser, puis Propriétés, « Débloquer ».
 
+Si Windows affiche que le plugin « n'est pas conçu pour s'exécuter sous Windows ou contient une erreur » avec le code `0xc0e90002`, c'est le [Contrôle intelligent des applications](https://support.microsoft.com/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003) de Windows 11 qui refuse un plugin non signé. « Débloquer » peut ne pas suffire, et Windows ne permet pas d'autoriser un seul fichier : il faut attendre une version signée, ou désactiver cette protection pour tout le PC, ce qui le rend moins sûr.
+
 Pour désinstaller, supprime `RIP-ost.clap` et `RIP-ost.vst3` de ces deux dossiers.
 
 ### macOS
