@@ -278,7 +278,17 @@ pub fn animate(on: bool) -> Result<(), String> {
     store(&path, if on { "oui" } else { OFF })
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Thème essayé par un test, sans toucher aux autres tests ni au fichier de préférence.
+    pub static TRIED: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
 pub fn current() -> &'static Theme {
+    #[cfg(test)]
+    if let Some(index) = TRIED.get() {
+        return &THEMES[index];
+    }
     &THEMES[CURRENT.load(Ordering::Relaxed)]
 }
 

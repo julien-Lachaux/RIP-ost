@@ -1,18 +1,22 @@
-//! Vue Effets : à gauche la chaîne affichée, ses sources et sa liste d'effets ; à droite les réglages de chaque effet.
+//! Vue Effets : à gauche la chaîne de chaque source ; en haut la chaîne affichée, de gauche à droite dans l'ordre du son ;
+//! dessous l'effet choisi, et les effets à ajouter.
 
 use std::time::Duration;
 
+use egui::accesskit::Live;
 use egui::{
-    Align, Button, Color32, ComboBox, Label, Layout, Rect, Response, RichText, Role, ScrollArea,
-    Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, accesskit::Live, pos2, vec2,
+    Align, Button, Color32, ComboBox, CursorIcon, FontFamily, FontId, Label, Layout, Painter, Rect,
+    Response, RichText, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 use nice_plug::prelude::*;
 
 use super::Cx;
-use super::controls::LABEL;
-use super::controls::{Edge, at_right, control, menu_item, panel_at, set, subtitle};
+use super::controls::{
+    CELL, Card, Edge, LABEL, STRONG, at_right, cell, focus_ring, heading, menu_item, panel_at,
+    power, screen, set, slider, tab,
+};
 use super::knob::Knob;
-use super::modulation::menu;
 use crate::dsp::SOURCES;
 use crate::effects::{CHAINS, COPIES, Kind};
 use crate::effects_edit::{self as edit, Copy};
@@ -23,14 +27,19 @@ use crate::params::SynthParams;
 use crate::theme;
 
 const SOURCE_NAMES: [&str; SOURCES] = ["Osc 1", "Osc 2", "Osc 3", "Sub", "Bruit 1", "Bruit 2"];
-/// Hauteur de la vue dans la fenêtre.
-const HEIGHT: f32 = 598.0;
-const MENU: f32 = 320.0;
-const CARD: f32 = 110.0;
-/// Hauteur des contrôles, et largeur des boutons carrés.
+/// Places dans la vue : la chaîne, l'effet choisi, puis les effets à ajouter.
+const CHAIN: [Vec2; 2] = [vec2(184.0, 0.0), vec2(1100.0, 204.0)];
+const EFFECT: [Vec2; 2] = [vec2(184.0, 212.0), vec2(908.0, 378.0)];
+const ADD: [Vec2; 2] = [vec2(1100.0, 212.0), vec2(184.0, 378.0)];
+/// Carte d'un effet dans la chaîne, puis la hauteur de ses boutons.
+const CARD: Vec2 = vec2(146.0, 86.0);
+const SMALL: f32 = 28.0;
+/// Hauteur des autres contrôles, et largeur des boutons carrés.
 const SIZE: f32 = 32.0;
-const NARROW: f32 = 28.0;
-const GAP: f32 = 12.0;
+/// Case d'un réglage de l'effet choisi, haute d'un bouton rotatif de 72.
+const SLOT: Vec2 = vec2(140.0, 114.0);
+/// Opacité d'un réglage sans effet pour l'instant : l'étiquette garde un contraste de 4,5:1.
+const IDLE: f32 = 0.7;
 
 /// Ce que la vue retient entre deux images.
 #[derive(Default)]
@@ -48,16 +57,15 @@ pub struct State {
 #[derive(Clone, PartialEq)]
 enum Focus {
     Chain(i32),
-    Up(Copy),
-    Down(Copy),
+    Left(Copy),
+    Right(Copy),
     Delete(Copy),
     Add,
 }
 
 pub fn show(ui: &mut Ui, cx: &mut Cx) {
-    let area = ui.available_rect_before_wrap();
-    let area = area.with_max_y(area.bottom().min(area.top() + HEIGHT));
-    let (menu, stack) = area.split_left_right_at_x(area.left() + MENU);
+    let view = ui.max_rect();
+    let place = |[min, size]: [Vec2; 2]| Rect::from_min_size(view.min + min, size);
     let used = edit::chains(cx.params);
     // Sans toucher à l'état : la chaîne ou l'effet voulu peut arriver après cette image.
     let chain = Some(cx.state.effets.chain)
@@ -65,24 +73,26 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         .unwrap_or(used[0]);
     let list = edit::in_chain(&cx.params.effects, chain);
 
-    let inner = panel_at(ui, menu, Edge::Plain, |ui| ui.max_rect());
-    group(ui, inner, "Chaîne d'effets", |ui| {
-        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-        chain_tabs(ui, cx, &used, chain);
-        sources(ui, cx, &used, chain);
-        // Sous la liste : le volume, un titre et les rangées de boutons.
-        let lines = Kind::ALL.len().div_ceil(2) as f32;
-        let below = 20.0 + 20.0 + lines * SIZE + (lines - 1.0) * 6.0 + 3.0 * 8.0;
-        rows(ui, cx, &list, ui.available_height() - below);
-        let volume = &cx.params.effects.chains[chain as usize - 1].volume;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().slider_width = 150.0;
-            control(ui, cx.setter, "Volume", volume);
-        });
-        add_buttons(ui, cx, chain);
+    group(ui, view, "Chaîne de chaque source", |ui| {
+        sources(ui, cx, &used)
     });
-    let stack = stack.with_min_x(stack.left() + GAP);
-    group(ui, stack, "Réglages des effets", |ui| cards(ui, cx, &list));
+    group(ui, place(CHAIN), "Chaîne affichée", |ui| {
+        let rect = ui.max_rect();
+        screen(ui, rect);
+        header(ui, cx, &used, chain);
+        let cards = Rect::from_min_size(rect.min + vec2(10.0, 48.0), vec2(1080.0, 152.0));
+        group(ui, cards, "Effets, dans l'ordre du son", |ui| {
+            row(ui, cx, &list)
+        });
+    });
+    group(ui, place(EFFECT), "Effet choisi", |ui| {
+        panel_at(ui, ui.max_rect(), Edge::Accent, |ui| effect(ui, cx, &list));
+    });
+    group(ui, place(ADD), "Ajouter un effet", |ui| {
+        panel_at(ui, ui.max_rect(), Edge::Plain, |ui| {
+            add_buttons(ui, cx, chain)
+        });
+    });
     // L'hôte peut appliquer un changement après l'image en cours.
     ui.ctx().request_repaint_after(Duration::from_millis(250));
 }
@@ -97,56 +107,146 @@ fn group(ui: &mut Ui, rect: Rect, name: &str, contents: impl FnOnce(&mut Ui)) {
     ui.scope_builder(builder, contents);
 }
 
-/// Numéros des chaînes, ajout et suppression.
-fn chain_tabs(ui: &mut Ui, cx: &mut Cx, used: &[i32], chain: i32) {
-    let (p, state) = (cx.params, &mut cx.state.effets);
-    let line = vec2(ui.available_width(), SIZE);
-    ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        ui.heading("Chaîne");
-        // Les numéros se resserrent pour tenir tous sur la ligne, avec les deux boutons.
-        let room = ui.available_width() - 2.0 * (SIZE + 4.0);
-        let width = (room / used.len() as f32 - 4.0).min(SIZE);
-        ui.spacing_mut().button_padding.x = 2.0;
-        for &c in used {
-            let tab = toggle(&c.to_string(), c == chain).min_size(vec2(width, SIZE));
-            let sources = match sources_of(p, c) {
-                names if names.is_empty() => "aucune source".into(),
-                names => names,
-            };
-            let tab = named(ui.add(tab), format!("Chaîne {c}, {sources}"));
-            focus_ring(ui, &tab, c == chain);
-            take_focus(&mut state.focus, Focus::Chain(c), &tab);
-            if tab.clicked() {
-                state.chain = c;
-                state.message.clear();
-            }
-        }
-        at_right(ui, |ui| {
-            let more = used.len() < CHAINS;
-            let new = icon(ui, more, SIZE, Icon::Plus, "Nouvelle chaîne");
-            if new.clicked()
-                && let Some(c) = edit::add_chain(p, cx.setter)
-            {
-                state.chain = c;
-                state.message.clear();
-                state.focus = new.has_focus().then_some(Focus::Chain(c));
-            }
-            let delete = format!("Supprimer la chaîne {chain}");
-            let delete = icon(ui, used.len() > 1, SIZE, Icon::Cross, &delete);
-            if delete.clicked() {
-                let moved = sources_of(p, chain);
-                if let Some(next) = edit::remove_chain(p, cx.setter, chain) {
-                    state.message = format!("Chaîne {chain} supprimée.");
-                    if !moved.is_empty() {
-                        state.message += &format!(" {moved} : chaîne {next}.");
-                    }
-                    state.chain = next;
-                    state.focus = delete.has_focus().then_some(Focus::Chain(next));
+/// Une carte par source, avec le menu de sa chaîne.
+fn sources(ui: &mut Ui, cx: &mut Cx, used: &[i32]) {
+    let view = ui.max_rect();
+    let chains: Vec<_> = used.iter().map(|c| format!("Chaîne {c}")).collect();
+    for (i, source) in cx.params.sources().into_iter().enumerate() {
+        let name = SOURCE_NAMES[i];
+        let card = Card {
+            name,
+            on: source.on.value(),
+            selected: None,
+            detail: "",
+        };
+        card.show(ui, Card::place(view, i), |ui| {
+            let rect = ui.max_rect();
+            let rect = rect.with_min_y(rect.bottom() - 38.0);
+            ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+                let current = used.iter().position(|c| *c == source.chain.value());
+                let label = format!("{name}, chaîne d'effets");
+                if let Some(chosen) = menu(ui, &label, current.unwrap_or(0), &chains) {
+                    set(cx.setter, source.chain, used[chosen]);
+                    cx.state.effets.message.clear();
+                }
+            });
+        });
+    }
+}
+
+/// Menu déroulant sur toute la largeur. Rend le choix qui vient d'être fait.
+fn menu<T: AsRef<str>>(ui: &mut Ui, name: &str, current: usize, texts: &[T]) -> Option<usize> {
+    let mut chosen = None;
+    let text = texts[current].as_ref();
+    ui.spacing_mut().interact_size.y = SIZE;
+    let response = ComboBox::from_id_salt(name)
+        .width(ui.available_width())
+        .truncate()
+        .height(320.0)
+        .selected_text(text)
+        .show_ui(ui, |ui| {
+            for (i, text) in texts.iter().enumerate() {
+                if menu_item(ui, i == current, text.as_ref()) {
+                    chosen = Some(i);
                 }
             }
-        });
+        })
+        .response;
+    focus_ring(ui, &response);
+    response.widget_info(|| {
+        let mut info = WidgetInfo::labeled(Role::ComboBox, ui.is_enabled(), name);
+        info.current_text_value = Some(text.into());
+        info
     });
+    chosen
+}
+
+/// Nom de la chaîne, ce qu'elle reçoit, son volume, puis le choix, l'ajout et la suppression des chaînes.
+fn header(ui: &mut Ui, cx: &mut Cx, used: &[i32], chain: i32) {
+    let line = Rect::from_min_size(ui.max_rect().min + vec2(14.0, 10.0), vec2(1074.0, 34.0));
+    let builder = |rect| {
+        UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::left_to_right(Align::Center))
+    };
+    // La partie droite d'abord : le texte de gauche prend la place qui reste.
+    let right = ui
+        .scope_builder(builder(line), |ui| {
+            at_right(ui, |ui| chain_controls(ui, cx, used, chain))
+        })
+        .inner;
+    let left = line.with_max_x(right.left() - 10.0);
+    ui.scope_builder(builder(left), |ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        heading(ui, &format!("Chaîne {chain}"), 32.0);
+        let text = match (&*cx.state.effets.message, sources_of(cx.params, chain)) {
+            ("", names) if names.is_empty() => "Aucune source ne passe dans cette chaîne.".into(),
+            ("", names) => format!("Reçoit {names}"),
+            (message, _) => message.into(),
+        };
+        let label = ui.add(Label::new(strong(text)).truncate());
+        ui.ctx()
+            .accesskit_node_builder(label.id, |node| node.set_live(Live::Polite));
+    });
+}
+
+fn strong(text: impl Into<String>) -> RichText {
+    RichText::new(text)
+        .font(FontId::new(15.0, FontFamily::Name(STRONG.into())))
+        .strong()
+}
+
+fn chain_controls(ui: &mut Ui, cx: &mut Cx, used: &[i32], chain: i32) {
+    let (p, state) = (cx.params, &mut cx.state.effets);
+    ui.spacing_mut().item_spacing.x = 8.0;
+    ui.spacing_mut().slider_width = 120.0;
+    let label = ui.weak("Volume");
+    let volume = &p.effects.chains[chain as usize - 1].volume;
+    slider(ui, cx.setter, volume, None).labelled_by(label.id);
+    ui.add_space(8.0);
+    // Le contour de focus ne touche pas l'onglet voisin, choisi et parfois clair.
+    ui.spacing_mut().item_spacing.x = 6.0;
+    for &c in used {
+        let square = Layout::centered_and_justified(egui::Direction::LeftToRight);
+        let tab = ui.allocate_ui_with_layout(vec2(SIZE, SIZE), square, |ui| {
+            ui.spacing_mut().button_padding.x = 2.0;
+            tab(ui, c == chain, &c.to_string())
+        });
+        let sources = match sources_of(p, c) {
+            names if names.is_empty() => "aucune source".into(),
+            names => names,
+        };
+        let tab = named(tab.inner, format!("Chaîne {c}, {sources}"));
+        take_focus(&mut state.focus, Focus::Chain(c), &tab);
+        if tab.clicked() {
+            state.chain = c;
+            state.message.clear();
+        }
+    }
+    ui.add_space(4.0);
+    let square = vec2(SIZE, SIZE);
+    let more = used.len() < CHAINS;
+    let new = icon(ui, more, square, Icon::Plus, "Nouvelle chaîne");
+    if new.clicked()
+        && let Some(c) = edit::add_chain(p, cx.setter)
+    {
+        state.chain = c;
+        state.message.clear();
+        state.focus = new.has_focus().then_some(Focus::Chain(c));
+    }
+    let delete = format!("Supprimer la chaîne {chain}");
+    let delete = icon(ui, used.len() > 1, square, Icon::Cross, &delete);
+    if delete.clicked() {
+        let moved = sources_of(p, chain);
+        if let Some(next) = edit::remove_chain(p, cx.setter, chain) {
+            state.message = format!("Chaîne {chain} supprimée.");
+            if !moved.is_empty() {
+                state.message += &format!(" {moved} : chaîne {next}.");
+            }
+            state.chain = next;
+            state.focus = delete.has_focus().then_some(Focus::Chain(next));
+        }
+    }
 }
 
 /// Noms des sources d'une chaîne, séparés par des virgules.
@@ -159,139 +259,99 @@ fn sources_of(params: &SynthParams, chain: i32) -> String {
     names.join(", ")
 }
 
-/// Chaîne de chaque source, puis le message de la vue.
-fn sources(ui: &mut Ui, cx: &mut Cx, used: &[i32], chain: i32) {
-    let (p, state, t) = (cx.params, &mut cx.state.effets, theme::current());
-    subtitle(ui, "Chaîne de chaque source");
-    let sources = p.sources();
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = 6.0;
-        for row in 0..SOURCES / 2 {
-            ui.columns(2, |columns| {
-                for (i, ui) in columns.iter_mut().enumerate() {
-                    let s = 2 * row + i;
-                    let current = sources[s].chain.value();
-                    ui.horizontal(|ui| {
-                        let color = if current == chain { t.ink } else { t.mut_ };
-                        let cell = Layout::left_to_right(Align::Center);
-                        let label = ui
-                            .allocate_ui_with_layout(vec2(44.0, SIZE), cell, |ui| {
-                                ui.set_min_width(44.0);
-                                ui.colored_label(color, SOURCE_NAMES[s])
-                            })
-                            .inner;
-                        ui.spacing_mut().interact_size.y = SIZE;
-                        ComboBox::from_id_salt(label.id)
-                            .width(ui.available_width())
-                            .selected_text(format!("Chaîne {current}"))
-                            .show_ui(ui, |ui| {
-                                for &c in used {
-                                    if menu_item(ui, c == current, &format!("Chaîne {c}")) {
-                                        set(cx.setter, sources[s].chain, c);
-                                        state.message.clear();
-                                    }
-                                }
-                            })
-                            .response
-                            .labelled_by(label.id);
-                    });
-                }
-            });
-        }
-    });
-    let text = if !state.message.is_empty() {
-        &state.message
-    } else if sources.iter().any(|s| s.chain.value() == chain) {
-        "Le son passe de haut en bas."
-    } else {
-        "Aucune source ne passe dans cette chaîne."
-    };
-    let label = ui.weak(text);
-    ui.ctx()
-        .accesskit_node_builder(label.id, |node| node.set_live(Live::Polite));
-}
-
-/// Liste des effets, dans l'ordre du son. Le nom se glisse pour changer d'ordre.
-fn rows(ui: &mut Ui, cx: &mut Cx, list: &[Copy], height: f32) {
+/// Cartes des effets. Une carte se glisse pour changer d'ordre.
+fn row(ui: &mut Ui, cx: &mut Cx, list: &[Copy]) {
+    if list.is_empty() {
+        let text = RichText::new("Aucun effet : le son sort tel quel.").size(16.0);
+        ui.add_space(42.0);
+        ui.label(text);
+        return;
+    }
     let (p, setter) = (cx.params, cx.setter);
-    let state = &mut cx.state.effets;
-    let selected = selected(state, list);
-    let last = list.len().saturating_sub(1);
-    let scroll = ScrollArea::vertical()
-        .id_salt("liste")
-        .max_height(height)
-        .min_scrolled_height(height)
+    let selected = selected(&cx.state.effets, list);
+    let last = list.len() - 1;
+    // La molette fait défiler la rangée.
+    ui.style_mut().always_scroll_the_only_direction = true;
+    let scroll = ScrollArea::horizontal()
+        .id_salt("chaîne")
         .auto_shrink(false);
     scroll.show(ui, |ui| {
-        ui.spacing_mut().item_spacing = vec2(4.0, 6.0);
+        ui.spacing_mut().item_spacing.x = 8.0;
         let mut rects = Vec::with_capacity(list.len());
         let mut dragged = None;
-        for (i, &copy) in list.iter().enumerate() {
-            let name = edit::name_in(list, copy);
-            // Un identifiant par effet : le focus du clavier le suit quand il change de place.
-            let size = vec2(ui.available_width(), SIZE);
-            let row = effect_ui(ui, "ligne", copy, &name)
-                .max_rect(Rect::from_min_size(ui.cursor().min, size))
-                .layout(Layout::left_to_right(Align::Center));
-            let row = ui.scope_builder(row, |ui| {
-                power(ui, setter, p.effects.get(copy.0, copy.1).on, &name);
-                let width = ui.available_width() - 3.0 * (NARROW + 4.0);
-                let on = selected == Some(copy);
-                let button = toggle(&name, on)
-                    .right_text("")
-                    .truncate()
-                    .sense(Sense::click_and_drag())
-                    .min_size(vec2(width, SIZE));
-                let button = visible(ui.add(button)).accessible_name(&name);
-                focus_ring(ui, &button, on);
-                if button.clicked() || button.drag_started() {
-                    state.selected = Some(copy);
-                    state.reveal = Some(copy);
-                }
-                if button.dragged() || button.drag_stopped() {
-                    dragged = Some((i, button));
-                }
-
-                let up = icon(ui, i > 0, NARROW, Icon::Up, &format!("Monter {name}"));
-                let down = icon(
-                    ui,
-                    i < last,
-                    NARROW,
-                    Icon::Down,
-                    &format!("Descendre {name}"),
-                );
-                take_focus(&mut state.focus, Focus::Up(copy), &up);
-                take_focus(&mut state.focus, Focus::Down(copy), &down);
-                if up.clicked() {
-                    edit::move_to(&p.effects, setter, copy, i - 1);
-                    state.selected = Some(copy);
-                    // En haut de la liste, ce bouton se désactive : l'autre prend le focus.
-                    state.focus = (i == 1 && up.has_focus()).then_some(Focus::Down(copy));
-                }
-                if down.clicked() {
-                    edit::move_to(&p.effects, setter, copy, i + 1);
-                    state.selected = Some(copy);
-                    state.focus = (i + 1 == last && down.has_focus()).then_some(Focus::Up(copy));
-                }
-
-                let delete = format!("Supprimer {name}");
-                let delete = icon(ui, true, NARROW, Icon::Cross, &delete);
-                take_focus(&mut state.focus, Focus::Delete(copy), &delete);
-                if delete.clicked() {
-                    edit::remove(p, setter, copy);
-                    state.message.clear();
-                    let next = list.get(i + 1).or(list[..i].last()).copied();
-                    if selected == Some(copy) {
-                        state.selected = next;
+        ui.horizontal(|ui| {
+            // Place du contour de focus.
+            ui.add_space(4.0);
+            for (i, &copy) in list.iter().enumerate() {
+                let name = edit::name_in(list, copy);
+                let (_, rect) = ui.allocate_space(vec2(CARD.x, 4.0 + CARD.y + 4.0 + SMALL + 4.0));
+                let rect = Rect::from_min_size(rect.min + vec2(0.0, 4.0), CARD);
+                rects.push(rect);
+                // Un identifiant par effet : le focus du clavier le suit quand il change de place.
+                let builder = effect_ui(ui, "carte", copy, &name).max_rect(rect);
+                let lines = curve_of(cx, copy);
+                let state = &mut cx.state.effets;
+                ui.scope_builder(builder, |ui| {
+                    let on = p.effects.get(copy.0, copy.1).on.value();
+                    let card = card(ui, rect, &name, on, selected == Some(copy), &lines);
+                    if state.reveal == Some(copy) {
+                        state.reveal = None;
+                        ui.scroll_to_rect(rect.expand(4.0), None);
                     }
-                    let focus = next.map_or(Focus::Add, Focus::Delete);
-                    state.focus = delete.has_focus().then_some(focus);
-                }
-            });
-            rects.push(row.response.rect);
-        }
-        if let Some((from, button)) = dragged {
-            let to = drop_rank(ui, &rects, from, &button);
+                    if card.clicked() || card.drag_started() {
+                        state.selected = Some(copy);
+                    }
+                    if card.dragged() || card.drag_stopped() {
+                        dragged = Some((i, card));
+                    }
+
+                    let below = rect.translate(vec2(0.0, CARD.y + 4.0));
+                    let below = UiBuilder::new()
+                        .max_rect(below.with_max_y(below.top() + SMALL))
+                        .layout(Layout::left_to_right(Align::Center));
+                    ui.scope_builder(below, |ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let size = vec2((CARD.x - 8.0) / 3.0, SMALL);
+                        let left = icon(ui, i > 0, size, Icon::Left, &format!("Avancer {name}"));
+                        let right =
+                            icon(ui, i < last, size, Icon::Right, &format!("Reculer {name}"));
+                        take_focus(&mut state.focus, Focus::Left(copy), &left);
+                        take_focus(&mut state.focus, Focus::Right(copy), &right);
+                        if left.clicked() {
+                            edit::move_to(&p.effects, setter, copy, i - 1);
+                            state.selected = Some(copy);
+                            state.reveal = Some(copy);
+                            // Au bout de la rangée, ce bouton se désactive : l'autre prend le focus.
+                            let end = i == 1 && left.has_focus();
+                            state.focus = end.then_some(Focus::Right(copy));
+                        }
+                        if right.clicked() {
+                            edit::move_to(&p.effects, setter, copy, i + 1);
+                            state.selected = Some(copy);
+                            state.reveal = Some(copy);
+                            let end = i + 1 == last && right.has_focus();
+                            state.focus = end.then_some(Focus::Left(copy));
+                        }
+                        let delete =
+                            icon(ui, true, size, Icon::Cross, &format!("Supprimer {name}"));
+                        take_focus(&mut state.focus, Focus::Delete(copy), &delete);
+                        if delete.clicked() {
+                            edit::remove(p, setter, copy);
+                            state.message.clear();
+                            let next = list.get(i + 1).or(list[..i].last()).copied();
+                            if selected == Some(copy) {
+                                state.selected = next;
+                            }
+                            let focus = next.map_or(Focus::Add, Focus::Delete);
+                            state.focus = delete.has_focus().then_some(focus);
+                        }
+                    });
+                });
+            }
+            ui.add_space(4.0);
+        });
+        if let Some((from, card)) = dragged {
+            let to = drop_rank(ui, &rects, from, &card);
             if to != from {
                 edit::move_to(&p.effects, setter, list[from], to);
             }
@@ -299,195 +359,259 @@ fn rows(ui: &mut Ui, cx: &mut Cx, list: &[Copy], height: f32) {
     });
 }
 
+/// Carte d'un effet : voyant, nom et courbe.
+fn card(
+    ui: &mut Ui,
+    rect: Rect,
+    name: &str,
+    on: bool,
+    selected: bool,
+    lines: &[Vec<[f32; 2]>],
+) -> Response {
+    let t = theme::current();
+    let id = ui.scope_id().with("choisir");
+    let response = ui.interact(rect, id, Sense::click_and_drag());
+    let (fill, border, ink) = match selected {
+        true => (t.acc, t.acc, t.onk),
+        false if response.hovered() => (t.ctl, t.trk, t.ink),
+        false => (t.pan, t.edge, t.ink),
+    };
+    let border = Stroke::new(2.0, border);
+    ui.painter()
+        .rect(rect, 4.0, fill, border, StrokeKind::Inside);
+    let light = match (on, selected) {
+        (false, _) => Color32::TRANSPARENT,
+        (true, true) => t.onk,
+        (true, false) => t.lit,
+    };
+    let lamp = rect.min + vec2(16.0, 17.0);
+    ui.painter().circle(lamp, 5.0, light, Stroke::new(1.5, ink));
+    let title = Rect::from_min_max(
+        rect.min + vec2(28.0, 6.0),
+        pos2(rect.right() - 6.0, rect.top() + 28.0),
+    );
+    let title = UiBuilder::new()
+        .max_rect(title)
+        .layout(Layout::left_to_right(Align::Center));
+    ui.scope_builder(title, |ui| {
+        let text = strong(name).color(ink);
+        ui.add(Label::new(text).truncate().selectable(false));
+    });
+    let preview = Rect::from_min_max(rect.min + vec2(10.0, 32.0), rect.max - vec2(10.0, 8.0));
+    curve(&screen(ui, preview), preview, lines, 2.2, on);
+    focus_ring(ui, &response);
+    let state = if on { "" } else { ", à l'arrêt" };
+    let label = format!("{name}{state}");
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &label));
+    response.on_hover_cursor(CursorIcon::Grab)
+}
+
 /// Montre où l'effet glissé se posera. Rend sa nouvelle place au relâchement de la souris, sinon `from` : l'hôte ne
 /// reçoit qu'un déplacement.
-fn drop_rank(ui: &Ui, rects: &[Rect], from: usize, button: &Response) -> usize {
-    let Some(pointer) = button.interact_pointer_pos() else {
+fn drop_rank(ui: &Ui, rects: &[Rect], from: usize, card: &Response) -> usize {
+    let Some(pointer) = card.interact_pointer_pos() else {
         return from;
     };
-    let below = rects.iter().position(|r| pointer.y < r.bottom());
-    let to = below.unwrap_or(rects.len() - 1);
-    if button.drag_stopped() {
+    let before = rects.iter().position(|r| pointer.x < r.right());
+    let to = before.unwrap_or(rects.len() - 1);
+    if card.drag_stopped() {
         // Échap arrête aussi le glissement, sans relâcher : rien ne bouge.
         let released = ui.input(|i| i.pointer.any_released());
         return if released { to } else { from };
     }
     if to != from {
-        let y = if to > from {
-            rects[to].bottom() + 2.0
+        let x = if to > from {
+            rects[to].right() + 3.0
         } else {
-            rects[to].top() - 2.0
+            rects[to].left() - 3.0
         };
         let stroke = Stroke::new(3.0, theme::current().ink);
-        ui.painter().hline(rects[to].x_range(), y, stroke);
+        ui.painter().vline(x, rects[to].y_range(), stroke);
     }
     from
 }
 
 fn add_buttons(ui: &mut Ui, cx: &mut Cx, chain: i32) {
     let (effects, state) = (&cx.params.effects, &mut cx.state.effets);
-    subtitle(ui, "Ajouter à la fin");
+    ui.spacing_mut().item_spacing.y = 2.0;
+    heading(ui, "Ajouter", 22.0);
+    ui.weak(RichText::new("à la fin de la chaîne").size(LABEL));
+    ui.add_space(6.0);
     ui.spacing_mut().item_spacing.y = 6.0;
-    for pair in Kind::ALL.chunks(2) {
-        ui.columns(2, |columns| {
-            for (ui, &kind) in columns.iter_mut().zip(pair) {
-                let name = edit::name(kind);
-                let button = Button::new(format!("+ {name}"))
-                    .right_text("")
-                    .min_size(vec2(ui.available_width(), SIZE));
-                let free = edit::free(effects, kind).is_some();
-                let button = named(ui.add_enabled(free, button), format!("Ajouter {name}"))
-                    .on_disabled_hover_text(format!(
-                        "{COPIES} effets de ce type au plus, toutes chaînes confondues."
-                    ));
-                take_focus(&mut state.focus, Focus::Add, &button);
-                if button.clicked() {
-                    let added = edit::add(effects, cx.setter, chain, kind);
-                    state.selected = added;
-                    state.reveal = added;
-                    state.message.clear();
-                }
-            }
-        });
+    ui.spacing_mut().button_padding.x = 12.0;
+    for kind in Kind::ALL {
+        let name = edit::name(kind);
+        let button = Button::new(format!("+   {name}"))
+            .right_text("")
+            .min_size(vec2(ui.available_width(), 36.0));
+        let free = edit::free(effects, kind).is_some();
+        let button = ui.add_enabled(free, button);
+        focus_ring(ui, &button);
+        let button = named(button, format!("Ajouter {name}")).on_disabled_hover_text(format!(
+            "{COPIES} effets de ce type au plus, toutes chaînes confondues."
+        ));
+        take_focus(&mut state.focus, Focus::Add, &button);
+        if button.clicked() {
+            let added = edit::add(effects, cx.setter, chain, kind);
+            state.selected = added;
+            state.reveal = added;
+            state.message.clear();
+        }
     }
 }
 
-/// Une carte par effet : nom, courbe et réglages.
-fn cards(ui: &mut Ui, cx: &mut Cx, list: &[Copy]) {
-    if list.is_empty() {
-        let rect = ui.max_rect();
-        panel_at(ui, rect, Edge::Accent, |ui| {
-            ui.centered_and_justified(|ui| {
-                ui.weak(
-                    "Aucun effet : le son sort tel quel. Ajoute un effet dans le menu de gauche.",
-                )
-            });
-        });
+/// L'effet choisi : nom, marche ou arrêt, grande courbe et réglages.
+fn effect(ui: &mut Ui, cx: &mut Cx, list: &[Copy]) {
+    let Some(copy) = selected(&cx.state.effets, list) else {
+        let text = RichText::new("Ajoute un effet avec les boutons de droite.").size(16.0);
+        ui.centered_and_justified(|ui| ui.label(text));
         return;
-    }
-    ScrollArea::vertical()
-        .id_salt("pile")
-        .auto_shrink(false)
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = GAP;
-            for &copy in list {
-                let size = vec2(ui.available_width(), CARD);
-                let (_, rect) = ui.allocate_space(size);
-                let name = edit::name_in(list, copy);
-                let builder = effect_ui(ui, "carte", copy, &name).max_rect(rect);
-                ui.scope_builder(builder, |ui| card(ui, cx, list, copy, &name));
-            }
-        });
-}
+    };
+    let name = &edit::name_in(list, copy);
+    let builder = effect_ui(ui, "réglages", copy, name).max_rect(ui.max_rect());
+    ui.scope_builder(builder, |ui| {
+        let inner = ui.max_rect();
+        let effects = &cx.params.effects;
+        let effect = effects.get(copy.0, copy.1);
+        let on = effect.on.value();
 
-fn card(ui: &mut Ui, cx: &mut Cx, list: &[Copy], copy: Copy, name: &str) {
-    let t = theme::current();
-    let rect = ui.max_rect();
-    let state = &mut cx.state.effets;
-    if ui.rect_contains_pointer(rect) && ui.input(|i| i.pointer.primary_pressed()) {
-        state.selected = Some(copy);
-    }
-    if state.reveal == Some(copy) {
-        state.reveal = None;
-        ui.scroll_to_rect(rect, Some(Align::TOP));
-    }
-    let inner = panel_at(ui, rect, Edge::Accent, |ui| ui.max_rect());
-    if selected(state, list) == Some(copy) {
-        let stroke = Stroke::new(2.0, t.mut_);
-        ui.painter()
-            .rect_stroke(rect, 8.0, stroke, StrokeKind::Inside);
-    }
-
-    let effect = cx.params.effects.get(copy.0, copy.1);
-    let (title, rest) = inner.split_left_right_at_x(inner.left() + 168.0);
-    let (preview, knobs) = rest.split_left_right_at_x(rest.left() + 16.0 + 300.0);
-    let title = UiBuilder::new()
-        .max_rect(title)
-        .layout(Layout::left_to_right(Align::Center));
-    ui.scope_builder(title, |ui| {
-        power(ui, cx.setter, effect.on, name);
-        ui.add(Label::new(RichText::new(name).heading()).truncate())
-            .on_hover_text(format!(
+        let title = UiBuilder::new()
+            .max_rect(
+                inner
+                    .with_max_y(inner.top() + 62.0)
+                    .translate(vec2(4.0, 0.0)),
+            )
+            .layout(Layout::left_to_right(Align::Center));
+        ui.scope_builder(title, |ui| {
+            heading(ui, name, 26.0).on_hover_text(format!(
                 "Dans l'automation : {}",
                 effect.on.name().trim_end_matches(" Actif")
             ));
-    });
+        });
+        let corner = Rect::from_min_size(pos2(inner.right() - 74.0, inner.top()), vec2(70.0, CELL));
+        ui.scope_builder(UiBuilder::new().max_rect(corner), |ui| {
+            let label = if on { "Marche" } else { "Arrêt" };
+            if cell(ui, 70.0, label, |ui| power(ui, on, name)).clicked() {
+                set(cx.setter, effect.on, !on);
+            }
+        });
 
-    ui.scope(|ui| {
-        if !effect.on.value() {
-            ui.multiply_opacity(0.5);
+        let min = inner.min + vec2(4.0, 72.0);
+        let preview = Rect::from_min_size(min, vec2(400.0, 250.0));
+        let painter = screen(ui, preview);
+        let grid = Stroke::new(1.0, theme::current().grid);
+        for part in [0.25, 0.5, 0.75] {
+            painter.vline(preview.left() + part * 400.0, preview.y_range(), grid);
         }
-        let lines = edit::curve(&cx.params.effects, copy);
-        curve(ui, preview.with_min_x(preview.left() + 16.0), &lines, name);
-        let knobs = knobs.with_min_x(knobs.left() + 16.0);
-        let sync = (copy.0 == Kind::Delay).then(|| &cx.params.effects.delay[copy.1].sync);
-        let kind = (copy.0 == Kind::Filter).then(|| &cx.params.effects.filter[copy.1].kind);
-        // « Passe-bande » tient sur une ligne.
-        let menu_width = if sync.is_some() || kind.is_some() {
-            120.0
-        } else {
-            0.0
-        };
-        let width = (knobs.width() - menu_width) / effect.knobs.len() as f32;
-        let cell = |left: f32, width: f32, label: &str| {
-            let left = knobs.left() + left;
-            let cell = Rect::from_min_size(pos2(left, knobs.center().y - 36.0), vec2(width, 72.0));
+        painter.hline(preview.x_range(), preview.center().y, grid);
+        curve(&painter, preview, &curve_of(cx, copy), 4.0, on);
+        ui.allocate_rect(preview, Sense::hover())
+            .widget_info(|| WidgetInfo::labeled(Role::Image, true, format!("Aperçu : {name}")));
+
+        // Le menu éventuel, puis les boutons rotatifs, par rangées de trois.
+        let option = usize::from(matches!(copy.0, Kind::Delay | Kind::Filter));
+        let count = option + effect.knobs.len();
+        let area = Rect::from_min_max(
+            pos2(preview.right() + 20.0, preview.top()),
+            pos2(inner.right() - 4.0, preview.bottom()),
+        );
+        let slot = |i: usize| {
+            let rows = count.div_ceil(3) as f32;
+            let across = (count - i / 3 * 3).min(3) as f32;
+            let x = (i % 3) as f32 - across / 2.0;
+            let y = (i / 3) as f32 - rows / 2.0;
+            let gap = 22.0;
+            let min = area.center() + vec2(x * SLOT.x, y * (SLOT.y + gap) + gap / 2.0);
             UiBuilder::new()
-                .id_salt(label)
-                .max_rect(cell)
-                .layout(Layout::top_down(Align::Center))
+                .id_salt(i)
+                .max_rect(Rect::from_min_size(min, SLOT))
         };
-        if let Some(sync) = sync {
-            ui.scope_builder(cell(0.0, menu_width, "Synchro"), |ui| {
-                small(ui, "Synchro");
-                let divisions = (0..Division::variants().len()).map(Division::from_index);
-                let label = format!("{name} Synchro");
-                menu(ui, cx.setter, "synchro", label, sync, divisions);
-            });
-        }
-        let synced = sync.is_some_and(|s| s.value() != Division::Free);
-        if let Some(kind) = kind {
-            ui.scope_builder(cell(0.0, menu_width, "Type"), |ui| {
-                small(ui, "Type");
-                // Sans « Désactivé » : l'interrupteur de la carte s'en charge.
-                let kinds = [FilterType::Low, FilterType::Band, FilterType::High];
-                let label = format!("{name} Type");
-                menu(ui, cx.setter, "type", label, kind, kinds.into_iter());
-            });
-        }
+        let mut synced = false;
+        ui.scope_builder(slot(0), |ui| {
+            if !on {
+                ui.multiply_opacity(IDLE);
+            }
+            match copy.0 {
+                Kind::Delay => {
+                    let sync = &effects.delay[copy.1].sync;
+                    synced = sync.value() != Division::Free;
+                    let all = (0..Division::variants().len()).map(Division::from_index);
+                    choice(
+                        ui,
+                        cx.setter,
+                        name,
+                        "Synchro",
+                        sync,
+                        &all.collect::<Vec<_>>(),
+                    );
+                }
+                Kind::Filter => {
+                    // Sans « Désactivé » : le bouton marche/arrêt s'en charge.
+                    let kinds = [FilterType::Low, FilterType::Band, FilterType::High];
+                    let kind = &effects.filter[copy.1].kind;
+                    choice(ui, cx.setter, name, "Type", kind, &kinds);
+                }
+                _ => {}
+            }
+        });
         for (i, (label, param)) in effect.knobs.into_iter().enumerate() {
-            ui.scope_builder(cell(menu_width + i as f32 * width, width, label), |ui| {
-                if synced && label == "Durée" {
-                    ui.multiply_opacity(0.6);
+            ui.scope_builder(slot(option + i), |ui| {
+                if !on || (synced && label == "Durée") {
+                    ui.multiply_opacity(IDLE);
                 }
                 // Le nom de l'hôte porte le numéro de l'exemplaire, pas celui affiché.
-                let mut knob = Knob::new(label, param).group(name);
-                if kind.is_some() && label == "Coupure" {
-                    knob = knob.dest(Dest::EffectFilter1Cutoff.nth(copy.1));
+                let mut knob = Knob::new(label, param).dial(72.0).width(SLOT.x).group(name);
+                if let (Some(dest), "Coupure") = (cutoff(copy), label) {
+                    knob = knob.dest(dest);
                 }
-                visible(knob.show(ui, cx)).accessible_name(format!("{name} {label}"))
+                knob.show(ui, cx).accessible_name(format!("{name} {label}"))
             });
         }
     });
 }
 
-/// Étiquette d'un menu, comme celle d'un bouton rotatif.
-fn small(ui: &mut Ui, text: &str) {
-    ui.weak(RichText::new(text).size(LABEL));
+/// Réglage à choix, sous son étiquette.
+fn choice<T: Enum + PartialEq + Clone + 'static>(
+    ui: &mut Ui,
+    setter: &ParamSetter,
+    effect: &str,
+    label: &str,
+    param: &EnumParam<T>,
+    options: &[T],
+) {
+    let texts: Vec<_> = options
+        .iter()
+        .map(|o| T::variants()[o.clone().to_index()])
+        .collect();
+    let value = param.value();
+    let current = options.iter().position(|o| *o == value).unwrap_or(0);
+    let chosen = cell(ui, SLOT.x, label, |ui| {
+        ui.set_max_width(124.0);
+        menu(ui, &format!("{effect} {label}"), current, &texts)
+    });
+    if let Some(i) = chosen {
+        set(setter, param, options[i].clone());
+    }
 }
 
-fn curve(ui: &mut Ui, rect: Rect, lines: &[Vec<[f32; 2]>], name: &str) {
-    let t = theme::current();
-    let response = ui.allocate_rect(rect, Sense::hover());
-    response.widget_info(|| {
-        WidgetInfo::labeled(Role::Image, ui.is_enabled(), format!("Aperçu : {name}"))
-    });
-    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    painter.rect_filled(rect, 6.0, t.dsp);
-    painter.hline(rect.x_range(), rect.center().y, Stroke::new(1.0, t.grid));
+/// Destination de modulation de la coupure, pour un filtre.
+fn cutoff((kind, n): Copy) -> Option<Dest> {
+    (kind == Kind::Filter).then(|| Dest::EffectFilter1Cutoff.nth(n))
+}
+
+/// Courbe d'un effet. Celle d'un filtre suit sa coupure modulée.
+fn curve_of(cx: &Cx, copy: Copy) -> Vec<Vec<[f32; 2]>> {
+    let offset = cutoff(copy).map_or(0.0, |dest| cx.offset(dest));
+    edit::curve(&cx.params.effects, copy, offset)
+}
+
+fn curve(painter: &Painter, rect: Rect, lines: &[Vec<[f32; 2]>], width: f32, on: bool) {
+    let color = theme::current().line;
+    let color = if on { color } else { color.gamma_multiply(0.5) };
     for line in lines {
         let points = line.iter().map(|&[x, y]| rect.lerp_inside(vec2(x, y)));
-        painter.line(points.collect(), Stroke::new(2.0, t.line));
+        let stroke = Stroke::new(width, color);
+        painter.add(Shape::line(points.collect(), stroke));
     }
 }
 
@@ -505,96 +629,35 @@ fn selected(state: &State, list: &[Copy]) -> Option<Copy> {
     chosen.or(list.first().copied())
 }
 
-fn power(ui: &mut Ui, setter: &ParamSetter, on: &BoolParam, name: &str) {
-    let button = toggle("", on.value());
-    let color = if on.value() {
-        theme::current().bg
-    } else {
-        theme::current().ink
-    };
-    let button = ui.add(button.min_size(vec2(SIZE, SIZE)));
-    draw(ui, &button, Icon::Power, color);
-    focus_ring(ui, &button, on.value());
-    if named(visible(button), format!("Activer {name}")).clicked() {
-        set(setter, on, !on.value());
-    }
-}
-
-/// Bouton à deux états. Actif, il prend la couleur du texte : l'écart se voit sans distinguer les teintes.
-fn toggle(text: &str, on: bool) -> Button<'static> {
-    let t = theme::current();
-    if on {
-        Button::new(RichText::new(text).color(t.bg)).fill(t.ink)
-    } else {
-        Button::new(text.to_owned())
-    }
-    .selected(on)
-}
-
-/// Le contour de focus d'egui a la couleur d'un bouton actif : il lui en faut un autre, à l'intérieur.
-fn focus_ring(ui: &Ui, button: &Response, on: bool) {
-    if on && button.has_focus() {
-        let stroke = Stroke::new(2.0, theme::current().bg);
-        let rect = button.rect.shrink(2.0);
-        ui.painter()
-            .rect_stroke(rect, 4.0, stroke, StrokeKind::Inside);
-    }
-}
-
 enum Icon {
-    Power,
     Plus,
     Cross,
-    Up,
-    Down,
+    Left,
+    Right,
 }
 
-/// Bouton sans texte : le nom sert à la bulle d'aide et aux lecteurs d'écran.
-fn icon(ui: &mut Ui, enabled: bool, width: f32, icon: Icon, name: &str) -> Response {
-    let button = Button::new("").min_size(vec2(width, SIZE));
-    let response = ui.add_enabled(enabled, button);
-    let fade = if enabled { 1.0 } else { 0.4 };
-    let color = theme::current().ink.gamma_multiply(fade);
-    draw(ui, &response, icon, color);
-    named(visible(response), name)
-}
-
-/// Les dessins ne dépendent d'aucune police.
-fn draw(ui: &Ui, button: &Response, icon: Icon, color: Color32) {
-    let stroke = Stroke::new(2.0, color);
-    let at = |x: f32, y: f32| button.rect.center() + vec2(x, y);
+/// Bouton sans texte : le nom sert à la bulle d'aide et aux lecteurs d'écran. Le dessin ne dépend d'aucune police.
+fn icon(ui: &mut Ui, enabled: bool, size: Vec2, icon: Icon, name: &str) -> Response {
+    let response = ui.add_enabled(enabled, Button::new("").min_size(size));
+    let fade = if enabled { 1.0 } else { 0.45 };
+    let stroke = Stroke::new(2.0, theme::current().ink.gamma_multiply(fade));
     let lines: &[[(f32, f32); 2]] = match icon {
-        Icon::Power => &[[(0.0, -7.0), (0.0, 0.0)]],
         Icon::Plus => &[[(-5.0, 0.0), (5.0, 0.0)], [(0.0, -5.0), (0.0, 5.0)]],
         Icon::Cross => &[[(-4.5, -4.5), (4.5, 4.5)], [(4.5, -4.5), (-4.5, 4.5)]],
-        Icon::Up => &[[(-5.0, 2.5), (0.0, -2.5)], [(0.0, -2.5), (5.0, 2.5)]],
-        Icon::Down => &[[(-5.0, -2.5), (0.0, 2.5)], [(0.0, 2.5), (5.0, -2.5)]],
+        Icon::Left => &[[(2.5, -5.0), (-2.5, 0.0)], [(-2.5, 0.0), (2.5, 5.0)]],
+        Icon::Right => &[[(-2.5, -5.0), (2.5, 0.0)], [(2.5, 0.0), (-2.5, 5.0)]],
     };
+    let at = |(x, y)| response.rect.center() + vec2(x, y);
     for &[a, b] in lines {
-        ui.painter()
-            .line_segment([at(a.0, a.1), at(b.0, b.1)], stroke);
+        ui.painter().line_segment([at(a), at(b)], stroke);
     }
-    if let Icon::Power = icon {
-        // Un cercle ouvert en haut.
-        let arc = (0..=24).map(|i| {
-            let angle = 0.7 + i as f32 / 24.0 * (std::f32::consts::TAU - 1.4);
-            at(6.0 * angle.sin(), -6.0 * angle.cos())
-        });
-        ui.painter().line(arc.collect(), stroke);
-    }
+    focus_ring(ui, &response);
+    named(response, name)
 }
 
 fn named(response: Response, name: impl Into<String>) -> Response {
     let name = name.into();
     response.accessible_name(&name).on_hover_text(name)
-}
-
-/// egui ne fait pas défiler une liste jusqu'au focus du clavier.
-fn visible(response: Response) -> Response {
-    if response.gained_focus() {
-        response.scroll_to_me(None);
-    }
-    response
 }
 
 /// Donne le focus au bouton attendu dès qu'il est actif.
@@ -623,7 +686,7 @@ mod tests {
         tree: TreeUpdate,
     }
 
-    const SCREEN: egui::Vec2 = vec2(1248.0, 598.0);
+    const SCREEN: egui::Vec2 = vec2(1284.0, 590.0);
 
     impl Window {
         fn new() -> Self {
@@ -743,23 +806,22 @@ mod tests {
     #[test]
     fn ajouter_deplacer_et_supprimer_au_clavier() {
         let mut w = Window::new();
-        assert!(
-            w.says("Aucun effet : le son sort tel quel. Ajoute un effet dans le menu de gauche.")
-        );
+        assert!(w.says("Aucun effet : le son sort tel quel."));
         for name in ["Ajouter Distorsion", "Ajouter Delay", "Ajouter Distorsion"] {
             w.click(name);
         }
         assert_eq!(w.names(), ["Distorsion 1", "Delay", "Distorsion 2"]);
+        w.find("Aperçu : Distorsion 2");
         assert_eq!(w.state.effets.selected, Some((Kind::Distortion, 1)));
 
-        // Le focus suit l'effet, puis passe à l'autre bouton en haut de la liste.
-        w.press("Monter Distorsion 2");
+        // Le focus suit l'effet, puis passe à l'autre bouton au bout de la rangée.
+        w.press("Avancer Distorsion 2");
         assert_eq!(w.names(), ["Distorsion 1", "Distorsion 2", "Delay"]);
-        w.press("Monter Delay");
-        assert_eq!(w.focus(), "Monter Delay");
+        w.press("Avancer Delay");
+        assert_eq!(w.focus(), "Avancer Delay");
         w.key(Key::Enter);
         assert_eq!(w.names(), ["Delay", "Distorsion 1", "Distorsion 2"]);
-        assert_eq!(w.focus(), "Descendre Delay");
+        assert_eq!(w.focus(), "Reculer Delay");
 
         w.press("Supprimer Distorsion 1");
         assert_eq!(w.focus(), "Supprimer Distorsion");
@@ -771,14 +833,14 @@ mod tests {
     }
 
     #[test]
-    fn glisser_un_nom_change_l_ordre_au_relachement() {
+    fn glisser_une_carte_change_l_ordre_au_relachement() {
         let mut w = Window::new();
         for name in ["Ajouter Chorus", "Ajouter Delay", "Ajouter Compresseur"] {
             w.click(name);
         }
         let (from, to) = (w.center("Chorus"), w.center("Compresseur"));
         w.button(from, true);
-        w.frame(vec![Event::PointerMoved(from + vec2(0.0, 20.0))]);
+        w.frame(vec![Event::PointerMoved(from + vec2(20.0, 0.0))]);
         w.frame(vec![Event::PointerMoved(to)]);
         assert_eq!(w.names(), ["Chorus", "Delay", "Compresseur"]);
         w.button(to, false);
@@ -787,7 +849,7 @@ mod tests {
         // Échap annule.
         let (from, to) = (w.center("Chorus"), w.center("Delay"));
         w.button(from, true);
-        w.frame(vec![Event::PointerMoved(from - vec2(0.0, 20.0))]);
+        w.frame(vec![Event::PointerMoved(from - vec2(20.0, 0.0))]);
         w.frame(vec![Event::PointerMoved(to)]);
         w.key(Key::Escape);
         w.button(to, false);
@@ -807,7 +869,7 @@ mod tests {
         let setter = ParamSetter::new(&host);
         set(&setter, w.params.sources()[3].chain, 2);
         w.frame(vec![]);
-        assert!(w.says("Le son passe de haut en bas."));
+        assert!(w.says("Reçoit Sub"));
         w.press("Supprimer la chaîne 2");
         assert!(w.says("Chaîne 2 supprimée. Sub : chaîne 1."));
         assert_eq!(
@@ -828,8 +890,8 @@ mod tests {
         w.click("Nouvelle chaîne");
         w.click("Ajouter Distorsion");
         w.click("Ajouter Distorsion");
-        w.press("Distorsion 1 Gain");
-        assert_eq!(w.state.look.as_ref().unwrap().name, "Distorsion 1 · Gain");
+        w.press("Distorsion 2 Gain");
+        assert_eq!(w.state.look.as_ref().unwrap().name, "Distorsion 2 · Gain");
     }
 
     #[test]
@@ -850,19 +912,21 @@ mod tests {
         }
         assert!(w.find("Ajouter Delay").1.is_disabled());
         assert!(!w.find("Ajouter Chorus").1.is_disabled());
-        w.click("Activer Delay 1");
+        w.click("Delay 1");
+        w.click("Delay 1, en marche");
         assert!(!w.params.effects.delay[0].on.value());
+        w.find("Delay 1, à l'arrêt");
     }
 
     #[test]
     fn synchroniser_un_delay_puis_le_remplacer() {
         let mut w = Window::new();
         w.click("Ajouter Delay");
-        w.click("Delay Synchro : Libre");
+        w.click("Delay Synchro");
         w.click("1/8 pointé");
         let sync = |w: &Window| w.params.effects.delay[0].sync.value();
         assert_eq!(sync(&w), Division::EighthDotted);
-        w.find("Delay Synchro : 1/8 pointé");
+        assert_eq!(w.find("Delay Synchro").1.value(), Some("1/8 pointé"));
         // Un delay ajouté repart de ses réglages par défaut.
         w.click("Supprimer Delay");
         w.click("Ajouter Delay");
@@ -872,8 +936,8 @@ mod tests {
     #[test]
     fn un_filtre_retire_perd_son_type_et_ses_liaisons() {
         let mut w = Window::new();
-        w.click("Ajouter Filtre");
-        w.click("Filtre Type : Passe-bas");
+        w.click("Ajouter Filtre effet");
+        w.click("Filtre effet Type");
         w.click("Passe-haut");
         let kind = |w: &Window| w.params.effects.filter[0].kind.value();
         assert_eq!(kind(&w), FilterType::High);
@@ -884,10 +948,10 @@ mod tests {
             let routes = &w.params.modulation.routes;
             links::connect(routes, &setter, Source::Env2, dest, 0.5);
         }
-        w.click("Supprimer Filtre");
+        w.click("Supprimer Filtre effet");
         assert_eq!(onto(&w, Dest::EffectFilter1Cutoff), 0);
         assert_eq!(onto(&w, Dest::EffectFilter2Cutoff), 1);
-        w.click("Ajouter Filtre");
+        w.click("Ajouter Filtre effet");
         assert_eq!(kind(&w), FilterType::Low);
     }
 
@@ -900,28 +964,24 @@ mod tests {
         for kind in Kind::ALL {
             w.click(&format!("Ajouter {}", edit::name(kind)));
         }
-        let [a, b] = ["Distorsion", "Chorus"].map(|n| w.center(&format!("Monter {n}")).y);
-        assert_eq!(b - a, SIZE + 6.0);
-        let hidden = |name: &str| {
-            ["Monter", "Descendre", "Supprimer", "Activer"]
-                .iter()
-                .any(|p| name.starts_with(p))
-        };
+        // Sept effets différents tiennent sans défiler.
         for (_, node) in &w.tree.nodes {
-            let name = node.label().unwrap_or_default();
-            // Les listes défilent : leurs lignes peuvent dépasser.
-            if node.role() != Role::Button || hidden(name) || w.names().iter().any(|n| n == name) {
+            let Some(b) = node.bounds().filter(|_| node.role() != Role::Group) else {
                 continue;
-            }
-            let b = node.bounds().unwrap();
-            assert!(
-                b.x0 >= 0.0 && b.x1 <= f64::from(MENU - GAP) + 0.5,
-                "{name} {b:?}"
-            );
-            assert!(
-                b.y0 >= 0.0 && b.y1 <= f64::from(SCREEN.y - GAP) + 0.5,
-                "{name} {b:?}"
-            );
+            };
+            let name = node.label().or(node.value()).unwrap_or_default();
+            let inside = b.x0 >= 0.0
+                && b.y0 >= 0.0
+                && b.x1 <= f64::from(SCREEN.x)
+                && b.y1 <= f64::from(SCREEN.y);
+            assert!(inside, "{name} {b:?}");
         }
+        // Un huitième fait défiler la rangée jusqu'à lui.
+        w.click("Ajouter Delay");
+        for _ in 0..60 {
+            w.frame(vec![]);
+        }
+        let last = w.find("Delay 2").1.bounds().unwrap();
+        assert!(last.x1 <= f64::from(SCREEN.x), "{last:?}");
     }
 }

@@ -325,11 +325,17 @@ pub fn focus_ring(ui: &Ui, response: &Response) {
         response.scroll_to_me(None);
     }
     if response.has_focus() {
-        let stroke = Stroke::new(2.0, theme::current().ink);
-        let rect = response.rect.expand(2.0);
-        ui.painter()
-            .rect_stroke(rect, 6.0, stroke, StrokeKind::Outside);
+        ring(ui.painter(), response.rect.expand(2.0));
     }
+}
+
+/// Trait clair autour de `rect`, bordé de sombre : il reste visible contre un voisin choisi, parfois clair lui aussi.
+pub fn ring(painter: &Painter, rect: Rect) {
+    let theme = theme::current();
+    let edge = Stroke::new(5.0, theme.bg);
+    painter.rect_stroke(rect.expand(1.0), 6.0, edge, StrokeKind::Middle);
+    let stroke = Stroke::new(2.0, theme.ink);
+    painter.rect_stroke(rect, 6.0, stroke, StrokeKind::Outside);
 }
 
 /// Ligne d'un menu déroulant, vraie quand elle est choisie.

@@ -20,7 +20,7 @@ Quatre versions d'essai validées par Julien dans Lemon Studio, la dernière le 
 - [x] Nouveau design : base commune (thèmes, contrôles, en-tête)
 - [x] Nouveau design : vue Voix
 - [x] Nouveau design : vue Tables
-- [ ] Nouveau design : vue Effets
+- [x] Nouveau design : vue Effets
 - [x] Thèmes Anarchiste, Écologie, Féministe et Palestine
 - [x] Nouveau design : vue Modulation
 - [x] Nouveau design : vue Réglages et thèmes

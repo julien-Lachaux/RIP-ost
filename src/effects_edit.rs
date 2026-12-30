@@ -23,7 +23,7 @@ pub fn name(kind: Kind) -> &'static str {
         Kind::Reverb => "Réverbération",
         Kind::Equalizer => "Égaliseur",
         Kind::Compressor => "Compresseur",
-        Kind::Filter => "Filtre",
+        Kind::Filter => "Filtre effet",
     }
 }
 
@@ -175,8 +175,9 @@ fn set<P: Param>(setter: &ParamSetter, param: &P, value: P::Plain) {
     setter.end_set_parameter(param);
 }
 
-/// Lignes de l'aperçu d'un effet. Les points vont de 0 à 1, de gauche à droite et de haut en bas.
-pub fn curve(effects: &EffectsParams, (kind, n): Copy) -> Vec<Vec<[f32; 2]>> {
+/// Lignes de l'aperçu d'un effet. Les points vont de 0 à 1, de gauche à droite et de haut en bas. `offset` est la
+/// modulation de la coupure d'un filtre.
+pub fn curve(effects: &EffectsParams, (kind, n): Copy, offset: f32) -> Vec<Vec<[f32; 2]>> {
     use std::f32::consts::TAU;
     /// Demi-hauteur du tracé.
     const HALF: f32 = 0.42;
@@ -241,7 +242,9 @@ pub fn curve(effects: &EffectsParams, (kind, n): Copy) -> Vec<Vec<[f32; 2]>> {
         }
         Kind::Filter => {
             let p = &effects.filter[n];
-            let (kind, cutoff, resonance) = (p.kind.value(), p.cutoff.value(), p.resonance.value());
+            let (kind, resonance) = (p.kind.value(), p.resonance.value());
+            let cutoff = Dest::EffectFilter1Cutoff.moved(p.cutoff.value(), offset);
+            let cutoff = cutoff.clamp(20.0, 20_000.0);
             vec![line(96, &|x| {
                 curves::filter_y(kind, cutoff, resonance, curves::x_to_hz(x))
             })]
@@ -424,7 +427,7 @@ mod tests {
                 for (_, knob) in fx.get(kind, 0).knobs {
                     set(&s, knob, knob.preview_plain(value));
                 }
-                let lines = curve(fx, (kind, 0));
+                let lines = curve(fx, (kind, 0), 0.0);
                 assert!(!lines.is_empty());
                 let inside = |v: &f32| (0.0..=1.0).contains(v);
                 assert!(
@@ -434,7 +437,7 @@ mod tests {
             }
         }
         // À plat par défaut, puis +18 dB dans le grave.
-        let eq = |x: usize| curve(fx, (Kind::Equalizer, 1))[0][x][1];
+        let eq = |x: usize| curve(fx, (Kind::Equalizer, 1), 0.0)[0][x][1];
         assert!((eq(0) - 0.5).abs() < 1e-3 && (eq(96) - 0.5).abs() < 1e-3);
         set(&s, &fx.eq[1].low, 18.0);
         assert!((eq(0) - 0.08).abs() < 0.01 && (eq(96) - 0.5).abs() < 0.01);
