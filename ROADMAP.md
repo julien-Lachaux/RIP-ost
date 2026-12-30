@@ -10,9 +10,9 @@ Quatre versions d'essai validées par Julien dans Lemon Studio, la dernière le 
 - [ ] Essai : coût de la fenêtre avec une vraie carte graphique
 - [ ] Essai : modulation par note dans un hôte CLAP qui la gère
 - [x] Logo : signe validé
-- [ ] Police du logo
+- [x] Police du logo choisie
 - [ ] Logo intégré au plugin et à GitHub, charte de l'application (en cours)
-- [ ] Licence, à trancher par Julien : rester en MIT, ou passer en GPLv3 pour pouvoir reprendre du code de Vital ou de Surge XT
+- [x] Licence : GPLv3 ou ultérieure, choisie par Julien le 30 décembre 2026
 - [ ] Archive Linux publiée
 
 ## Jalon 0 : squelette (fait)
@@ -166,5 +166,6 @@ Ajouts au moteur demandés par la façade, à confirmer :
 | Sujet | Choix | Raison |
 |---|---|---|
 | Framework | nice-plug 0.4 | nih-plug, utilisé par Lemon Trio, n'est plus qu'en maintenance. nice-plug en est la suite et garde une API proche, mais se dit encore expérimental |
-| Structure | `lib.rs`, `params.rs`, `dsp.rs` comme Lemon Trio | Même découpage, code réécrit : Lemon Trio est sous GPLv3, ce dépôt sous MIT |
+| Structure | `lib.rs`, `params.rs`, `dsp.rs` comme Lemon Trio | Même découpage, code réécrit : le dépôt était alors sous MIT, et Lemon Trio est sous GPLv3 |
+| Licence | GPLv3 ou ultérieure | Personne ne peut distribuer une version fermée, et le code de Vital et de Surge XT devient réutilisable |
 | Interface | egui, par nice-plug-egui | Adaptateur officiel de nice-plug, curseurs utilisables au clavier. Une première fenêtre simple passe avant le jalon 1, à la demande de Julien |
