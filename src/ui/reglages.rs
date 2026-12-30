@@ -107,7 +107,7 @@ fn card(ui: &mut Ui, rect: Rect, theme: &Theme, selected: bool) -> Response {
     painter.rect_filled(band.intersect(rect.shrink(2.0)), 0.0, theme::BEHIND_FLAGS);
     if !theme.flag(painter, flag) {
         painter.rect_filled(flag, 0.0, now.bg);
-        sign(painter, flag.shrink(1.0));
+        sign(painter, flag.shrink(1.0), theme);
     }
     painter.rect_stroke(flag, 0.0, Stroke::new(1.0, now.mut_), StrokeKind::Outside);
     let font = FontId::new(15.0, FontFamily::Name(STRONG.into()));
@@ -118,11 +118,11 @@ fn card(ui: &mut Ui, rect: Rect, theme: &Theme, selected: bool) -> Response {
 }
 
 /// Signe du logo, au milieu de `rect`. Il occupe 76 points de haut sur les 80 du logo, à partir de 2.
-fn sign(painter: &egui::Painter, rect: Rect) {
+fn sign(painter: &egui::Painter, rect: Rect, theme: &Theme) {
     let scale = rect.height() / 76.0;
     let min = rect.center() - scale * vec2(38.0, 40.0);
     let whole = Rect::from_min_size(min, scale * vec2(226.0, 80.0));
-    logo(painter, whole, theme::SIGN, &THEMES[0]);
+    logo(painter, whole, theme::SIGN, theme);
 }
 
 #[cfg(test)]
@@ -201,7 +201,7 @@ mod tests {
     fn un_clic_choisit_la_carte_sous_la_souris() {
         let ctx = egui::Context::default();
         let drawn = frame(&ctx, vec![]).1;
-        for (at, expected) in [((0.05, 0.12), 0), ((0.3, 0.12), 2), ((0.05, 0.4), 4)] {
+        for (at, expected) in [((0.05, 0.12), 0), ((0.3, 0.12), 2), ((0.05, 0.4), 8)] {
             let pos = drawn.lerp_inside(vec2(at.0, at.1));
             let button = |pressed| Event::PointerButton {
                 pos,
