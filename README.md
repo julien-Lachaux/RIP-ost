@@ -1,4 +1,9 @@
-# RIP-ost
+<h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-sombre.svg">
+  <img alt="RIP-ost" src="assets/logo-clair.svg" width="480">
+</picture>
+</h1>
 
 Synthétiseur wavetable polyphonique pour Linux, en VST3 et CLAP. Il vise [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
@@ -156,7 +161,8 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/theme.rs` | Couleurs des douze thèmes, thème courant et choix gardé dans `~/.config/rip-ost/theme` |
 | `src/factory.rs` | Liste des presets d'origine, et test qui les joue tous |
 | `src/presets.rs` | Lecture, contrôle et enregistrement des presets |
-| `fonts/` | Barlow Semi Condensed, de The Barlow Project Authors, sous [OFL 1.1](fonts/OFL.txt) |
+| `fonts/` | Barlow Semi Condensed, de The Barlow Project Authors, sous [OFL 1.1](fonts/OFL.txt), et les formes du logo, dont le nom vient de Rubik Wet Paint, de The Rubik Filtered Project Authors, sous [OFL 1.1](fonts/OFL-Logo.txt) |
+| `assets/` | Logo et icône. Règles d'usage : [CHARTE.md](CHARTE.md) |
 | `presets/` | Presets d'origine, compilés dans le plugin |
 | `src/lib.rs` | Lien entre l'hôte et le moteur, export CLAP et VST3 |
 | `xtask/` | Commande `cargo xtask bundle` |
