@@ -57,6 +57,13 @@ const fn rgb(hex: u32) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
+/// Couleurs de la marque, réservées au logo : voir CHARTE.md.
+const BRAND_RED: Color32 = rgb(0xd90d1e);
+const BRAND_BLACK: Color32 = rgb(0x111111);
+
+/// Couleurs des six formes du logo : disque, cercle, drapeau noir, drapeau rouge, haut et bas du nom.
+pub type Logo = [Color32; 6];
+
 /// Les douze thèmes, dans l'ordre de la galerie. Le premier est celui par défaut.
 pub static THEMES: [Theme; 12] = [
     Theme {
@@ -338,6 +345,28 @@ pub static THEMES: [Theme; 12] = [
 ];
 
 impl Theme {
+    /// Logo posé sur `bg`. Il passe en une couleur là où le rouge de la marque ne se verrait pas assez.
+    pub fn logo(&self) -> Logo {
+        if contrast(BRAND_RED, self.bg) < 3.0 {
+            let ink = self.ink;
+            return [Color32::TRANSPARENT, ink, ink, ink, ink, ink];
+        }
+        let top = if luminance(self.bg) < 0.18 {
+            Color32::WHITE
+        } else {
+            BRAND_BLACK
+        };
+        // Le drapeau noir ne passe jamais en blanc : sur un fond sombre, c'est le disque qui le montre.
+        [
+            Color32::WHITE,
+            BRAND_BLACK,
+            BRAND_BLACK,
+            BRAND_RED,
+            top,
+            BRAND_RED,
+        ]
+    }
+
     /// Couleurs des widgets standard d'egui.
     pub fn visuals(&self) -> Visuals {
         let mut v = if luminance(self.pan) < 0.18 {
@@ -390,7 +419,6 @@ fn luminance(color: Color32) -> f32 {
 }
 
 /// Contraste de deux couleurs opaques, selon WCAG 2.
-#[cfg(test)]
 pub fn contrast(a: Color32, b: Color32) -> f32 {
     let (a, b) = (luminance(a), luminance(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
@@ -479,6 +507,23 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn le_logo_se_voit_dans_chaque_theme() {
+        for t in &THEMES {
+            let [disc, _, black, red, top, bottom] = t.logo();
+            let ground = if disc.a() == 0 { t.bg } else { disc };
+            for (shape, ground) in [(black, ground), (red, ground), (top, t.bg), (bottom, t.bg)] {
+                let ratio = contrast(shape, ground);
+                assert!(
+                    ratio >= 3.0,
+                    "{} : {shape:?} sur {ground:?}, {ratio:.2}",
+                    t.key
+                );
+            }
+            assert_ne!(black, Color32::WHITE, "{} : drapeau blanc", t.key);
         }
     }
 

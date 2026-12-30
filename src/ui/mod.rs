@@ -13,8 +13,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use egui::{
-    CursorIcon, Event, EventFilter, FontData, FontDefinitions, FontFamily, FontId, Key, Pos2, Rect,
-    Sense, Stroke, StrokeKind, TextStyle, Ui, UiBuilder, ViewportCommand, WidgetInfo, pos2, vec2,
+    CursorIcon, Event, EventFilter, FontData, FontDefinitions, FontFamily, FontId, FontTweak, Key,
+    Pos2, Rect, Role, Sense, Stroke, StrokeKind, TextStyle, Ui, UiBuilder, ViewportCommand,
+    WidgetInfo, pos2, vec2,
 };
 use nice_plug::context::gui::GuiContext;
 use nice_plug::prelude::*;
@@ -35,6 +36,8 @@ const WIDTH: f32 = 1280.0;
 const HEIGHT: f32 = 820.0;
 const HEADER: f32 = 56.0;
 const FOOTER: f32 = 154.0;
+/// Hauteur du logo dans l'en-tête.
+const LOGO: f32 = 38.0;
 /// Tailles extrêmes de la fenêtre, par rapport à 1280 × 820 pixels réels.
 const ZOOM: (f32, f32) = (0.6, 2.0);
 /// Temps laissé à l'hôte pour appliquer une taille demandée, en secondes.
@@ -190,6 +193,14 @@ fn dress(ctx: &egui::Context) {
         let names = [name.to_owned()].into_iter().chain(fallback.clone());
         fonts.families.insert(family, names.collect());
     }
+    let logo = FontData::from_static(include_bytes!("../../fonts/Logo.ttf")).tweak(FontTweak {
+        // Les formes doivent rester calées entre elles.
+        hinting: Some(false),
+        ..Default::default()
+    });
+    fonts.font_data.insert("Logo".into(), logo.into());
+    let family = FontFamily::Name("logo".into());
+    fonts.families.insert(family, vec!["Logo".into()]);
     ctx.set_fonts(fonts);
     ctx.all_styles_mut(|style| {
         style.text_styles.extend([
@@ -255,7 +266,7 @@ fn show_view(ui: &mut Ui, cx: &mut Cx) {
 fn header(ui: &mut Ui, cx: &mut Cx, context: &GuiContext) {
     ui.horizontal_centered(|ui| {
         ui.spacing_mut().interact_size.y = 32.0;
-        ui.label(controls::title("RIP-ost", ui).size(28.0).italics());
+        logo(ui);
         ui.add_space(12.0);
         let State {
             browser, message, ..
@@ -278,6 +289,23 @@ fn header(ui: &mut Ui, cx: &mut Cx, context: &GuiContext) {
             choice(ui, *settings);
         });
     });
+}
+
+/// Logo, tiré de `assets/logo-clair.svg` : la police Logo a un glyphe par forme, de « a » à « f », tous de même origine.
+fn logo(ui: &mut Ui) {
+    let font = FontId::new(LOGO, FontFamily::Name("logo".into()));
+    let mut at = None;
+    for (shape, color) in ('a'..='f').zip(theme::current().logo()) {
+        let galley = ui
+            .painter()
+            .layout_no_wrap(shape.into(), font.clone(), color);
+        let at = *at.get_or_insert_with(|| {
+            let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
+            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, "RIP-ost"));
+            rect.min
+        });
+        ui.painter().galley(at, galley, color);
+    }
 }
 
 /// Suivi du redimensionnement.

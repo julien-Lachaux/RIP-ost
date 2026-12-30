@@ -342,7 +342,7 @@ impl OscParams {
             width: percent(format!("Osc {n} Largeur"), 0.5),
             pan: percent_from(-1.0, format!("Osc {n} Panoramique"), 0.0),
             phase: percent(format!("Osc {n} Phase"), 0.0),
-            warp: EnumParam::new(format!("Osc {n} Déformation"), WarpMode::Off),
+            warp: EnumParam::new(format!("Osc {n} Déformation"), WarpMode::Off).non_automatable(),
             warp_amount: percent(format!("Osc {n} Quantité de déformation"), 0.0),
             filter: filter_choice(&format!("Osc {n}")),
             chain: chain(&format!("Osc {n}")),
@@ -403,7 +403,7 @@ impl FilterParams {
         Self {
             // L'automatiser ferait disparaître un filtre en cours de morceau.
             present: switch(format!("Filtre {n} Présent"), first).non_automatable(),
-            kind: EnumParam::new(format!("Filtre {n} Type"), kind),
+            kind: EnumParam::new(format!("Filtre {n} Type"), kind).non_automatable(),
             cutoff: FloatParam::new(
                 format!("Filtre {n} Coupure"),
                 2_000.0,

@@ -44,6 +44,7 @@ rm -rf "$dist"
 mkdir -p "$dist/$name"
 cp -r "$bundled/RIP-ost.clap" "$bundled/RIP-ost.vst3" LICENSE README.md "$dist/$name/"
 cp fonts/OFL.txt "$dist/$name/LICENCE-BARLOW.txt"
+cp fonts/OFL-Logo.txt "$dist/$name/LICENCE-LOGO.txt"
 # shellcheck disable=SC2086 # Une option par cible.
 cargo about generate --locked --fail $(printf -- '--target %s ' $targets) about.hbs -o "$dist/$name/LICENCES-TIERCES.txt"
 

@@ -1,44 +1,76 @@
-# RIP-ost
+<h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-sombre.svg">
+  <img alt="RIP-ost" src="assets/logo-clair.svg" width="480">
+</picture>
+</h1>
 
 Synthétiseur wavetable polyphonique pour Linux, Windows et macOS, en VST3 et CLAP. Il vise d'abord [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
-État actuel : 16 voix, trois oscillateurs wavetable (sinus, triangle, dent de scie, carré, avec passage continu de l'un à l'autre), une déformation par oscillateur (sync, bend, FM par l'oscillateur suivant), 54 tables d'ondes sous CC0 en deux banques, l'import de wavetables WAV, unisson jusqu'à 8 voix, un sub à cinq formes, deux bruits (blanc, rose, brun ou sample WAV), de un à six filtres (passe-bas, passe-bande, passe-haut) que les sources peuvent partager, avec une enveloppe commune, une enveloppe de volume pour les oscillateurs et une, avec délai, pour le sub et chaque bruit, le pitch bend, la pédale de maintien, un mode mono, le glissando, une matrice de modulation, huit chaînes d'effets en parallèle, au choix pour chaque source (distorsion, chorus, delay, réverbération, égaliseur, compresseur, filtre, jusqu'à 8 de chaque, dans l'ordre voulu) et une fenêtre de réglages simple. Toutes les sources vont dans la chaîne 1 par défaut, et la vue « Effets » permet d'en changer, d'ajouter des effets, de les ordonner et de les régler. La suite est dans [ROADMAP.md](ROADMAP.md).
+- Trois oscillateurs wavetable, un sub et deux bruits, 16 voix, unisson jusqu'à 8.
+- 54 tables d'ondes fournies, import de fichiers WAV et éditeur.
+- De un à six filtres, trois enveloppes, quatre LFO et 16 liaisons de modulation.
+- Huit chaînes d'effets en parallèle : distorsion, filtre, chorus, delay, réverbération, égaliseur, compresseur.
+- 72 presets et douze thèmes.
 
-## Compiler et installer
+Nouveautés de chaque version : [CHANGELOG.md](CHANGELOG.md). Suite prévue : [ROADMAP.md](ROADMAP.md).
 
-Il faut Rust 1.95 ou plus récent ([rustup](https://rustup.rs)) et un compilateur C pour l'édition de liens (`sudo dnf install gcc`).
+## Installer
+
+### Linux
+
+Télécharge `rip-ost-1.0.0-linux-x86_64.tar.gz` et `SHA256SUMS` sur la [page des versions](https://github.com/julien-Lachaux/RIP-ost/releases), puis, dans le même dossier :
 
 ```sh
-cargo xtask bundle rip-ost --release
+sha256sum -c --ignore-missing SHA256SUMS
+tar xf rip-ost-1.0.0-linux-x86_64.tar.gz
+cd rip-ost-1.0.0-linux-x86_64
 mkdir -p ~/.clap ~/.vst3
-cp --remove-destination target/bundled/RIP-ost.clap ~/.clap/
-cp -r --remove-destination target/bundled/RIP-ost.vst3 ~/.vst3/
+cp --remove-destination RIP-ost.clap ~/.clap/
+cp -r --remove-destination RIP-ost.vst3 ~/.vst3/
 ```
 
-Redémarre ensuite Lemon Studio et relance la recherche de plugins. `--remove-destination` évite de faire planter un hôte ouvert qui utilise encore l'ancienne version.
+La première commande doit répondre `OK`. Redémarre ensuite ton logiciel de musique et relance la recherche de plugins. Un seul des deux formats suffit : prends le CLAP si ton logiciel l'accepte. Pour mettre à jour, refais les mêmes commandes. `--remove-destination` évite de faire planter un hôte ouvert qui utilise encore l'ancienne version.
 
-Depuis l'archive `rip-ost-…-linux-x86_64.tar.gz`, vérifie-la avec `sha256sum -c SHA256SUMS`, décompresse-la, puis copie `RIP-ost.clap` et `RIP-ost.vst3` avec les mêmes commandes, sans `target/bundled/`.
+Pour désinstaller :
+
+```sh
+rm -r ~/.clap/RIP-ost.clap ~/.vst3/RIP-ost.vst3
+```
+
+Tes presets, tes tables et tes samples restent dans `~/.local/share/rip-ost`, et le thème choisi dans `~/.config/rip-ost`. Supprime ces dossiers seulement si tu n'en veux plus.
 
 ### Windows
 
 Windows 10 ou 11, 64 bits. Le plugin est compilé pour x86-64 : sur un PC ARM, il lui faut un hôte x86-64, que Windows émule.
 
-Décompresse `rip-ost-…-windows-x86_64.zip`, puis copie `RIP-ost.clap` dans `C:\Program Files\Common Files\CLAP` et le dossier `RIP-ost.vst3` dans `C:\Program Files\Common Files\VST3`. Windows demande un accès administrateur.
+Télécharge `rip-ost-1.0.0-windows-x86_64.zip` sur la [page des versions](https://github.com/julien-Lachaux/RIP-ost/releases) et décompresse-le, puis copie `RIP-ost.clap` dans `C:\Program Files\Common Files\CLAP` et le dossier `RIP-ost.vst3` dans `C:\Program Files\Common Files\VST3`. Windows demande un accès administrateur.
 
 L'archive n'est pas signée. Si Windows bloque le plugin, fais un clic droit sur le `.zip` avant de le décompresser, puis Propriétés, « Débloquer ».
 
+Pour désinstaller, supprime `RIP-ost.clap` et `RIP-ost.vst3` de ces deux dossiers.
+
 ### macOS
 
-Un seul plugin pour les processeurs Apple et Intel. Décompresse `rip-ost-…-macos-universel.zip`, ouvre le Terminal dans le dossier obtenu, puis :
+Un seul plugin pour les processeurs Apple et Intel. Télécharge `rip-ost-1.0.0-macos-universel.zip` et `SHA256SUMS` sur la [page des versions](https://github.com/julien-Lachaux/RIP-ost/releases), ouvre le Terminal dans le même dossier, puis :
 
 ```sh
+shasum -a 256 --ignore-missing -c SHA256SUMS
+unzip rip-ost-1.0.0-macos-universel.zip
+cd rip-ost-1.0.0-macos-universel
 mkdir -p ~/Library/Audio/Plug-Ins/CLAP ~/Library/Audio/Plug-Ins/VST3
 cp -R RIP-ost.clap ~/Library/Audio/Plug-Ins/CLAP/
 cp -R RIP-ost.vst3 ~/Library/Audio/Plug-Ins/VST3/
 xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/RIP-ost.clap ~/Library/Audio/Plug-Ins/VST3/RIP-ost.vst3
 ```
 
-La dernière commande est nécessaire : le plugin n'est pas notarisé par Apple, et macOS refuse de le charger tant qu'il est marqué comme téléchargé. Vérifie d'abord sa somme de contrôle : `shasum -a 256 -c SHA256SUMS`.
+La dernière commande est nécessaire : le plugin n'est pas notarisé par Apple, et macOS refuse de le charger tant qu'il est marqué comme téléchargé. La première doit répondre `OK`. Si Safari a déjà décompressé le fichier, commence à la ligne `cd`.
+
+Pour désinstaller :
+
+```sh
+rm -r ~/Library/Audio/Plug-Ins/CLAP/RIP-ost.clap ~/Library/Audio/Plug-Ins/VST3/RIP-ost.vst3
+```
 
 Logic Pro et GarageBand ne lisent que le format Audio Unit, que RIP-ost ne propose pas.
 
@@ -50,7 +82,18 @@ Logic Pro et GarageBand ne lisent que le format Audio Unit, que RIP-ost ne propo
 | Windows | `%APPDATA%\rip-ost` |
 | macOS | `~/Library/Application Support/rip-ost` |
 
-La suite de ce document donne les chemins de Linux.
+Désinstaller le plugin ne les efface pas. Pour repartir de zéro, supprime ces dossiers. La suite de ce document donne les chemins de Linux.
+
+## Compiler
+
+Il faut Rust 1.95 ou plus récent ([rustup](https://rustup.rs)) et un compilateur C pour l'édition de liens (`sudo dnf install gcc`).
+
+```sh
+cargo xtask bundle rip-ost --release
+mkdir -p ~/.clap ~/.vst3
+cp --remove-destination target/bundled/RIP-ost.clap ~/.clap/
+cp -r --remove-destination target/bundled/RIP-ost.vst3 ~/.vst3/
+```
 
 ## Wavetables
 
@@ -107,6 +150,8 @@ La vue « Réglages » propose douze thèmes, dont dix inspirés de thèmes FL S
 
 Limites connues :
 
+- La source et la destination des liaisons, le mode de déformation, le type des filtres et la forme des LFO ne s'automatisent pas depuis l'hôte. Ils se règlent dans la fenêtre et sont gardés dans les projets et les presets.
+- En CLAP, une modulation par note que l'hôte envoie sans identifiant de note s'applique à toutes les notes (limite de nice-plug 0.4.2).
 - Changer la taille de la fenêtre ne signale pas à l'hôte que le projet est modifié (limite de nice-plug) : pense à enregistrer.
 - Une grande fenêtre, enregistrée sur un grand écran, peut dépasser d'un écran plus petit.
 - Les lecteurs d'écran ne voient pas les réglages : egui-baseview ne transmet pas encore les noms à AccessKit.
@@ -114,11 +159,11 @@ Limites connues :
 
 ## Modulation
 
-Seize connexions relient chacune une source à un réglage, avec une quantité de -100 à 100 %. Elles se règlent dans la vue Modulation, depuis la barre du bas, ou dans la liste des paramètres de l'hôte (« Mod 1 Source », « Mod 1 Destination », « Mod 1 Quantité »).
+Seize connexions relient chacune une source à un réglage, avec une quantité de -100 à 100 %. Elles se règlent dans la vue Modulation, depuis la barre du bas, ou dans la liste des paramètres de l'hôte (« Mod 1 Source », « Mod 1 Destination », « Mod 1 Quantité »). Seule la quantité s'automatise.
 
 - Sources : enveloppes 1 à 3 (la première est le volume des oscillateurs), LFO 1 à 4, vélocité, aftertouch, molette, macros 1 à 4.
 - Destinations : position de chaque oscillateur ; niveau, hauteur, coupure et résonance de chaque source. À 100 %, la hauteur bouge de 24 demi-tons et la coupure de 96.
-- Un LFO repart à chaque note, ou suit la position du morceau si « Relance par note » est désactivé. La forme « Dessin » reste un triangle tant que l'interface ne permet pas de la dessiner.
+- Un LFO repart à chaque note, ou suit la position du morceau si « Relance par note » est désactivé. La forme « Dessin » se trace dans la vue Modulation.
 
 ## Presets
 
@@ -161,6 +206,8 @@ RUSTC_BOOTSTRAP=1 cargo fuzz run --target x86_64-unknown-linux-gnu preset fuzz/c
 
 `scripts/archive.sh` compile les plugins pour le système courant et range l'archive et `SHA256SUMS` dans `target/dist/`, avec les licences des dépendances. Sous Windows, lance-le depuis Git Bash. Il faut [cargo-about](https://github.com/EmbarkStudios/cargo-about). La CI le lance à chaque passage et garde le résultat 14 jours (`archive-linux`, `archive-windows`, `archive-macos`). Rien n'est publié automatiquement.
 
+Pour publier : change la version dans `Cargo.toml`, ajoute ses notes à `CHANGELOG.md`, fusionne `develop` dans `main`, puis pose le tag `v1.2.3` sur `main`. Si tous les contrôles passent, la CI prépare une release en brouillon avec les archives. Il reste à la relire et à la publier sur GitHub.
+
 ## Branches
 
 Le développement se fait sur `develop` : chaque branche en part et y revient par une pull request. `main` ne reçoit que les releases.
@@ -189,7 +236,8 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 | `src/theme.rs` | Couleurs des douze thèmes, thème courant et choix gardé dans `~/.config/rip-ost/theme` |
 | `src/factory.rs` | Liste des presets d'origine, et test qui les joue tous |
 | `src/presets.rs` | Lecture, contrôle et enregistrement des presets |
-| `fonts/` | Barlow Semi Condensed, de The Barlow Project Authors, sous [OFL 1.1](fonts/OFL.txt) |
+| `fonts/` | Barlow Semi Condensed, de The Barlow Project Authors, sous [OFL 1.1](fonts/OFL.txt), et les formes du logo, dont le nom vient de Rubik Wet Paint, de The Rubik Filtered Project Authors, sous [OFL 1.1](fonts/OFL-Logo.txt) |
+| `assets/` | Logo et icône. Règles d'usage : [CHARTE.md](CHARTE.md) |
 | `presets/` | Presets d'origine, compilés dans le plugin |
 | `src/lib.rs` | Lien entre l'hôte et le moteur, export CLAP et VST3 |
 | `xtask/` | Commande `cargo xtask bundle` |
@@ -198,6 +246,16 @@ Le développement se fait sur `develop` : chaque branche en part et y revient pa
 Quatre règles à garder :
 
 - Dans `process`, ni allocation, ni verrou, ni accès disque.
-- Les `id` des paramètres, `CLAP_ID` et `VST3_CLASS_ID` sont enregistrés dans les projets : ils ne changent plus après la première version publiée.
+- Ce que les projets enregistrent ne change plus : `id`, plages, `CLAP_ID` et `VST3_CLASS_ID`. Un test compare le code à `compat/1.0.txt`. Un réglage ajouté doit, par défaut, ne rien changer au son, et une liste s'allonge par la fin. En VST3, l'allonger décale son automation : une liste qui va grandir reste `non_automatable`.
 - Un champ `#[persist]` vient d'un projet ou d'un preset : le code qui le lit doit borner et valider ce qu'il reçoit.
-- Le dépôt est sous licence MIT, sauf la police de `fonts/`, sous OFL 1.1. Vital, Surge XT et Lemon Studio sont sous GPLv3 : on s'en inspire sans copier leur code.
+- Vital, Surge XT et Lemon Studio sont sous GPLv3 ou ultérieure, comme RIP-ost : reprendre leur code est permis, avec l'accord de Julien, en gardant le copyright et l'origine en tête du fichier.
+
+## Licence
+
+RIP-ost est un logiciel libre, sous [licence GNU GPL](LICENSE), version 3 ou, à ton choix, toute version ultérieure (`GPL-3.0-or-later`). Copyright (C) 2026 Julien Lachaux. Il est fourni sans aucune garantie.
+
+- Tu peux l'utiliser, le modifier, le partager et le vendre. Si tu en distribues une version, modifiée ou non, donne aussi son code source sous la même licence.
+- La musique que tu fais avec RIP-ost est à toi : la licence ne s'y applique pas.
+- Le code publié ici sous licence MIT, avant le 30 décembre 2026, reste utilisable sous MIT.
+
+Ce qui vient d'ailleurs garde sa licence : la police Barlow et celle du nom dans le logo sont sous OFL 1.1 ([Barlow](fonts/OFL.txt), [Rubik Wet Paint](fonts/OFL-Logo.txt)), les tables d'ondes sont [sous CC0](wavetables/README.md), et l'archive contient les licences des bibliothèques dans `LICENCES-TIERCES.txt`.
