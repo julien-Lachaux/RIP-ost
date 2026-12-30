@@ -11,7 +11,7 @@ Première version de RIP-ost, synthétiseur wavetable en VST3 et CLAP. Elle est 
 - De un à six filtres, au choix pour chaque source.
 - Huit chaînes d'effets en parallèle : distorsion, filtre, chorus, delay calé sur le tempo, réverbération, égaliseur, compresseur.
 - Trois enveloppes, quatre LFO à dessiner et quatre macros, reliés aux réglages par 16 liaisons. Modulation par note en CLAP.
-- 72 presets, dont la moitié en techno, hard tech, frenchcore, acidcore, tribe et mentalcore.
+- 72 presets, dont la moitié en tekno, hardtek, frenchcore, acidcore, tribe et mentalcore.
 
 **La fenêtre**
 

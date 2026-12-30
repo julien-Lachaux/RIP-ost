@@ -20,7 +20,7 @@ Synthé wavetable polyphonique, gratuit et libre, en VST3 et CLAP, pour Linux, W
 - 54 tables d'ondes fournies, import de fichiers WAV et éditeur.
 - De un à six filtres, trois enveloppes, quatre LFO et 16 liaisons de modulation.
 - Huit chaînes d'effets en parallèle : distorsion, filtre, chorus, delay, réverbération, égaliseur, compresseur.
-- 72 presets, dont 36 pour la techno, la hard tech, la frenchcore, l'acidcore, la tribe et la mentalcore.
+- 72 presets, dont 36 pour la tekno, la hardtek, la frenchcore, l'acidcore, la tribe et la mentalcore.
 
 Il vise d'abord [Lemon Studio](https://github.com/ItsAlphaNeon/Lemon-Studio) sous Fedora KDE, sans Wine.
 
@@ -202,7 +202,7 @@ La colonne « Général » choisit un preset, avec un sous-menu par catégorie, 
 
 « Parcourir… » ouvre le navigateur : une recherche par nom ou catégorie, sans tenir compte des accents, et un filtre par origine ou par catégorie. Il reste ouvert quand tu charges un preset. Au clavier : flèches pour se déplacer, Entrée pour charger, Échap pour fermer.
 
-La banque d'origine contient 72 sons : 36 rangés en basses, leads, nappes, plucks, percussions et effets, et 36 rangés par style (techno, hard tech, frenchcore, acidcore, tribe et mentalcore). Les kicks se jouent dans le grave, vers le do 1 ou le do 2. Les lignes acides glissent d'une note à l'autre. La macro 1 change le timbre de chacun, et la molette, la vélocité ou la pression agissent sur certains.
+La banque d'origine contient 72 sons : 36 rangés en basses, leads, nappes, plucks, percussions et effets, et 36 rangés par style (tekno, hardtek, frenchcore, acidcore, tribe et mentalcore). Les kicks se jouent dans le grave, vers le do 1 ou le do 2. Les lignes acides glissent d'une note à l'autre. La macro 1 change le timbre de chacun, et la molette, la vélocité ou la pression agissent sur certains.
 
 Tes presets sont des fichiers `.ripost` dans `~/.local/share/rip-ost/presets` (ou `$XDG_DATA_HOME/rip-ost/presets`). Pour en ajouter un, copie-le dans ce dossier puis rouvre la liste. Pour en supprimer un, efface son fichier.
 
