@@ -21,6 +21,8 @@ Première version de RIP-ost, synthétiseur wavetable en VST3 et CLAP. Elle est 
 **Limites connues**
 
 - La source et la destination des liaisons, le mode de déformation, le type des filtres et la forme des LFO ne s'automatisent pas depuis l'hôte. Ils se règlent dans la fenêtre et sont gardés dans les projets et les presets. Ces listes vont s'allonger dans les prochaines versions, et cela aurait décalé l'automation des projets existants.
+- En CLAP, une modulation par note que l'hôte envoie sans identifiant de note s'applique à toutes les notes (limite de nice-plug 0.4.2).
+- Le delay calé sur le tempo est testé par le calcul, pas encore dans un logiciel de musique.
 - Les lecteurs d'écran ne voient pas encore les réglages.
 - Le projet garde le nom de tes fichiers WAV, pas leur contenu : copie-les aussi pour l'ouvrir ailleurs.
 - Changer seulement une table, un sample ou la taille de la fenêtre ne signale pas à l'hôte que le projet est modifié : pense à enregistrer.

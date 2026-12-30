@@ -107,6 +107,7 @@ La vue « Réglages » propose douze thèmes, dont dix inspirés de thèmes FL S
 Limites connues :
 
 - La source et la destination des liaisons, le mode de déformation, le type des filtres et la forme des LFO ne s'automatisent pas depuis l'hôte. Ils se règlent dans la fenêtre et sont gardés dans les projets et les presets.
+- En CLAP, une modulation par note que l'hôte envoie sans identifiant de note s'applique à toutes les notes (limite de nice-plug 0.4.2).
 - Changer la taille de la fenêtre ne signale pas à l'hôte que le projet est modifié (limite de nice-plug) : pense à enregistrer.
 - Une grande fenêtre, enregistrée sur un grand écran, peut dépasser d'un écran plus petit.
 - Les lecteurs d'écran ne voient pas les réglages : egui-baseview ne transmet pas encore les noms à AccessKit.
